@@ -1,0 +1,17 @@
+.next
+.next/**
+node_modules
+node_modules/**
+vendor
+vendor/**
+sample_videos
+outputs
+.venv
+__pycache__
+public/*.glb
+public/*.mp4
+*.png
+package-lock.json
+tsconfig.tsbuildinfo
+test-results
+playwright-report

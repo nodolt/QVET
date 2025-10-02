@@ -1,0 +1,39 @@
+# dependencies
+/node_modules
+
+# next.js
+/.next/
+/out/
+
+# production
+/build
+
+# local
+.DS_Store
+*.pem
+
+# debug
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.pnpm-debug.log*
+
+# environment
+.env*
+
+# typescript
+*.tsbuildinfo
+
+# python
+__pycache__/
+*.py[cod]
+/.venv/
+/.tmp/
+/outputs/
+/.mypy_cache/
+/.ruff_cache/
+
+# browser QA
+/playwright-report/
+/test-results/
+/.lighthouseci/
