@@ -1,0 +1,58 @@
+{
+  "name": "qvet-website",
+  "version": "0.1.0",
+  "description": "Official QVET product website",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "asset:node-poster": "node scripts/capture-node-poster.mjs",
+    "qa:visual": "node scripts/capture-visual-qa.mjs",
+    "test:solana": "node --test tests/solana.test.ts",
+    "test:e2e": "playwright test",
+    "test:e2e:chromium": "playwright test --project=chromium"
+  },
+  "keywords": [
+    "qvet",
+    "traffic",
+    "infrastructure"
+  ],
+  "license": "UNLICENSED",
+  "engines": {
+    "node": "22.x"
+  },
+  "dependencies": {
+    "@react-three/drei": "10.7.7",
+    "@react-three/fiber": "9.6.1",
+    "next": "16.2.10",
+    "ogl": "^1.0.11",
+    "react": "19.2.7",
+    "react-dom": "19.2.7",
+    "three": "0.185.1"
+  },
+  "devDependencies": {
+    "@gltf-transform/cli": "4.4.1",
+    "@playwright/test": "1.61.1",
+    "@tailwindcss/postcss": "4.3.2",
+    "@types/node": "26.1.1",
+    "@types/react": "19.2.17",
+    "@types/react-dom": "19.2.3",
+    "@types/three": "0.185.1",
+    "eslint": "9.39.5",
+    "eslint-config-next": "16.2.10",
+    "prettier": "3.9.5",
+    "prettier-plugin-tailwindcss": "0.8.0",
+    "sharp": "0.35.3",
+    "tailwindcss": "4.3.2",
+    "typescript": "6.0.3"
+  },
+  "overrides": {
+    "postcss": "8.5.17"
+  }
+}
