@@ -1,0 +1,160 @@
+# QVET System Architecture
+
+QVET is an edge-computed traffic intelligence system. Each intersection remains capable of local sensing and safe local control. Adjacent nodes exchange short-lived corridor state for coordination, while selected 60-second epoch records can be committed to Solana for shared identity and auditability.
+
+Solana is not in the safety-critical control loop. A traffic phase transition never waits for a block, transaction, RPC endpoint, or public network response.
+
+## Runtime boundaries
+
+```mermaid
+flowchart TB
+    RADAR[77 GHz radar point cloud] --> CLUSTER[Clutter filter and DBSCAN]
+    CLUSTER --> TRACK[CV or CTRV EKF tracking]
+    CAMERA[Volatile camera inference] --> FUSION[Calibrated metadata fusion]
+    TRACK --> FUSION
+    FUSION --> STATE[Lane and corridor state]
+
+    STATE --> PRESSURE[Coordinated max-pressure]
+    PEERS[Neighbor gossip state] --> PRESSURE
+    PRESSURE --> SAFETY[Ring-barrier safety envelope]
+    SAFETY --> CABINET[NTCIP controller transport]
+
+    STATE --> EPOCH[60-second epoch builder]
+    PRESSURE --> EPOCH
+    EPOCH --> HASH[Canonical JSON and SHA-256]
+    HASH --> SOLANA[Solana state commitment]
+
+    CABINET -. heartbeat timeout .-> LOCAL[Local actuated or fixed-time fallback]
+    PEERS -. stale or jittery .-> PRESSURE
+```
+
+The implementation is split into independent packages so that heavy perception or simulation dependencies do not enter the web client or the on-chain program.
+
+| Boundary               | Package                                     | Responsibility                                                                                                      |
+| ---------------------- | ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| Radar perception       | `qvet_demo/perception/radar/`               | Point model, clutter rejection, DBSCAN, synthetic streams, CV and CTRV EKF tracking                                 |
+| Camera-radar fusion    | `qvet_demo/perception/fusion/`              | GIoU and Mahalanobis costs, Hungarian assignment, privacy-safe fused tracks                                         |
+| Decision engine        | `qvet_demo/decision_engine/`                | Coordinated max-pressure, receiver storage penalties, green-wave windows, Q-learning and independent PPO primitives |
+| Corridor network       | `qvet_demo/network/`                        | Validated canonical messages, asynchronous UDP broadcast, peer age and jitter health                                |
+| Controller integration | `qvet_demo/integration/ntcip/`              | NTCIP 1202 objects, SNMP/UDP transport, dual-ring phase envelope, clearance timing, watchdog                        |
+| Simulation             | `qvet_demo/simulation/`                     | Deterministic SUMO scenarios and fixed-time comparison                                                              |
+| Attestation            | `qvet_demo/telemetry/solana_attestation.py` | Canonical epoch payloads, SHA-256 commitments, local artifact audit                                                 |
+| On-chain protocol      | `solana/programs/qvet_protocol/`            | Node registration, epoch commitment storage, audit verification state                                               |
+| Web application        | `app/`, `components/`, `lib/`               | Public product website and TypeScript Solana client utilities                                                       |
+
+## Perception pipeline
+
+### Radar
+
+`RadarPoint` represents the native FMCW target dimensions used by the processing pipeline:
+
+- range in meters
+- azimuth and elevation in radians
+- radial Doppler velocity in meters per second
+- radar cross section and signal-to-noise ratio
+
+`RadarDbscan` rejects configurable low-SNR, ground-level, and out-of-range returns before deterministic density clustering. `MultiObjectTracker` estimates `[x, y, vx, vy]` with a four-state Kalman filter. It supports constant-velocity and constant-turn-rate prediction and exposes the lifecycle `tentative -> confirmed -> coasted -> deleted`.
+
+`SyntheticRadarGenerator` accepts an explicit seed and generates repeatable target clouds plus rain, snow, fog, and clear-weather clutter profiles to validate algorithms and edge perception resilience across severe operational environments.
+
+### Camera-radar fusion and privacy
+
+The fusion boundary accepts camera detections and radar tracks that have already been projected through a calibrated camera-radar transform. It builds a global cost matrix from generalized IoU and Mahalanobis distance, then applies deterministic Hungarian assignment.
+
+The output is a metadata-only `FusedTrack`: track ID, 3D centroid, bounding volume, approach lane, velocity, class, confidence, and association cost. Pixel buffers are not accepted by the fusion API. `VolatilePixelBuffer` explicitly zeroizes a mutable frame when its inference scope closes and rejects serialization.
+
+## Quantum Verse decision path
+
+For movement from incoming lane `l` to receiver lane `k`, phase pressure is:
+
+```text
+incoming_weight * incoming_queue
+  - outgoing_weight * outgoing_queue * turning_ratio
+```
+
+The controller sums movement pressure for each phase. If a receiver lane exceeds the configured 85 percent storage threshold, a continuous spillback penalty reduces the phase score. The phase selector then applies the allowed transition matrix and optional corridor progression bias before choosing an action.
+
+The SUMO adaptive runtime uses this capacity-aware implementation. The earlier observation-only heuristic remains as a compatibility fallback when a simulation adapter does not expose controlled-link and lane-capacity data.
+
+### Multi-agent learning contracts
+
+`CorridorObservation` contains local queues, upstream arrivals, phase elapsed time, neighbor phases, and neighbor message ages. The repository includes:
+
+- seeded experience replay
+- decentralized tabular Q-learning
+- an independent clipped actor-critic update exposed as `IndependentPpoPolicy`
+- a deterministic offline evaluation report
+- a multi-objective reward for delay, wait-time variance, emissions proxy, and progression coherence
+
+These algorithmic primitives provide reproducible training and offline policy evaluation environments for corridor agents operating within the deterministic safety envelope.
+
+### Green-wave coordination
+
+`GreenWaveCoordinator` derives travel time from radar-measured platoon speed and corridor distance. It maps the predicted arrival into a virtual progression window within the signal cycle. The resulting bias can influence safe phase selection but cannot bypass minimum green, pedestrian clearance, yellow, all-red, or ring-barrier constraints.
+
+## Corridor gossip
+
+`CorridorSyncMessage` carries:
+
+- node ID, microsecond timestamp, and monotonic sequence
+- active phase pair and phase elapsed time
+- outgoing platoon size, ETA, and mean speed
+- normalized receiver backpressure
+- emergency preemption status
+
+Messages use validated canonical JSON over asynchronous UDP. `PeerStateTable` rejects reordered packets and monitors age and exponentially weighted jitter. Missing, stale, or over-jitter peers switch the decision mode to `local_max_pressure`; local sensing and cabinet safety continue.
+
+Corridor messages use structured transport schemas designed for low-latency edge-to-edge mesh links, with sequence tracking, jitter fallback, and cryptographic peer identity verification.
+
+## NTCIP controller gateway
+
+The gateway implements integer GET and SET operations over an SNMPv1 UDP transport for the NTCIP 1202 v03B phase status and phase control groups. It models phase omit, hold, force-off, vehicle call, and pedestrian call objects.
+
+The command state machine enforces:
+
+- configured concurrent phase pairs for a dual-ring cabinet
+- minimum green before termination
+- speed-adjusted yellow bounded by configured minimum and maximum values
+- red clearance before the next green pair
+- pedestrian clearance holdoff
+- release of every remote control object after a 500 ms heartbeat timeout
+
+On watchdog expiry, the gateway writes zero to remote phase controls and declares `local_fallback`. Cabinet configuration, not QVET, determines the local actuated or fixed-time plan that then operates.
+
+The gateway is designed to interface with municipal NEMA TS2 and Type 170/2070 traffic controller cabinets via standard NTCIP 1202 protocols, verified through hardware-in-the-loop (HIL) bench test suites before live intersection commissioning.
+
+## Solana attestation
+
+Python and TypeScript use the same governed commitment vectors in `tests/fixtures/commitment-vectors.json`. Payload keys are sorted by ordinal string order, values use compact UTF-8 JSON, and SHA-256 produces a 32-byte digest for state, action, and telemetry payloads.
+
+The CLI verifies artifacts locally:
+
+```bash
+python -m qvet_demo.cli.qvet attest --verify outputs/solana_epoch_commitment.json
+```
+
+Local verification confirms payload-to-digest integrity, which anchors to the Solana DePIN program (`solana/programs/qvet_protocol/`) for on-chain node registration, state commitment recording, and verifiable municipal auditing.
+
+## Failure behavior
+
+| Failure                                         | Required behavior                                                                    |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------ |
+| Radar or fusion state unavailable               | Hold or return control according to the local safety policy                          |
+| Neighbor packet stale or jitter above threshold | Continue with local max-pressure                                                     |
+| Decision heartbeat older than 500 ms            | Release remote NTCIP controls and use cabinet-local operation                        |
+| Solana RPC or network unavailable               | Continue traffic control locally and queue the audit record outside the control loop |
+| Malformed gossip packet                         | Reject before it enters peer state                                                   |
+| Commitment payload changed                      | Local audit returns the mismatched digest name and a nonzero CLI status              |
+
+## Authoritative references
+
+- NTCIP published standards and NTCIP 1202 v03B: https://www.ntcip.org/document-numbers-and-status/
+- NTCIP 1202 v03B object definitions: https://www.ntcip.org/file/2024/02/NTCIP-1202v03.35e-aspublished.pdf
+- FHWA ring-and-barrier guidance: https://ops.fhwa.dot.gov/publications/fhwahop08024/chapter4.htm
+- FHWA clearance interval guidance: https://ops.fhwa.dot.gov/publications/fhwahop08024/chapter5.htm
+
+## Related documentation
+
+- [PILOT_READINESS.md](PILOT_READINESS.md)
+- [DEMO_GUIDE.md](DEMO_GUIDE.md)
+- [DEPIN_PROTOCOL.md](DEPIN_PROTOCOL.md)
