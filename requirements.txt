@@ -1,0 +1,16 @@
+# QVET.AI edge, simulation, and operator runtime
+sumo-rl==1.4.5
+numpy>=1.26,<3
+streamlit>=1.28
+pandas>=2.0
+matplotlib>=3.7
+plotly>=5.0
+stable-baselines3>=2.0
+eclipse-sumo
+traci
+sumolib
+pyyaml>=6.0
+rich>=13.0
+colorama>=0.4.6
+ultralytics>=8.0
+opencv-python>=4.8
