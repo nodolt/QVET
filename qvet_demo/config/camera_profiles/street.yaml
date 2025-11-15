@@ -1,0 +1,20 @@
+camera_id: street
+roi_polygon:
+  - - 18
+    - 923
+  - - 533
+    - 656
+  - - 1067
+    - 827
+  - - 1055
+    - 1877
+counting_lines:
+  - id: main_flow
+    start:
+      - 38
+      - 947
+    end:
+      - 554
+      - 680
+    direction: any
+video: sample_videos\street.mp4
