@@ -1,0 +1,26 @@
+<viewsettings>
+  <scheme name="qvet_demo">
+    <background backgroundColor="18,20,26" showGrid="0"/>
+    <edges laneEdgeMode="3" laneShowBorders="1" showLinkDecals="1"
+        showLinkRules="0" widthExaggeration="3.4" minSize="0.7" showDirection="0">
+      <colorScheme name="by allowed speed">
+        <entry color="50,90,210" threshold="2.0"/>
+        <entry color="40,175,190" threshold="8.33"/>
+        <entry color="120,205,60" threshold="11.0"/>
+        <entry color="235,205,55" threshold="13.89"/>
+        <entry color="245,140,30" threshold="17.0"/>
+        <entry color="225,45,35" threshold="22.0"/>
+      </colorScheme>
+    </edges>
+    <vehicles vehicleQuality="4" vehicleExaggeration="16" minVehicleSize="34"
+        showBlinker="0" scaleLength="1.35" vehicleMode="0">
+      <colorScheme name="uniform">
+        <entry color="255,224,72"/>
+      </colorScheme>
+    </vehicles>
+    <junctions junctionMode="0" drawShape="1" showLinkTLIndex="1"/>
+    <polys polyExaggeration="1.0"/>
+    <legend showColorLegend="0"/>
+    <traffic_light tlLinkLightSize="38.00"/>
+  </scheme>
+</viewsettings>

@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Vehicle types for the QVET city-grid benchmark.
+     A colour distribution so traffic reads as many distinct cars on camera. -->
+<additional xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:noNamespaceSchemaLocation="http://sumo.dlr.de/xsd/additional_file.xsd">
+    <vTypeDistribution id="cars">
+        <vType id="car_white" vClass="passenger" guiShape="passenger/sedan"
+            length="4.6" width="1.9" minGap="2.2" accel="2.6" decel="4.5"
+            sigma="0.5" maxSpeed="16.7" color="235,238,242" probability="0.28"/>
+        <vType id="car_silver" vClass="passenger" guiShape="passenger/hatchback"
+            length="4.3" width="1.85" minGap="2.2" accel="2.6" decel="4.5"
+            sigma="0.5" maxSpeed="16.7" color="176,182,190" probability="0.20"/>
+        <vType id="car_black" vClass="passenger" guiShape="passenger/sedan"
+            length="4.8" width="1.95" minGap="2.3" accel="2.5" decel="4.5"
+            sigma="0.5" maxSpeed="16.7" color="35,38,44" probability="0.16"/>
+        <vType id="car_red" vClass="passenger" guiShape="passenger/hatchback"
+            length="4.3" width="1.85" minGap="2.2" accel="2.7" decel="4.5"
+            sigma="0.5" maxSpeed="16.7" color="196,60,52" probability="0.12"/>
+        <vType id="car_blue" vClass="passenger" guiShape="passenger/sedan"
+            length="4.6" width="1.9" minGap="2.2" accel="2.6" decel="4.5"
+            sigma="0.5" maxSpeed="16.7" color="46,96,168" probability="0.12"/>
+        <vType id="taxi_suv" vClass="passenger" guiShape="passenger/van"
+            length="5.1" width="2.0" minGap="2.4" accel="2.4" decel="4.5"
+            sigma="0.5" maxSpeed="16.7" color="222,176,60" probability="0.08"/>
+        <vType id="van_delivery" vClass="delivery" guiShape="delivery"
+            length="6.5" width="2.2" minGap="2.6" accel="2.0" decel="4.0"
+            sigma="0.5" maxSpeed="15.0" color="120,126,134" probability="0.04"/>
+    </vTypeDistribution>
+</additional>
