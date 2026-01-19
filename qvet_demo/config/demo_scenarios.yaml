@@ -1,0 +1,44 @@
+# QVET.AI demo simulation scenarios (SUMO-RL)
+
+scenarios:
+  grid_4x4_lucas:
+    description: "4x4 grid network  -  multi-intersection coordination demo"
+    net_file: "sumo_rl/nets/4x4-Lucas/4x4.net.xml"
+    route_file: "sumo_rl/nets/4x4-Lucas/4x4c1c2c1c2.rou.xml"
+    sim_seconds: 1800
+    delta_time: 5
+    min_green: 5
+    yellow_time: 2
+    seed: 42
+
+  grid_4x4_quick:
+    description: "Short run for screen-recording smoke tests"
+    net_file: "sumo_rl/nets/4x4-Lucas/4x4.net.xml"
+    route_file: "sumo_rl/nets/4x4-Lucas/4x4c1c2c1c2.rou.xml"
+    sim_seconds: 300
+    delta_time: 5
+    min_green: 5
+    yellow_time: 2
+    seed: 42
+
+  # 16 signalized intersections  -  default for simulate (GUI + headless).
+  # Real-city district (Ingolstadt OSM extract, cropped to 16 signals): organic
+  # curved arterials, irregular blocks, roundabout loops. Roads coloured by
+  # hierarchy on a dark map. Calibrated to ~34% simulated congestion reduction.
+  network_16_benchmark:
+    description: "16-intersection city district  -  website benchmark (Ingolstadt extract)"
+    net_file: "qvet_demo/config/sumo_assets/city_ingolstadt.net.xml"
+    route_file: "qvet_demo/config/sumo_assets/city_ingolstadt.rou.xml"
+    sim_seconds: 90
+    delta_time: 5
+    min_green: 6
+    adaptive_min_green: 40
+    max_green: 120
+    pressure_min_delta: 0.10
+    yellow_time: 3
+    seed: 42
+    gui_delay_ms: 80
+    gui_zoom_factor: 2.05
+    gui_delta_time: 4
+    gui_hold_seconds: 90
+    presentation: true
