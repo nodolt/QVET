@@ -1,0 +1,236 @@
+{
+  "version": "0.1.0",
+  "name": "qvet_protocol",
+  "address": "QVETdeP1N1111111111111111111111111111111111",
+  "metadata": {
+    "name": "qvet_protocol",
+    "version": "0.1.0",
+    "spec": "0.1.0",
+    "description": "QVET Solana DePIN transit state commitment protocol"
+  },
+  "instructions": [
+    {
+      "name": "initializeNetwork",
+      "discriminator": [212, 137, 248, 12, 147, 98, 178, 93],
+      "accounts": [
+        {
+          "name": "config",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  110, 101, 116, 119, 111, 114, 107, 95, 99, 111, 110, 102, 105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        { "name": "admin", "writable": true, "signer": true },
+        {
+          "name": "systemProgram",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [{ "name": "operatorAuthority", "type": "pubkey" }]
+    },
+    {
+      "name": "registerNode",
+      "discriminator": [128, 241, 18, 99, 44, 219, 108, 14],
+      "accounts": [
+        {
+          "name": "config",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  110, 101, 116, 119, 111, 114, 107, 95, 99, 111, 110, 102, 105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "nodeAccount",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              { "kind": "const", "value": [110, 111, 100, 101] },
+              { "kind": "account", "path": "nodeSigner" }
+            ]
+          }
+        },
+        { "name": "nodeSigner", "signer": true },
+        { "name": "authority", "writable": true, "signer": true },
+        {
+          "name": "systemProgram",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        { "name": "hardwareIdHash", "type": { "array": ["u8", 32] } },
+        { "name": "jurisdictionId", "type": { "array": ["u8", 16] } },
+        { "name": "intersectionId", "type": { "array": ["u8", 32] } },
+        { "name": "latitudeScaled", "type": "i64" },
+        { "name": "longitudeScaled", "type": "i64" },
+        { "name": "firmwareVersion", "type": "u32" }
+      ]
+    },
+    {
+      "name": "commitCorridorState",
+      "discriminator": [76, 183, 201, 49, 131, 88, 12, 91],
+      "accounts": [
+        {
+          "name": "config",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  110, 101, 116, 119, 111, 114, 107, 95, 99, 111, 110, 102, 105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "nodeAccount",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              { "kind": "const", "value": [110, 111, 100, 101] },
+              { "kind": "account", "path": "nodeSigner" }
+            ]
+          }
+        },
+        {
+          "name": "commitment",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  115, 116, 97, 116, 101, 95, 99, 111, 109, 109, 105, 116, 109,
+                  101, 110, 116
+                ]
+              },
+              { "kind": "account", "path": "nodeAccount" },
+              { "kind": "arg", "path": "epochIndex" }
+            ]
+          }
+        },
+        { "name": "nodeSigner", "signer": true },
+        { "name": "authority", "writable": true, "signer": true },
+        {
+          "name": "systemProgram",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        { "name": "epochIndex", "type": "u64" },
+        { "name": "stateRoot", "type": { "array": ["u8", 32] } },
+        { "name": "actionDigest", "type": { "array": ["u8", 32] } },
+        { "name": "telemetryDigest", "type": { "array": ["u8", 32] } },
+        { "name": "decisionRuleCode", "type": "u16" }
+      ]
+    },
+    {
+      "name": "verifyCorridorAudit",
+      "discriminator": [198, 21, 182, 74, 91, 14, 160, 203],
+      "accounts": [
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  110, 101, 116, 119, 111, 114, 107, 95, 99, 111, 110, 102, 105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        { "name": "commitment", "writable": true },
+        { "name": "operatorAuthority", "signer": true },
+        { "name": "auditor", "signer": true }
+      ],
+      "args": [{ "name": "auditProofHash", "type": { "array": ["u8", 32] } }]
+    },
+    {
+      "name": "updateNodeStatus",
+      "discriminator": [84, 144, 210, 19, 112, 78, 143, 62],
+      "accounts": [
+        {
+          "name": "nodeAccount",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              { "kind": "const", "value": [110, 111, 100, 101] },
+              { "kind": "account", "path": "nodeSigner" }
+            ]
+          }
+        },
+        { "name": "nodeSigner", "signer": true },
+        { "name": "authority", "signer": true }
+      ],
+      "args": [{ "name": "newStatus", "type": "u8" }]
+    }
+  ],
+  "accounts": [
+    {
+      "name": "NetworkConfig",
+      "discriminator": [152, 98, 114, 230, 44, 12, 89, 17]
+    },
+    {
+      "name": "NodeAccount",
+      "discriminator": [220, 18, 91, 104, 76, 214, 88, 30]
+    },
+    {
+      "name": "CorridorStateCommitment",
+      "discriminator": [65, 184, 12, 199, 145, 87, 21, 102]
+    }
+  ],
+  "errors": [
+    {
+      "code": 6000,
+      "name": "InvalidAuthority",
+      "msg": "Supplied authority public key is invalid"
+    },
+    { "code": 6001, "name": "ZeroHash", "msg": "Provided hash cannot be zero" },
+    {
+      "code": 6002,
+      "name": "CounterOverflow",
+      "msg": "Counter arithmetic resulted in overflow"
+    },
+    {
+      "code": 6003,
+      "name": "Unauthorized",
+      "msg": "Signer is not authorized to perform this operation"
+    },
+    {
+      "code": 6004,
+      "name": "NodeNotActive",
+      "msg": "Node is not in an active operating state"
+    },
+    {
+      "code": 6005,
+      "name": "AlreadyVerified",
+      "msg": "Commitment has already been verified"
+    },
+    {
+      "code": 6006,
+      "name": "InvalidStatus",
+      "msg": "Supplied node status code is invalid"
+    }
+  ]
+}
