@@ -1,0 +1,88 @@
+export const NodeStatus = {
+  Active: 0,
+  Degraded: 1,
+  Maintenance: 2,
+  Suspended: 3,
+  EmergencyPriority: 4,
+} as const;
+
+export type NodeStatus = (typeof NodeStatus)[keyof typeof NodeStatus];
+
+export const DecisionRuleCode = {
+  QueuePressureAdaptive: 1,
+  EmergencyCorridorPreemption: 2,
+  MinimumGreenExtension: 3,
+  PedestrianClearance: 4,
+  FixedTimeFallback: 5,
+} as const;
+
+export type DecisionRuleCode =
+  (typeof DecisionRuleCode)[keyof typeof DecisionRuleCode];
+
+export interface NetworkConfig {
+  admin: string;
+  operatorAuthority: string;
+  totalRegisteredNodes: bigint;
+  totalCommitments: bigint;
+  createdAt: number;
+  version: number;
+  bump: number;
+}
+
+export interface NodeAccount {
+  authority: string;
+  nodePubkey: string;
+  hardwareIdHash: Uint8Array;
+  jurisdictionId: Uint8Array;
+  intersectionId: Uint8Array;
+  latitudeScaled: bigint;
+  longitudeScaled: bigint;
+  firmwareVersion: number;
+  status: NodeStatus;
+  totalEpochsRecorded: bigint;
+  lastEpochTimestamp: number;
+  registeredAt: number;
+  bump: number;
+}
+
+export interface CorridorStateCommitment {
+  nodeAccount: string;
+  epochIndex: bigint;
+  timestamp: number;
+  slot: bigint;
+  stateRoot: Uint8Array;
+  actionDigest: Uint8Array;
+  telemetryDigest: Uint8Array;
+  decisionRuleCode: DecisionRuleCode;
+  isVerified: boolean;
+  verifiedBy: string;
+  verifiedAt: number;
+  bump: number;
+}
+
+export interface NormalizedTrafficStatePayload {
+  intersectionId: string;
+  timestamp: number;
+  approachQueueLengths: Record<string, number>;
+  approachDensities: Record<string, number>;
+  activePhaseIndex: number;
+  totalVehiclesTracked: number;
+  confidenceScore: number;
+}
+
+export interface CorridorActionPlanPayload {
+  intersectionId: string;
+  epochIndex: number;
+  selectedPhaseIndex: number;
+  allocatedGreenSeconds: number;
+  ruleCode: DecisionRuleCode;
+  transitionReason: string;
+}
+
+export interface EpochTelemetryPayload {
+  intersectionId: string;
+  epochIndex: number;
+  meanWaitSeconds: number;
+  totalThroughputVehicles: number;
+  maxQueueImbalanceRatio: number;
+}
