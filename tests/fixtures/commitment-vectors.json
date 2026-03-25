@@ -1,0 +1,48 @@
+{
+  "state": {
+    "payload": {
+      "intersectionId": "QVET-NODE-001",
+      "timestamp": 1727870400000000,
+      "approachQueueLengths": {
+        "north": 14,
+        "south": 12,
+        "east": 32,
+        "west": 8
+      },
+      "approachDensities": {
+        "north": 0.45,
+        "south": 0.38,
+        "east": 0.88,
+        "west": 0.22
+      },
+      "activePhaseIndex": 2,
+      "totalVehiclesTracked": 66,
+      "confidenceScore": 0.98
+    },
+    "canonical": "{\"activePhaseIndex\":2,\"approachDensities\":{\"east\":0.88,\"north\":0.45,\"south\":0.38,\"west\":0.22},\"approachQueueLengths\":{\"east\":32,\"north\":14,\"south\":12,\"west\":8},\"confidenceScore\":0.98,\"intersectionId\":\"QVET-NODE-001\",\"timestamp\":1727870400000000,\"totalVehiclesTracked\":66}",
+    "sha256": "ed6d19ffd60d991b04c38eedf8569125810d976e47403351a9553f3b78cc583c"
+  },
+  "action": {
+    "payload": {
+      "intersectionId": "QVET-NODE-001",
+      "epochIndex": 104,
+      "selectedPhaseIndex": 2,
+      "allocatedGreenSeconds": 45,
+      "ruleCode": 1,
+      "transitionReason": "East approach pressure exceeded safe threshold"
+    },
+    "canonical": "{\"allocatedGreenSeconds\":45,\"epochIndex\":104,\"intersectionId\":\"QVET-NODE-001\",\"ruleCode\":1,\"selectedPhaseIndex\":2,\"transitionReason\":\"East approach pressure exceeded safe threshold\"}",
+    "sha256": "02c70c886274315c02a983888fced665656f08f777005777b556ae34ef4b3dd5"
+  },
+  "telemetry": {
+    "payload": {
+      "intersectionId": "QVET-NODE-001",
+      "epochIndex": 104,
+      "meanWaitSeconds": 18.4,
+      "totalThroughputVehicles": 84,
+      "maxQueueImbalanceRatio": 2.4
+    },
+    "canonical": "{\"epochIndex\":104,\"intersectionId\":\"QVET-NODE-001\",\"maxQueueImbalanceRatio\":2.4,\"meanWaitSeconds\":18.4,\"totalThroughputVehicles\":84}",
+    "sha256": "b0630391a1f14746068d1da6df38991da222724fee4c6b82241daf7f56048d5a"
+  }
+}
