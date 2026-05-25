@@ -1,0 +1,65 @@
+import { siteContent } from "@/content/site-content";
+
+import { NavBrandLogo } from "../navigation/NavBrandLogo";
+import { Reveal } from "../shared/Reveal";
+import { ContactFooterBackdrop } from "./ContactFooterBackdrop";
+
+export function ContactFooter() {
+  const { contact } = siteContent;
+
+  return (
+    <footer className="contact-footer" id="contact">
+      <ContactFooterBackdrop />
+      <div className="contact-footer__veil" aria-hidden="true" />
+
+      <div className="contact-footer__inner section-shell">
+        <div className="contact-footer__lead editorial-grid">
+          <div className="section-rule contact-footer__rule">
+            <p className="eyebrow">{contact.eyebrow}</p>
+            <p className="mono-label" aria-hidden="true">
+              10 / 10
+            </p>
+          </div>
+          <Reveal className="contact-footer__headline" variant="heading">
+            <h2>{contact.headline}</h2>
+          </Reveal>
+        </div>
+
+        <Reveal className="contact-footer__cards" delay={0.04}>
+          {contact.cards.map((card) => (
+            <div className="contact-footer__card" key={card.audience}>
+              <p className="contact-footer__card-audience mono-label">
+                {card.audience}
+              </p>
+              <p className="contact-footer__card-title">{card.title}</p>
+              <p className="contact-footer__card-detail">{card.detail}</p>
+            </div>
+          ))}
+        </Reveal>
+
+        <Reveal className="contact-footer__status" delay={0.06}>
+          <p className="contact-footer__email-prompt mono-label">
+            {contact.emailPrompt}
+          </p>
+          <a className="contact-footer__email" href={`mailto:${contact.email}`}>
+            {contact.email}
+          </a>
+        </Reveal>
+
+        <div className="contact-footer__meta">
+          <a
+            className="contact-footer__brand"
+            href="#top"
+            aria-label="QVET, back to top"
+          >
+            <NavBrandLogo />
+          </a>
+          <p className="contact-footer__copyright">{contact.copyright}</p>
+          <a className="contact-footer__top" href="#top">
+            Back to top ↑
+          </a>
+        </div>
+      </div>
+    </footer>
+  );
+}
