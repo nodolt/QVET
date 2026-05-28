@@ -1,0 +1,10 @@
+.radar-container {
+  height: 100%;
+  width: 100%;
+}
+
+.radar-container canvas {
+  display: block;
+  height: 100%;
+  width: 100%;
+}
