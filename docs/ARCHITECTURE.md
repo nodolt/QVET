@@ -157,4 +157,4 @@ Local verification confirms payload-to-digest integrity, which anchors to the So
 
 - [PILOT_READINESS.md](PILOT_READINESS.md)
 - [DEMO_GUIDE.md](DEMO_GUIDE.md)
-- [DEPIN_PROTOCOL.md](DEPIN_PROTOCOL.md)
+- [DEPIN_SPECIFICATION.md](DEPIN_SPECIFICATION.md)
