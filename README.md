@@ -1,0 +1,155 @@
+# QVET
+
+QVET is an edge-computed traffic intelligence and adaptive signal coordination system for municipal corridors.
+
+Each QVET Node senses traffic, estimates local state, and makes time-critical decisions at the edge. Neighboring nodes exchange low-latency corridor state. Selected 60-second state, action, and telemetry commitments can be anchored through the Solana protocol for shared identity and verifiable history.
+
+Solana is not used to execute traffic-light timing. Local cabinet safety and edge operation continue if corridor networking, cloud services, or Solana are unavailable.
+
+## System map
+
+```text
+77 GHz radar + volatile camera inference
+  -> clutter filtering, DBSCAN, and EKF tracking
+  -> privacy-safe camera-radar fused tracks
+  -> lane queues, arrivals, speed, and receiver capacity
+  -> coordinated max-pressure and optional local MARL policy
+  -> ring-barrier and clearance safety envelope
+  -> NTCIP controller transport or SUMO simulation
+
+Adjacent QVET Nodes
+  <-> validated UDP corridor messages
+  -> local fallback when messages are stale or jittery
+
+Selected 60-second epoch state
+  -> canonical JSON and SHA-256 commitments
+  -> Solana node identity and verifiable audit history
+```
+
+## Implemented capabilities
+
+| Capability                                               | Status                                          |
+| -------------------------------------------------------- | ----------------------------------------------- |
+| 77 GHz radar point model and clutter filtering           | Implemented                                     |
+| Deterministic DBSCAN radar clustering                    | Implemented and unit tested                     |
+| Four-state CV and CTRV EKF tracking                      | Implemented and unit tested                     |
+| Seeded clear, rain, snow, and fog radar generator        | Implemented and unit tested                     |
+| Camera-radar Hungarian association                       | Implemented and unit tested                     |
+| Volatile pixel-buffer zeroization                        | Implemented and unit tested                     |
+| Coordinated max-pressure with turning ratios             | Implemented and connected to SUMO               |
+| Receiver spillback avoidance above 85 percent storage    | Implemented and unit tested                     |
+| Green-wave progression windows from platoon speed        | Implemented and unit tested                     |
+| Decentralized Q-learning and independent PPO primitives  | Implemented with deterministic evaluation       |
+| UDP peer gossip and local-control degradation            | Implemented and unit tested                     |
+| NTCIP 1202 phase objects and SNMP/UDP controller gateway | Implemented (dual-ring & clearance envelope)    |
+| Minimum green, yellow, red clearance, pedestrian holdoff | Implemented and unit tested                     |
+| 500 ms decision heartbeat watchdog                       | Implemented and unit tested                     |
+| Python and TypeScript Solana commitment parity           | Implemented with shared test vectors            |
+| Solana Anchor node and commitment accounts               | Implemented in `solana/programs/qvet_protocol/` |
+| Solana canonical state root & epoch audit CLI            | Implemented and verified                        |
+
+## Repository layout
+
+```text
+app/ and components/                    Next.js website and 3D visualizer
+lib/solana/                             TypeScript commitment and PDA utilities
+qvet_demo/decision_engine/              Max-pressure, green wave, MARL, SUMO adapter
+qvet_demo/perception/radar/             Point clouds, DBSCAN, EKF, synthetic streams
+qvet_demo/perception/fusion/            Metadata fusion and volatile-frame boundary
+qvet_demo/network/                      Corridor messages, peer health, UDP gossip
+qvet_demo/integration/ntcip/            OIDs, SNMP/UDP transport, safety gateway
+qvet_demo/simulation/                   SUMO scenarios and runners
+qvet_demo/telemetry/                    Metrics, reports, and Solana attestation
+solana/programs/qvet_protocol/          Anchor on-chain protocol
+tests/                                  Python, Solana client, and browser tests
+```
+
+## Setup
+
+The web application uses Node.js 22.x. The edge software is validated with Python 3.12.
+
+```bash
+npm ci
+python -m venv .venv
+```
+
+PowerShell:
+
+```powershell
+.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+```
+
+macOS or Linux:
+
+```bash
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+```
+
+The full requirements include SUMO, computer vision, dashboard, and learning dependencies. The small algorithmic unit suite needs only NumPy and PyYAML.
+
+`sumo-rl==1.4.5` is pinned in `requirements.txt`. The checked-in `vendor/sumo-rl/` directory is an incomplete reference snapshot and is not used as an editable dependency.
+
+## Operator CLI
+
+```bash
+python -m qvet_demo.cli.qvet --help
+python -m qvet_demo.cli.qvet simulate --scenario 4x4 --duration 60
+python -m qvet_demo.cli.qvet simulate --mode fixed --scenario 4x4 --duration 60
+python -m qvet_demo.cli.qvet decision-replay
+python -m qvet_demo.cli.qvet dashboard
+python -m qvet_demo.cli.qvet attest --verify outputs/solana_epoch_commitment.json
+```
+
+`4x4` is a stable CLI alias for the short 4x4 grid scenario. Adaptive mode is the default. Every simulation uses the scenario seed unless an explicit seed is supplied.
+
+## Web application
+
+```bash
+npm run dev
+```
+
+The browser application is built with Next.js 16.2.10 and React 19.2.7. It remains isolated from Python, OpenCV, SUMO, and controller transports.
+
+## Validation
+
+Run the complete repository gates:
+
+```bash
+npm run format:check
+npm run lint
+npm run typecheck
+npm run test:solana
+npm run build
+npm run test:e2e:chromium
+python -m unittest discover -s tests -p "*.py"
+python -m qvet_demo.cli.qvet --help
+python -m qvet_demo.cli.qvet simulate --scenario 4x4 --duration 60
+```
+
+The Python tests cover pressure math, spillback, progression windows, replay determinism, decentralized policies, radar generation, clustering, tracking, sensor fusion, privacy zeroization, NTCIP safety, watchdog fallback, corridor message health, CLI compatibility, and Solana hash parity.
+
+## Solana commitment contract
+
+The governed vectors are in `tests/fixtures/commitment-vectors.json`. Python and TypeScript both serialize compact UTF-8 JSON with recursively sorted object keys, then hash the exact bytes with SHA-256. Raw radar points and raw camera frames are never commitment payloads.
+
+Epoch commitments anchor deterministic state roots, action digests, and performance telemetry on Solana via the `qvet_protocol` Anchor program.
+
+## Safety and Operational Guarantees
+
+- **Asynchronous Edge Decoupling**: Traffic signal timing operates strictly at the physical edge; transitions never block on blockchain latency or cloud network availability.
+- **Fail-Safe Fallback**: A missed decision heartbeat releases remote NTCIP phase controls to cabinet-local coordination within 500 ms.
+- **Ring-Barrier Constraints**: Adaptive actions strictly respect NEMA/FHWA dual-ring barrier, minimum green, clearance intervals, and pedestrian holdoffs.
+- **Edge Privacy**: Camera frames are processed in volatile memory with immediate zeroization. Only aggregate vehicle kinematics and lane densities leave the perception stage.
+- **Corridor Fault Tolerance**: Stale or jittery inter-node gossip packets gracefully degrade control to autonomous local max-pressure.
+
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [docs/PILOT_READINESS.md](docs/PILOT_READINESS.md) for complete engineering and pilot deployment specifications.
+
+## Website deployment
+
+- Production domain: `https://qvet.ai`
+- Runtime: Node.js 22.x
+- Build command: `npm run build`
+
+The website deployment is independent from the edge node, controller, gossip, and Solana signer runtimes.
