@@ -11,7 +11,7 @@
   "instructions": [
     {
       "name": "initializeNetwork",
-      "discriminator": [212, 137, 248, 12, 147, 98, 178, 93],
+      "discriminator": [75, 50, 251, 50, 0, 159, 20, 5],
       "accounts": [
         {
           "name": "config",
@@ -38,7 +38,7 @@
     },
     {
       "name": "registerNode",
-      "discriminator": [128, 241, 18, 99, 44, 219, 108, 14],
+      "discriminator": [102, 85, 117, 114, 194, 188, 211, 168],
       "accounts": [
         {
           "name": "config",
@@ -78,12 +78,13 @@
         { "name": "intersectionId", "type": { "array": ["u8", 32] } },
         { "name": "latitudeScaled", "type": "i64" },
         { "name": "longitudeScaled", "type": "i64" },
-        { "name": "firmwareVersion", "type": "u32" }
+        { "name": "firmwareVersion", "type": "u32" },
+        { "name": "stakeAmount", "type": "u64" }
       ]
     },
     {
       "name": "commitCorridorState",
-      "discriminator": [76, 183, 201, 49, 131, 88, 12, 91],
+      "discriminator": [135, 98, 76, 22, 86, 81, 32, 177],
       "accounts": [
         {
           "name": "config",
@@ -144,7 +145,7 @@
     },
     {
       "name": "verifyCorridorAudit",
-      "discriminator": [198, 21, 182, 74, 91, 14, 160, 203],
+      "discriminator": [146, 67, 183, 92, 17, 247, 117, 248],
       "accounts": [
         {
           "name": "config",
@@ -161,14 +162,46 @@
           }
         },
         { "name": "commitment", "writable": true },
+        { "name": "nodeAccount", "writable": true },
         { "name": "operatorAuthority", "signer": true },
         { "name": "auditor", "signer": true }
       ],
       "args": [{ "name": "auditProofHash", "type": { "array": ["u8", 32] } }]
     },
     {
+      "name": "challengeCommitment",
+      "discriminator": [39, 31, 213, 63, 243, 18, 71, 169],
+      "accounts": [
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  110, 101, 116, 119, 111, 114, 107, 95, 99, 111, 110, 102, 105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        { "name": "commitment", "writable": true },
+        { "name": "nodeAccount", "writable": true },
+        { "name": "challenger", "signer": true },
+        { "name": "slashRecipient", "writable": true },
+        { "name": "challengerNode", "optional": true }
+      ],
+      "args": [
+        {
+          "name": "conflictingStateRoot",
+          "type": { "array": ["u8", 32] }
+        }
+      ]
+    },
+    {
       "name": "updateNodeStatus",
-      "discriminator": [84, 144, 210, 19, 112, 78, 143, 62],
+      "discriminator": [89, 45, 26, 252, 193, 158, 117, 24],
       "accounts": [
         {
           "name": "nodeAccount",
@@ -189,15 +222,15 @@
   "accounts": [
     {
       "name": "NetworkConfig",
-      "discriminator": [152, 98, 114, 230, 44, 12, 89, 17]
+      "discriminator": [94, 196, 151, 231, 223, 121, 86, 163]
     },
     {
       "name": "NodeAccount",
-      "discriminator": [220, 18, 91, 104, 76, 214, 88, 30]
+      "discriminator": [125, 166, 18, 146, 195, 127, 86, 220]
     },
     {
       "name": "CorridorStateCommitment",
-      "discriminator": [65, 184, 12, 199, 145, 87, 21, 102]
+      "discriminator": [11, 61, 216, 52, 98, 164, 157, 225]
     }
   ],
   "errors": [
@@ -231,6 +264,41 @@
       "code": 6006,
       "name": "InvalidStatus",
       "msg": "Supplied node status code is invalid"
+    },
+    {
+      "code": 6007,
+      "name": "InsufficientStake",
+      "msg": "Node collateral is below the protocol minimum"
+    },
+    {
+      "code": 6008,
+      "name": "MatchingStateRoot",
+      "msg": "Conflicting state root matches the committed root"
+    },
+    {
+      "code": 6009,
+      "name": "CommitmentAlreadyChallenged",
+      "msg": "Commitment has already been challenged"
+    },
+    {
+      "code": 6010,
+      "name": "UnauthorizedChallenger",
+      "msg": "Signer is not an authorized municipal operator or active adjacent node"
+    },
+    {
+      "code": 6011,
+      "name": "CommitmentNodeMismatch",
+      "msg": "Commitment does not belong to the supplied node account"
+    },
+    {
+      "code": 6012,
+      "name": "InvalidSlashRecipient",
+      "msg": "Slash recipient does not match the network operator authority"
+    },
+    {
+      "code": 6013,
+      "name": "InsufficientAccountLamports",
+      "msg": "Node account does not contain enough lamports for the slash"
     }
   ]
 }

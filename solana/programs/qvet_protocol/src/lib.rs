@@ -3,6 +3,11 @@ use anchor_lang::prelude::*;
 declare_id!("QVETdeP1N1111111111111111111111111111111111");
 
 const PROTOCOL_VERSION: u16 = 1;
+const MIN_NODE_STAKE_LAMPORTS: u64 = 1_000_000;
+const SLASH_BASIS_POINTS: u64 = 2_000;
+const BASIS_POINTS_DENOMINATOR: u64 = 10_000;
+const SUSPENSION_SLASH_COUNT: u32 = 3;
+const MAX_ADJACENT_COORDINATE_DELTA: u64 = 25_000;
 
 #[program]
 pub mod qvet_protocol {
@@ -37,9 +42,20 @@ pub mod qvet_protocol {
         latitude_scaled: i64,
         longitude_scaled: i64,
         firmware_version: u32,
+        stake_amount: u64,
     ) -> Result<()> {
         require_nonzero_hash(&hardware_id_hash)?;
         require_nonzero_hash(&intersection_id)?;
+        require!(stake_amount >= MIN_NODE_STAKE_LAMPORTS, QvetError::InsufficientStake);
+
+        let transfer_accounts = anchor_lang::system_program::Transfer {
+            from: ctx.accounts.authority.to_account_info(),
+            to: ctx.accounts.node_account.to_account_info(),
+        };
+        anchor_lang::system_program::transfer(
+            CpiContext::new(ctx.accounts.system_program.key(), transfer_accounts),
+            stake_amount,
+        )?;
 
         let node = &mut ctx.accounts.node_account;
         node.authority = ctx.accounts.authority.key();
@@ -54,6 +70,9 @@ pub mod qvet_protocol {
         node.total_epochs_recorded = 0;
         node.last_epoch_timestamp = 0;
         node.registered_at = Clock::get()?.unix_timestamp;
+        node.stake_amount = stake_amount;
+        node.uptime_credits = 0;
+        node.slash_count = 0;
         node.bump = ctx.bumps.node_account;
         node.reserved = [0; 32];
 
@@ -100,6 +119,8 @@ pub mod qvet_protocol {
         commitment.is_verified = false;
         commitment.verified_by = Pubkey::default();
         commitment.verified_at = 0;
+        commitment.challenge_count = 0;
+        commitment.challenged_root = [0; 32];
         commitment.bump = ctx.bumps.commitment;
         commitment.reserved = [0; 16];
 
@@ -131,6 +152,84 @@ pub mod qvet_protocol {
         commitment.verified_by = ctx.accounts.auditor.key();
         commitment.verified_at = Clock::get()?.unix_timestamp;
 
+        let node = &mut ctx.accounts.node_account;
+        node.uptime_credits = node
+            .uptime_credits
+            .checked_add(1)
+            .ok_or_else(|| error!(QvetError::CounterOverflow))?;
+
+        Ok(())
+    }
+
+    pub fn challenge_commitment(
+        ctx: Context<ChallengeCommitment>,
+        conflicting_state_root: [u8; 32],
+    ) -> Result<()> {
+        require_nonzero_hash(&conflicting_state_root)?;
+        require!(
+            conflicting_state_root != ctx.accounts.commitment.state_root,
+            QvetError::MatchingStateRoot
+        );
+        require!(
+            ctx.accounts.commitment.challenge_count == 0,
+            QvetError::CommitmentAlreadyChallenged
+        );
+
+        let challenger = ctx.accounts.challenger.key();
+        let is_operator = challenger == ctx.accounts.config.operator_authority;
+        let is_active_node = ctx
+            .accounts
+            .challenger_node
+            .as_ref()
+            .map(|node| {
+                node.authority == challenger
+                    && node.key() != ctx.accounts.node_account.key()
+                    && (node.status == NodeStatus::Active as u8
+                        || node.status == NodeStatus::EmergencyPriority as u8)
+                    && are_adjacent_nodes(node, &ctx.accounts.node_account)
+            })
+            .unwrap_or(false);
+        require!(is_operator || is_active_node, QvetError::UnauthorizedChallenger);
+
+        let node = &mut ctx.accounts.node_account;
+        let proportional_slash = node
+            .stake_amount
+            .checked_mul(SLASH_BASIS_POINTS)
+            .ok_or_else(|| error!(QvetError::CounterOverflow))?
+            / BASIS_POINTS_DENOMINATOR;
+        let slash_amount = proportional_slash.max(1).min(node.stake_amount);
+
+        let node_info = node.to_account_info();
+        let recipient_info = ctx.accounts.slash_recipient.to_account_info();
+        let node_lamports = node_info.lamports();
+        require!(node_lamports >= slash_amount, QvetError::InsufficientAccountLamports);
+        **node_info.try_borrow_mut_lamports()? = node_lamports
+            .checked_sub(slash_amount)
+            .ok_or_else(|| error!(QvetError::CounterOverflow))?;
+        **recipient_info.try_borrow_mut_lamports()? = recipient_info
+            .lamports()
+            .checked_add(slash_amount)
+            .ok_or_else(|| error!(QvetError::CounterOverflow))?;
+
+        node.stake_amount = node
+            .stake_amount
+            .checked_sub(slash_amount)
+            .ok_or_else(|| error!(QvetError::CounterOverflow))?;
+        node.slash_count = node
+            .slash_count
+            .checked_add(1)
+            .ok_or_else(|| error!(QvetError::CounterOverflow))?;
+        node.status = if node.slash_count >= SUSPENSION_SLASH_COUNT
+            || node.stake_amount < MIN_NODE_STAKE_LAMPORTS
+        {
+            NodeStatus::Suspended as u8
+        } else {
+            NodeStatus::Degraded as u8
+        };
+
+        let commitment = &mut ctx.accounts.commitment;
+        commitment.challenge_count = 1;
+        commitment.challenged_root = conflicting_state_root;
         Ok(())
     }
 
@@ -153,6 +252,7 @@ fn require_nonzero_hash(hash: &[u8; 32]) -> Result<()> {
 
 #[repr(u8)]
 #[derive(AnchorSerialize, AnchorDeserialize, Clone, Copy, PartialEq, Eq)]
+#[borsh(use_discriminant = true)]
 pub enum NodeStatus {
     Active = 0,
     Degraded = 1,
@@ -190,7 +290,7 @@ pub struct RegisterNode<'info> {
     #[account(
         init,
         payer = authority,
-        space = 8 + 32 + 32 + 32 + 16 + 32 + 8 + 8 + 4 + 1 + 8 + 8 + 8 + 1 + 32,
+        space = NodeAccount::SPACE,
         seeds = [b"node", node_signer.key().as_ref()],
         bump
     )]
@@ -225,7 +325,7 @@ pub struct CommitCorridorState<'info> {
     #[account(
         init,
         payer = authority,
-        space = 8 + 32 + 8 + 8 + 8 + 32 + 32 + 32 + 2 + 1 + 32 + 8 + 1 + 16,
+        space = CorridorStateCommitment::SPACE,
         seeds = [b"state_commitment", node_account.key().as_ref(), &epoch_index.to_le_bytes()],
         bump
     )]
@@ -251,8 +351,49 @@ pub struct VerifyCorridorAudit<'info> {
     #[account(mut)]
     pub commitment: Account<'info, CorridorStateCommitment>,
 
+    #[account(
+        mut,
+        constraint = commitment.node_account == node_account.key() @ QvetError::CommitmentNodeMismatch
+    )]
+    pub node_account: Account<'info, NodeAccount>,
+
     pub operator_authority: Signer<'info>,
     pub auditor: Signer<'info>,
+}
+
+fn are_adjacent_nodes(candidate: &NodeAccount, target: &NodeAccount) -> bool {
+    let candidate_has_coordinates =
+        candidate.latitude_scaled != 0 || candidate.longitude_scaled != 0;
+    let target_has_coordinates = target.latitude_scaled != 0 || target.longitude_scaled != 0;
+    candidate_has_coordinates
+        && target_has_coordinates
+        && candidate.jurisdiction_id == target.jurisdiction_id
+        && candidate.latitude_scaled.abs_diff(target.latitude_scaled)
+            <= MAX_ADJACENT_COORDINATE_DELTA
+        && candidate.longitude_scaled.abs_diff(target.longitude_scaled)
+            <= MAX_ADJACENT_COORDINATE_DELTA
+}
+
+#[derive(Accounts)]
+pub struct ChallengeCommitment<'info> {
+    #[account(seeds = [b"network_config"], bump = config.bump)]
+    pub config: Account<'info, NetworkConfig>,
+
+    #[account(
+        mut,
+        constraint = commitment.node_account == node_account.key() @ QvetError::CommitmentNodeMismatch
+    )]
+    pub commitment: Account<'info, CorridorStateCommitment>,
+
+    #[account(mut)]
+    pub node_account: Account<'info, NodeAccount>,
+
+    pub challenger: Signer<'info>,
+
+    #[account(mut, address = config.operator_authority @ QvetError::InvalidSlashRecipient)]
+    pub slash_recipient: SystemAccount<'info>,
+
+    pub challenger_node: Option<Account<'info, NodeAccount>>,
 }
 
 #[derive(Accounts)]
@@ -295,8 +436,16 @@ pub struct NodeAccount {
     pub total_epochs_recorded: u64,
     pub last_epoch_timestamp: i64,
     pub registered_at: i64,
+    pub stake_amount: u64,
+    pub uptime_credits: u64,
+    pub slash_count: u32,
     pub bump: u8,
     pub reserved: [u8; 32],
+}
+
+impl NodeAccount {
+    pub const SPACE: usize = 8 + 32 + 32 + 32 + 16 + 32 + 8 + 8 + 4 + 1 + 8 + 8 + 8
+        + 8 + 8 + 4 + 1 + 32;
 }
 
 #[account]
@@ -312,8 +461,14 @@ pub struct CorridorStateCommitment {
     pub is_verified: bool,
     pub verified_by: Pubkey,
     pub verified_at: i64,
+    pub challenge_count: u16,
+    pub challenged_root: [u8; 32],
     pub bump: u8,
     pub reserved: [u8; 16],
+}
+
+impl CorridorStateCommitment {
+    pub const SPACE: usize = 8 + 32 + 8 + 8 + 8 + 32 + 32 + 32 + 2 + 1 + 32 + 8 + 2 + 32 + 1 + 16;
 }
 
 #[error_code]
@@ -332,6 +487,20 @@ pub enum QvetError {
     AlreadyVerified,
     #[msg("Supplied node status code is invalid")]
     InvalidStatus,
+    #[msg("Node collateral is below the protocol minimum")]
+    InsufficientStake,
+    #[msg("Conflicting state root matches the committed root")]
+    MatchingStateRoot,
+    #[msg("Commitment has already been challenged")]
+    CommitmentAlreadyChallenged,
+    #[msg("Signer is not an authorized municipal operator or active adjacent node")]
+    UnauthorizedChallenger,
+    #[msg("Commitment does not belong to the supplied node account")]
+    CommitmentNodeMismatch,
+    #[msg("Slash recipient does not match the network operator authority")]
+    InvalidSlashRecipient,
+    #[msg("Node account does not contain enough lamports for the slash")]
+    InsufficientAccountLamports,
 }
 
 #[cfg(test)]
