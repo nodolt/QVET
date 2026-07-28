@@ -1,0 +1,78 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://qvet.network/schemas/autonomy/qvet.mobile_pose.v1.json",
+  "type": "object",
+  "required": [
+    "schema",
+    "schema_version",
+    "session_id",
+    "seq",
+    "device_monotonic_ns",
+    "utc_ns",
+    "utc_uncertainty_ns",
+    "utc_confidence",
+    "lat_deg",
+    "lon_deg",
+    "alt_m",
+    "position_confidence",
+    "orientation_enu_xyzw",
+    "orientation_confidence",
+    "velocity_enu_mps",
+    "velocity_confidence",
+    "position_covariance_m2",
+    "orientation_covariance_rad2",
+    "source"
+  ],
+  "properties": {
+    "schema": { "const": "qvet.mobile_pose/1" },
+    "schema_version": { "const": 1 },
+    "session_id": { "type": "string", "minLength": 1 },
+    "seq": { "type": "integer", "minimum": 0 },
+    "device_monotonic_ns": { "type": "integer", "minimum": 0 },
+    "utc_ns": { "type": ["integer", "null"], "minimum": 0 },
+    "utc_uncertainty_ns": { "type": ["integer", "null"], "minimum": 0 },
+    "utc_confidence": { "$ref": "#/$defs/confidence" },
+    "lat_deg": { "type": ["number", "null"], "minimum": -90, "maximum": 90 },
+    "lon_deg": { "type": ["number", "null"], "minimum": -180, "maximum": 180 },
+    "alt_m": { "type": ["number", "null"] },
+    "position_confidence": { "$ref": "#/$defs/confidence" },
+    "orientation_enu_xyzw": {
+      "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/vector4" }]
+    },
+    "orientation_confidence": { "$ref": "#/$defs/confidence" },
+    "velocity_enu_mps": {
+      "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/vector3" }]
+    },
+    "velocity_confidence": { "$ref": "#/$defs/confidence" },
+    "position_covariance_m2": {
+      "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/covariance6" }]
+    },
+    "orientation_covariance_rad2": {
+      "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/covariance6" }]
+    },
+    "source": { "type": "string", "minLength": 1 }
+  },
+  "$defs": {
+    "confidence": { "type": "number", "minimum": 0, "maximum": 1 },
+    "vector3": {
+      "type": "array",
+      "minItems": 3,
+      "maxItems": 3,
+      "items": { "type": "number" }
+    },
+    "vector4": {
+      "type": "array",
+      "minItems": 4,
+      "maxItems": 4,
+      "items": { "type": "number" }
+    },
+    "covariance6": {
+      "description": "Upper-triangular 3x3 covariance matrix elements ordered as [xx, xy, xz, yy, yz, zz].",
+      "type": "array",
+      "minItems": 6,
+      "maxItems": 6,
+      "items": { "type": "number" }
+    }
+  },
+  "additionalProperties": false
+}
