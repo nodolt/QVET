@@ -201,6 +201,65 @@ def cmd_attest(args: argparse.Namespace) -> int:
     return 1
 
 
+def cmd_solana(args: argparse.Namespace) -> int:
+    from qvet_demo.telemetry.solana_client import (
+        MockSolanaLedger,
+        SolanaProtocolClient,
+    )
+
+    use_mock = bool(args.mock or args.dry_run or args.rpc.startswith("mock://"))
+    ledger = MockSolanaLedger(args.mock_ledger) if use_mock else None
+    client = SolanaProtocolClient(
+        rpc_url=args.rpc,
+        mock_ledger=ledger,
+        dry_run=bool(args.dry_run),
+    )
+    try:
+        if args.solana_command == "register-node":
+            receipt = client.register_node(
+                intersection_id=args.intersection_id,
+                keypair_path=args.keypair,
+                stake_amount=args.stake_lamports,
+                jurisdiction_id=args.jurisdiction_id,
+                latitude_scaled=args.latitude_scaled,
+                longitude_scaled=args.longitude_scaled,
+                firmware_version=args.firmware_version,
+            )
+        elif args.solana_command == "commit-epoch":
+            receipt = client.commit_epoch(
+                artifact_path=args.artifact,
+                keypair_path=args.keypair,
+                node_pubkey=args.node,
+            )
+        elif args.solana_command == "verify-onchain":
+            verification = client.verify_onchain(
+                node_pubkey=args.node,
+                epoch_index=args.epoch,
+                artifact_path=args.artifact,
+            )
+            print(f"verified={str(verification.verified).lower()}")
+            print(f"commitment_pda={verification.commitment_pda}")
+            print(f"onchain_slot={verification.onchain_slot}")
+            if verification.mismatches:
+                print(f"mismatches={','.join(verification.mismatches)}", file=sys.stderr)
+                return 1
+            return 0
+        else:
+            raise ValueError(f"unsupported Solana command: {args.solana_command}")
+    except (ConnectionError, FileNotFoundError, RuntimeError, TypeError, ValueError) as exc:
+        print(f"Solana operation failed: {exc}", file=sys.stderr)
+        return 1
+
+    print(f"status={receipt.status}")
+    print(f"signature={receipt.signature}")
+    print(f"slot={receipt.slot}")
+    print(f"node_pubkey={receipt.node_pubkey}")
+    print(f"node_pda={receipt.node_pda}")
+    if receipt.commitment_pda is not None:
+        print(f"commitment_pda={receipt.commitment_pda}")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     global_parent = argparse.ArgumentParser(add_help=False)
     global_parent.add_argument(
@@ -221,6 +280,8 @@ def build_parser() -> argparse.ArgumentParser:
             "  python -m qvet_demo.cli.qvet simulate --mode fixed\n"
             "  python -m qvet_demo.cli.qvet simulate --scenario 4x4 --duration 60\n"
             "  python -m qvet_demo.cli.qvet attest --verify outputs/solana_epoch_commitment.json\n"
+            "  python -m qvet_demo.cli.qvet solana register-node --rpc mock://localnet --intersection-id QVET-NODE-001 --mock\n"
+            "  python -m qvet_demo.cli.qvet solana commit-epoch --rpc mock://localnet --artifact outputs/solana_epoch_commitment.json --mock\n"
             "  python -m qvet_demo.cli.qvet dashboard\n"
             "  python -m qvet_demo.cli.qvet report\n"
             "  python -m qvet_demo.cli.qvet decision-replay\n"
@@ -349,6 +410,77 @@ def build_parser() -> argparse.ArgumentParser:
         help="Commitment artifact to verify (default: outputs/solana_epoch_commitment.json)",
     )
     p_audit.set_defaults(handler=cmd_attest)
+
+    p_solana = sub.add_parser(
+        "solana", help="Register nodes, commit epochs, and verify QVET on-chain state"
+    )
+    solana_sub = p_solana.add_subparsers(dest="solana_command", required=True)
+
+    def add_solana_runtime_options(command_parser: argparse.ArgumentParser) -> None:
+        command_parser.add_argument(
+            "--rpc",
+            required=True,
+            help="Solana JSON-RPC URL or mock://localnet",
+        )
+        command_parser.add_argument(
+            "--mock",
+            action="store_true",
+            help="Use the persistent deterministic local ledger",
+        )
+        command_parser.add_argument(
+            "--dry-run",
+            action="store_true",
+            help="Build and simulate locally without changing the mock ledger",
+        )
+        command_parser.add_argument(
+            "--mock-ledger",
+            type=Path,
+            default=Path("outputs/solana_mock_ledger.json"),
+            help="Mock ledger path (default: outputs/solana_mock_ledger.json)",
+        )
+
+    p_register = solana_sub.add_parser(
+        "register-node", help="Register and bond a physical QVET node"
+    )
+    add_solana_runtime_options(p_register)
+    p_register.add_argument("--keypair", type=Path, default=None)
+    p_register.add_argument("--intersection-id", required=True)
+    p_register.add_argument("--jurisdiction-id", default="QVET-GLOBAL")
+    p_register.add_argument("--latitude-scaled", type=int, default=0)
+    p_register.add_argument("--longitude-scaled", type=int, default=0)
+    p_register.add_argument("--firmware-version", type=int, default=1)
+    p_register.add_argument("--stake-lamports", type=int, default=2_000_000)
+    p_register.set_defaults(handler=cmd_solana)
+
+    p_commit = solana_sub.add_parser(
+        "commit-epoch", help="Anchor a validated 60-second corridor epoch"
+    )
+    add_solana_runtime_options(p_commit)
+    p_commit.add_argument("--keypair", type=Path, default=None)
+    p_commit.add_argument(
+        "--artifact",
+        type=Path,
+        default=Path("outputs/solana_epoch_commitment.json"),
+    )
+    p_commit.add_argument(
+        "--node",
+        default=None,
+        help="Node public key for mock ledgers containing multiple nodes",
+    )
+    p_commit.set_defaults(handler=cmd_solana)
+
+    p_verify = solana_sub.add_parser(
+        "verify-onchain", help="Compare on-chain commitment bytes with a local artifact"
+    )
+    add_solana_runtime_options(p_verify)
+    p_verify.add_argument("--node", required=True, help="Registered node public key")
+    p_verify.add_argument("--epoch", required=True, type=int)
+    p_verify.add_argument(
+        "--artifact",
+        type=Path,
+        default=Path("outputs/solana_epoch_commitment.json"),
+    )
+    p_verify.set_defaults(handler=cmd_solana)
 
     p_replay = sub.add_parser(
         "decision-replay",

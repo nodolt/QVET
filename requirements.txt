@@ -12,5 +12,6 @@ sumolib
 pyyaml>=6.0
 rich>=13.0
 colorama>=0.4.6
+solders>=0.29,<1
 ultralytics>=8.0
 opencv-python>=4.8
