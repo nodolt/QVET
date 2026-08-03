@@ -42,6 +42,9 @@ export interface NodeAccount {
   totalEpochsRecorded: bigint;
   lastEpochTimestamp: number;
   registeredAt: number;
+  stakeAmount: bigint;
+  uptimeCredits: bigint;
+  slashCount: number;
   bump: number;
 }
 
@@ -53,11 +56,17 @@ export interface CorridorStateCommitment {
   stateRoot: Uint8Array;
   actionDigest: Uint8Array;
   telemetryDigest: Uint8Array;
-  decisionRuleCode: DecisionRuleCode;
+  decisionRuleCode: number;
   isVerified: boolean;
   verifiedBy: string;
   verifiedAt: number;
+  challengeCount: number;
+  challengedRoot: Uint8Array;
   bump: number;
+}
+
+export interface ChallengeCommitmentArgs {
+  conflictingStateRoot: Uint8Array;
 }
 
 export interface NormalizedTrafficStatePayload {
