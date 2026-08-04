@@ -1,0 +1,66 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://qvet.network/schemas/autonomy/qvet.behavior_event.v1.json",
+  "type": "object",
+  "required": [
+    "schema",
+    "schema_version",
+    "event_id",
+    "event_type",
+    "time_start_ns",
+    "time_end_ns",
+    "coordinate_frame",
+    "trajectory",
+    "road_segment_id",
+    "actor_class",
+    "confidence",
+    "algorithm_version",
+    "source_session_ids",
+    "source_chunk_ids"
+  ],
+  "properties": {
+    "schema": { "const": "qvet.behavior_event/1" },
+    "schema_version": { "const": 1 },
+    "event_id": { "type": "string", "minLength": 1 },
+    "event_type": { "enum": ["STOP", "ACCELERATE", "DECELERATE", "TURN"] },
+    "time_start_ns": { "type": "integer", "minimum": 0 },
+    "time_end_ns": { "type": "integer", "minimum": 0 },
+    "coordinate_frame": { "type": "string", "minLength": 1 },
+    "trajectory": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 10000,
+      "items": { "$ref": "#/$defs/trajectoryPoint" }
+    },
+    "road_segment_id": { "type": ["string", "null"] },
+    "actor_class": { "type": "string", "minLength": 1 },
+    "confidence": { "type": "number", "minimum": 0, "maximum": 1 },
+    "algorithm_version": { "type": "string", "minLength": 1 },
+    "source_session_ids": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "type": "string" }
+    },
+    "source_chunk_ids": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "type": "string" }
+    }
+  },
+  "$defs": {
+    "trajectoryPoint": {
+      "type": "object",
+      "required": ["schema", "schema_version", "time_ns", "x_m", "y_m", "z_m"],
+      "properties": {
+        "schema": { "const": "qvet.trajectory_point/1" },
+        "schema_version": { "const": 1 },
+        "time_ns": { "type": "integer", "minimum": 0 },
+        "x_m": { "type": "number" },
+        "y_m": { "type": "number" },
+        "z_m": { "type": "number" }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}

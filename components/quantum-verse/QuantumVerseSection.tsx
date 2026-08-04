@@ -2,6 +2,7 @@ import { siteContent } from "@/content/site-content";
 
 import { Reveal } from "../shared/Reveal";
 import { DecisionVideoStack } from "./DecisionVideoStack";
+import { CityMeshVisualizer } from "./CityMeshVisualizer";
 import { SolanaNetworkLayer } from "./SolanaNetworkLayer";
 
 export function QuantumVerseSection() {
@@ -30,6 +31,10 @@ export function QuantumVerseSection() {
       </div>
 
       <SolanaNetworkLayer />
+
+      <Reveal className="system-section__mesh" variant="media">
+        <CityMeshVisualizer />
+      </Reveal>
 
       <div className="system-section__media-band">
         <Reveal className="system-section__media" variant="media">

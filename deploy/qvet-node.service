@@ -1,0 +1,23 @@
+[Unit]
+Description=QVET industrial edge node runtime
+After=docker.service network-online.target
+Requires=docker.service
+Wants=network-online.target
+StartLimitIntervalSec=60
+StartLimitBurst=10
+
+[Service]
+Type=notify
+NotifyAccess=all
+WorkingDirectory=/opt/qvet/deploy
+Environment=COMPOSE_PROJECT_NAME=qvet-edge-node
+ExecStartPre=/usr/bin/docker compose -f docker-compose.yml config --quiet
+ExecStart=/usr/bin/docker compose -f docker-compose.yml up --build --remove-orphans
+ExecStop=/usr/bin/docker compose -f docker-compose.yml down --timeout 1
+Restart=always
+RestartSec=1
+TimeoutStopSec=3
+WatchdogSec=500ms
+
+[Install]
+WantedBy=multi-user.target

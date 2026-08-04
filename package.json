@@ -1,7 +1,7 @@
 {
-  "name": "qvet-website",
-  "version": "0.1.0",
-  "description": "Official QVET product website",
+  "name": "qvet-depin",
+  "version": "1.0.0",
+  "description": "QVET (Quantum Verse Elevated Traffic) - DePIN Edge AI, Solana Protocol & Corridor Operations Console",
   "private": true,
   "type": "module",
   "scripts": {
@@ -30,6 +30,8 @@
   "dependencies": {
     "@react-three/drei": "10.7.7",
     "@react-three/fiber": "9.6.1",
+    "@solana/kit": "^8.4.0",
+    "@solana/kit-plugin-wallet": "^0.20.0",
     "next": "16.2.10",
     "ogl": "^1.0.11",
     "react": "19.2.7",

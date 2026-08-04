@@ -14,6 +14,10 @@ import {
 
 import { siteContent } from "@/content/site-content";
 import {
+  radarFeedStatusLabel,
+  useLiveRadarFeed,
+} from "@/components/shared/useLiveRadarFeed";
+import {
   canUseWebGL,
   prefersDataSaver,
   prefersReducedMotion,
@@ -88,11 +92,14 @@ export function QvetNodeExperience() {
   const [hasFailed, setHasFailed] = useState(false);
   const [isReady, setIsReady] = useState(false);
   const [cameraDistance, setCameraDistance] = useState<number | null>(null);
+  const [liveFeedRequested, setLiveFeedRequested] = useState(false);
   const [tier, setTier] = useState<"desktop" | "mobile">("desktop");
   const [command, setCommand] = useState<SceneCommand>({
     action: "reset",
     nonce: 0,
   });
+  const { snapshot, status: radarFeedStatus } =
+    useLiveRadarFeed(liveFeedRequested);
 
   useEffect(() => {
     const root = rootRef.current;
@@ -172,6 +179,7 @@ export function QvetNodeExperience() {
               onCameraDistanceChange={handleCameraDistanceChange}
               onFailure={() => setHasFailed(true)}
               onReady={() => setIsReady(true)}
+              radarTargets={snapshot.targets}
             />
           </ModelErrorBoundary>
         ) : null}
@@ -179,6 +187,18 @@ export function QvetNodeExperience() {
 
       {shouldLoad && !unsupported && !hasFailed ? (
         <div className="node-experience__controls">
+          <div className="node-experience__feed-control">
+            <button
+              type="button"
+              aria-pressed={liveFeedRequested}
+              onClick={() => setLiveFeedRequested((current) => !current)}
+            >
+              Live Radar Feed
+            </button>
+            <span aria-live="polite">
+              {radarFeedStatusLabel(radarFeedStatus)}
+            </span>
+          </div>
           <p>{siteContent.systemOverview.model.interactionHint}</p>
           <div role="group" aria-label="QVET Node view controls">
             <button

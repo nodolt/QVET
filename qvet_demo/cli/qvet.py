@@ -14,6 +14,27 @@ from qvet_demo.telemetry.event_logger import get_logger
 from qvet_demo.telemetry.terminal_init import init_terminal
 
 
+def _parse_node_counts(value: str) -> tuple[int, ...]:
+    try:
+        counts = tuple(int(item.strip()) for item in value.split(",") if item.strip())
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(
+            "node counts must be comma-separated integers"
+        ) from exc
+    if not counts or any(count <= 0 for count in counts):
+        raise argparse.ArgumentTypeError("node counts must be positive")
+    return counts
+
+
+def _parse_route(value: str) -> tuple[str, ...]:
+    route = tuple(item.strip() for item in value.split(",") if item.strip())
+    if len(route) < 2 or len(set(route)) != len(route):
+        raise argparse.ArgumentTypeError(
+            "route must contain at least two unique node IDs"
+        )
+    return route
+
+
 def _apply_console_env(args: argparse.Namespace) -> None:
     if getattr(args, "plain", False):
         os.environ["QVET_PLAIN"] = "1"
@@ -201,6 +222,389 @@ def cmd_attest(args: argparse.Namespace) -> int:
     return 1
 
 
+def cmd_solana(args: argparse.Namespace) -> int:
+    from qvet_demo.telemetry.solana_client import (
+        MockSolanaLedger,
+        SolanaProtocolClient,
+    )
+
+    use_mock = bool(args.mock or args.dry_run or args.rpc.startswith("mock://"))
+    ledger = MockSolanaLedger(args.mock_ledger) if use_mock else None
+    client = SolanaProtocolClient(
+        rpc_url=args.rpc,
+        mock_ledger=ledger,
+        dry_run=bool(args.dry_run),
+    )
+    try:
+        if args.solana_command == "register-node":
+            receipt = client.register_node(
+                intersection_id=args.intersection_id,
+                keypair_path=args.keypair,
+                stake_amount=args.stake_amount,
+                jurisdiction_id=args.jurisdiction_id,
+                latitude_scaled=args.latitude_scaled,
+                longitude_scaled=args.longitude_scaled,
+                firmware_version=args.firmware_version,
+                stake_mint=args.stake_mint,
+                authority_stake_account=args.stake_token_account,
+            )
+        elif args.solana_command == "commit-epoch":
+            receipt = client.commit_epoch(
+                artifact_path=args.artifact,
+                keypair_path=args.keypair,
+                node_pubkey=args.node,
+            )
+        elif args.solana_command == "commit-corridor":
+            receipt = client.commit_corridor(
+                artifact_path=args.artifact,
+                expected_node_count=args.nodes,
+            )
+        elif args.solana_command == "verify-onchain":
+            verification = client.verify_onchain(
+                node_pubkey=args.node,
+                epoch_index=args.epoch,
+                artifact_path=args.artifact,
+            )
+            print(f"verified={str(verification.verified).lower()}")
+            print(f"commitment_pda={verification.commitment_pda}")
+            print(f"onchain_slot={verification.onchain_slot}")
+            if verification.mismatches:
+                print(
+                    f"mismatches={','.join(verification.mismatches)}", file=sys.stderr
+                )
+                return 1
+            return 0
+        else:
+            raise ValueError(f"unsupported Solana command: {args.solana_command}")
+    except (
+        ConnectionError,
+        FileNotFoundError,
+        RuntimeError,
+        TypeError,
+        ValueError,
+    ) as exc:
+        print(f"Solana operation failed: {exc}", file=sys.stderr)
+        return 1
+
+    print(f"status={receipt.status}")
+    print(f"signature={receipt.signature}")
+    print(f"slot={receipt.slot}")
+    print(f"node_pubkey={receipt.node_pubkey}")
+    print(f"node_pda={receipt.node_pda}")
+    if receipt.commitment_pda is not None:
+        print(f"commitment_pda={receipt.commitment_pda}")
+    return 0
+
+
+def cmd_mesh(args: argparse.Namespace) -> int:
+    from qvet_demo.simulation.mesh_runtime import (
+        benchmark_scalability,
+        run_emergency_demo,
+        run_mesh_simulation,
+    )
+
+    if args.mesh_command == "run":
+        import asyncio
+        from dataclasses import asdict
+
+        report = asyncio.run(
+            run_mesh_simulation(
+                node_count=args.nodes,
+                topology=args.topology,
+                duration_seconds=args.duration,
+                seed=args.seed,
+                artifact_path=args.artifact,
+            )
+        )
+        for key, value in asdict(report).items():
+            print(f"{key}={value}")
+        return 0
+    if args.mesh_command == "benchmark-scalability":
+        samples = benchmark_scalability(args.node_counts, seed=args.seed)
+        for sample in samples:
+            print(
+                f"nodes={sample.node_count} mean_ms={sample.mean_local_compute_ms:.6f} "
+                f"p99_ms={sample.p99_local_compute_ms:.6f} "
+                f"ops_per_second={sample.operations_per_second:.2f} "
+                f"sub_10ms={str(sample.sub_10ms).lower()}"
+            )
+        return 0 if all(sample.sub_10ms for sample in samples) else 1
+    if args.mesh_command == "emergency-demo":
+        for index, event in enumerate(run_emergency_demo(args.route)):
+            print(f"step={index} state={event}")
+        return 0
+    raise ValueError(f"unsupported mesh command: {args.mesh_command}")
+
+
+def cmd_hil(args: argparse.Namespace) -> int:
+    from dataclasses import asdict
+
+    from qvet_demo.integration.hardware.cabinet_io import run_hil_simulation
+
+    report = run_hil_simulation(
+        hours=args.hours,
+        seed=args.seed,
+        fail_safe_check=bool(args.fail_safe_check),
+    )
+    for key, value in asdict(report).items():
+        print(f"{key}={value}")
+    safe = (
+        report.mmu_conflict_trips == 0
+        and report.watchdog_faults_injected == report.watchdog_recoveries
+        and report.maximum_watchdog_recovery_ms <= 500
+    )
+    print(f"fail_safe_verified={str(safe).lower()}")
+    return 0 if safe else 1
+
+
+def cmd_calibrate(args: argparse.Namespace) -> int:
+    import hashlib
+    import json
+
+    from qvet_demo.perception.radar.auto_calibrate import (
+        RadarAutoCalibrator,
+        generate_calibration_capture,
+    )
+
+    if not args.auto_align:
+        raise ValueError("calibration requires --auto-align")
+
+    if args.keypair is None:
+        signing_seed = hashlib.sha256(
+            f"qvet-calibration-bench:{args.seed}".encode("utf-8")
+        ).digest()
+    else:
+        encoded = json.loads(args.keypair.read_text(encoding="utf-8"))
+        if (
+            not isinstance(encoded, list)
+            or len(encoded) != 64
+            or any(
+                not isinstance(value, int) or not 0 <= value <= 255
+                for value in encoded
+            )
+        ):
+            raise ValueError("calibration keypair must contain a JSON array of 64 bytes")
+        signing_seed = bytes(encoded[:32])
+
+    points = generate_calibration_capture(
+        mounting_height_m=args.mounting_height,
+        pitch_deg=args.bench_pitch,
+        roll_deg=args.bench_roll,
+        yaw_deg=args.bench_yaw,
+        seed=args.seed,
+    )
+    profile = RadarAutoCalibrator(seed=args.seed).calibrate(
+        points,
+        mounting_height_m=args.mounting_height,
+        signing_seed=signing_seed,
+        signer_role="bench" if args.keypair is None else "hardware",
+    )
+    output = profile.write(args.output)
+    print(f"profile={output}")
+    print(f"profile_id={profile.profile_id}")
+    print(f"pitch_deg={profile.pitch_deg:.6f}")
+    print(f"roll_deg={profile.roll_deg:.6f}")
+    print(f"yaw_deg={profile.yaw_deg:.6f}")
+    print(f"ground_rmse_m={profile.ground_rmse_m:.6f}")
+    print(f"signer_public_key={profile.signer_public_key}")
+    print(f"signer_role={profile.signer_role}")
+    return 0
+
+
+def cmd_tokenomics(args: argparse.Namespace) -> int:
+    from decimal import Decimal
+
+    from qvet_demo.telemetry.tokenomics import simulate_tokenomics
+
+    simulation = simulate_tokenomics(
+        node_count=args.nodes,
+        epochs=args.epochs,
+        municipal_burn=Decimal(args.municipal_burn),
+        seed=args.seed,
+    )
+    settlement = simulation.settlement
+    print(f"nodes={len(settlement.nodes)}")
+    print(f"epochs={args.epochs}")
+    print(f"distributed_atomic={settlement.distributed_atomic}")
+    print(f"average_reward_atomic={simulation.average_reward_atomic}")
+    print(f"highest_reward_node={simulation.highest_reward_node}")
+    print(f"municipal_burn_atomic={simulation.burn.tokens_burned_atomic}")
+    print(f"payment_asset={simulation.burn.payment_asset}")
+    for node in sorted(
+        settlement.nodes, key=lambda item: item.reward_atomic, reverse=True
+    )[:5]:
+        print(
+            f"node={node.node_id} uptime={node.uptime_score:.6f} "
+            f"verified_vehicles={node.verified_vehicle_count} "
+            f"reward_atomic={node.reward_atomic} status={node.challenge_status}"
+        )
+    return 0
+
+
+def _load_signing_seed(keypair_path: Path | None, *, seed: int, domain: str) -> bytes:
+    import hashlib
+    import json
+
+    if keypair_path is None:
+        return hashlib.sha256(f"{domain}:{seed}".encode("utf-8")).digest()
+    encoded = json.loads(keypair_path.read_text(encoding="utf-8"))
+    if (
+        not isinstance(encoded, list)
+        or len(encoded) != 64
+        or any(
+            not isinstance(value, int) or not 0 <= value <= 255
+            for value in encoded
+        )
+    ):
+        raise ValueError("signing keypair must contain a JSON array of 64 bytes")
+    return bytes(encoded[:32])
+
+
+def cmd_preflight(args: argparse.Namespace) -> int:
+    import asyncio
+
+    from qvet_demo.cli.preflight import (
+        FieldPreflightConfiguration,
+        run_field_preflight,
+    )
+
+    if not args.field:
+        raise ValueError("commissioning preflight requires --field")
+    signing_seed = _load_signing_seed(
+        args.keypair,
+        seed=args.seed,
+        domain="qvet-field-preflight",
+    )
+    report = asyncio.run(
+        run_field_preflight(
+            FieldPreflightConfiguration(
+                output_path=args.output,
+                signing_seed=signing_seed,
+                simulated_sensor=bool(args.simulated_sensor),
+                rpc_url=args.rpc,
+                seed=args.seed,
+                sensor_frequency_ghz=args.sensor_frequency,
+                radar_udp_host=args.radar_udp_host,
+                radar_udp_port=args.radar_udp_port,
+                camera_device=args.camera_device,
+            )
+        )
+    )
+    for gate in report.gates:
+        print(
+            f"gate={gate.gate_id} passed={str(gate.passed).lower()} "
+            f"evidence={gate.evidence_mode} detail={gate.detail}"
+        )
+    print(f"passed={str(report.passed).lower()}")
+    print(f"field_ready={str(report.field_ready).lower()}")
+    print(f"report_id={report.report_id}")
+    print(f"report={args.output}")
+    print(f"signer_public_key={report.signer_public_key}")
+    return 0 if report.passed else 1
+
+
+def cmd_stream(args: argparse.Namespace) -> int:
+    import asyncio
+
+    from qvet_demo.telemetry.stream_server import (
+        DigitalTwinStreamServer,
+        RadarTelemetryState,
+    )
+
+    async def run() -> None:
+        radar_state = RadarTelemetryState()
+        server = DigitalTwinStreamServer(
+            host=args.host,
+            port=args.port,
+            scenario=args.scenario,
+            seed=args.seed,
+            rate_hz=args.rate_hz,
+            radar_state=radar_state,
+        )
+        ingest_task: asyncio.Task[None] | None = None
+        udp_source = None
+        if (
+            not args.simulated_sensor
+            and args.radar_udp_host is not None
+            and args.radar_udp_port is not None
+        ):
+            from qvet_demo.perception.radar.hardware_driver import (
+                TiMmWavePacketDecoder,
+                TiUdpPacketSource,
+            )
+
+            udp_source = TiUdpPacketSource(
+                host=args.radar_udp_host,
+                port=args.radar_udp_port,
+            )
+            await udp_source.start()
+            decoder = TiMmWavePacketDecoder()
+
+            async def ingest() -> None:
+                async for packet in udp_source:
+                    try:
+                        decoded = decoder.decode(packet)
+                    except ValueError:
+                        continue
+                    point_count = len(decoded.frame.points)
+                    pressure = min(1.0, point_count / 96.0)
+                    radar_state.update(
+                        decoded.frame,
+                        active_phase=(2, 6, 4, 8)[decoded.frame_number % 4],
+                        corridor_pressure=pressure,
+                    )
+
+            ingest_task = asyncio.create_task(ingest())
+        else:
+            from qvet_demo.perception.radar.hardware_driver import (
+                SyntheticRadarFrameSource,
+            )
+
+            synthetic = SyntheticRadarFrameSource(
+                seed=args.seed,
+                rate_hz=100,
+                realtime=True,
+            )
+
+            async def ingest_simulated() -> None:
+                sequence = 0
+                async for frame in synthetic.frames():
+                    pressure = min(1.0, len(frame.points) / 96.0)
+                    radar_state.update(
+                        frame,
+                        active_phase=(2, 6, 4, 8)[(sequence // 800) % 4],
+                        corridor_pressure=pressure,
+                        source="simulated",
+                    )
+                    sequence += 1
+
+            ingest_task = asyncio.create_task(ingest_simulated())
+        bound_port = await server.start()
+        sensor_mode = "physical-radar" if udp_source is not None else "synthetic-radar"
+        print(f"stream=ws://{args.host}:{bound_port}")
+        print(f"scenario={args.scenario}")
+        print(f"rate_hz={args.rate_hz}")
+        print(f"sensor_mode={sensor_mode}")
+        try:
+            await server.serve_forever()
+        finally:
+            if ingest_task is not None:
+                ingest_task.cancel()
+                try:
+                    await ingest_task
+                except asyncio.CancelledError:
+                    pass
+            if udp_source is not None:
+                udp_source.close()
+            await server.stop()
+
+    try:
+        asyncio.run(run())
+    except KeyboardInterrupt:
+        print("stream_stopped=true")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     global_parent = argparse.ArgumentParser(add_help=False)
     global_parent.add_argument(
@@ -221,6 +625,13 @@ def build_parser() -> argparse.ArgumentParser:
             "  python -m qvet_demo.cli.qvet simulate --mode fixed\n"
             "  python -m qvet_demo.cli.qvet simulate --scenario 4x4 --duration 60\n"
             "  python -m qvet_demo.cli.qvet attest --verify outputs/solana_epoch_commitment.json\n"
+            "  python -m qvet_demo.cli.qvet solana register-node --rpc mock://localnet --intersection-id QVET-NODE-001 --mock\n"
+            "  python -m qvet_demo.cli.qvet solana commit-epoch --rpc mock://localnet --artifact outputs/solana_epoch_commitment.json --mock\n"
+            "  python -m qvet_demo.cli.qvet hil run --hours 72 --fail-safe-check\n"
+            "  python -m qvet_demo.cli.qvet calibrate --mounting-height 7.0 --auto-align --output outputs/calibration_profile.json\n"
+            "  python -m qvet_demo.cli.qvet tokenomics simulate --nodes 64 --epochs 1440 --municipal-burn 500\n"
+            "  python -m qvet_demo.cli.qvet preflight --field --simulated-sensor --rpc mock://localnet\n"
+            "  python -m qvet_demo.cli.qvet stream --port 8765 --scenario 4x4 --simulated-sensor\n"
             "  python -m qvet_demo.cli.qvet dashboard\n"
             "  python -m qvet_demo.cli.qvet report\n"
             "  python -m qvet_demo.cli.qvet decision-replay\n"
@@ -349,6 +760,214 @@ def build_parser() -> argparse.ArgumentParser:
         help="Commitment artifact to verify (default: outputs/solana_epoch_commitment.json)",
     )
     p_audit.set_defaults(handler=cmd_attest)
+
+    p_solana = sub.add_parser(
+        "solana", help="Register nodes, commit epochs, and verify QVET on-chain state"
+    )
+    solana_sub = p_solana.add_subparsers(dest="solana_command", required=True)
+
+    def add_solana_runtime_options(command_parser: argparse.ArgumentParser) -> None:
+        command_parser.add_argument(
+            "--rpc",
+            required=True,
+            help="Solana JSON-RPC URL or mock://localnet",
+        )
+        command_parser.add_argument(
+            "--mock",
+            action="store_true",
+            help="Use the persistent deterministic local ledger",
+        )
+        command_parser.add_argument(
+            "--dry-run",
+            action="store_true",
+            help="Build and simulate locally without changing the mock ledger",
+        )
+        command_parser.add_argument(
+            "--mock-ledger",
+            type=Path,
+            default=Path("outputs/solana_mock_ledger.json"),
+            help="Mock ledger path (default: outputs/solana_mock_ledger.json)",
+        )
+
+    p_register = solana_sub.add_parser(
+        "register-node", help="Register and bond a physical QVET node"
+    )
+    add_solana_runtime_options(p_register)
+    p_register.add_argument("--keypair", type=Path, default=None)
+    p_register.add_argument("--intersection-id", required=True)
+    p_register.add_argument("--jurisdiction-id", default="QVET-GLOBAL")
+    p_register.add_argument("--latitude-scaled", type=int, default=0)
+    p_register.add_argument("--longitude-scaled", type=int, default=0)
+    p_register.add_argument("--firmware-version", type=int, default=1)
+    p_register.add_argument(
+        "--stake-amount",
+        "--stake-lamports",
+        dest="stake_amount",
+        type=int,
+        default=2_000_000,
+        help="Protocol collateral in stake-mint base units",
+    )
+    p_register.add_argument(
+        "--stake-mint",
+        default=None,
+        help="Configured protocol collateral mint (required for live RPC)",
+    )
+    p_register.add_argument(
+        "--stake-token-account",
+        default=None,
+        help="Operator token account funding the vault (required for live RPC)",
+    )
+    p_register.set_defaults(handler=cmd_solana)
+
+    p_commit = solana_sub.add_parser(
+        "commit-epoch", help="Anchor a validated 60-second corridor epoch"
+    )
+    add_solana_runtime_options(p_commit)
+    p_commit.add_argument("--keypair", type=Path, default=None)
+    p_commit.add_argument(
+        "--artifact",
+        type=Path,
+        default=Path("outputs/solana_epoch_commitment.json"),
+    )
+    p_commit.add_argument(
+        "--node",
+        default=None,
+        help="Node public key for mock ledgers containing multiple nodes",
+    )
+    p_commit.set_defaults(handler=cmd_solana)
+
+    p_verify = solana_sub.add_parser(
+        "verify-onchain", help="Compare on-chain commitment bytes with a local artifact"
+    )
+    add_solana_runtime_options(p_verify)
+    p_verify.add_argument("--node", required=True, help="Registered node public key")
+    p_verify.add_argument("--epoch", required=True, type=int)
+    p_verify.add_argument(
+        "--artifact",
+        type=Path,
+        default=Path("outputs/solana_epoch_commitment.json"),
+    )
+    p_verify.set_defaults(handler=cmd_solana)
+
+    p_corridor = solana_sub.add_parser(
+        "commit-corridor", help="Commit one deterministic multi-node corridor root"
+    )
+    p_corridor.add_argument("--rpc", default="mock://localnet")
+    p_corridor.add_argument("--mock", action="store_true")
+    p_corridor.add_argument("--dry-run", action="store_true")
+    p_corridor.add_argument(
+        "--mock-ledger",
+        type=Path,
+        default=Path("outputs/solana_mock_ledger.json"),
+    )
+    p_corridor.add_argument("--nodes", type=int, required=True)
+    p_corridor.add_argument(
+        "--artifact",
+        type=Path,
+        default=Path("outputs/corridor_mesh_commitment.json"),
+    )
+    p_corridor.set_defaults(handler=cmd_solana)
+
+    p_mesh = sub.add_parser("mesh", help="Run and benchmark decentralized city meshes")
+    mesh_sub = p_mesh.add_subparsers(dest="mesh_command", required=True)
+
+    p_mesh_run = mesh_sub.add_parser("run", help="Run a deterministic city mesh")
+    p_mesh_run.add_argument("--nodes", type=int, default=64)
+    p_mesh_run.add_argument("--topology", choices=("grid", "arterial"), default="grid")
+    p_mesh_run.add_argument("--duration", type=int, default=120)
+    p_mesh_run.add_argument("--seed", type=int, default=42)
+    p_mesh_run.add_argument(
+        "--artifact",
+        type=Path,
+        default=Path("outputs/corridor_mesh_commitment.json"),
+    )
+    p_mesh_run.set_defaults(handler=cmd_mesh)
+
+    p_mesh_benchmark = mesh_sub.add_parser(
+        "benchmark-scalability", help="Measure constant local decision latency"
+    )
+    p_mesh_benchmark.add_argument(
+        "--nodes",
+        dest="node_counts",
+        type=_parse_node_counts,
+        default=(16, 32, 64, 128),
+    )
+    p_mesh_benchmark.add_argument("--seed", type=int, default=42)
+    p_mesh_benchmark.set_defaults(handler=cmd_mesh)
+
+    p_mesh_emergency = mesh_sub.add_parser(
+        "emergency-demo", help="Replay signed decentralized route preemption"
+    )
+    p_mesh_emergency.add_argument("--route", type=_parse_route, required=True)
+    p_mesh_emergency.set_defaults(handler=cmd_mesh)
+
+    p_hil = sub.add_parser("hil", help="Run cabinet hardware-in-the-loop checks")
+    hil_sub = p_hil.add_subparsers(dest="hil_command", required=True)
+    p_hil_run = hil_sub.add_parser("run", help="Run an accelerated cabinet soak test")
+    p_hil_run.add_argument("--hours", type=int, default=72)
+    p_hil_run.add_argument("--seed", type=int, default=42)
+    p_hil_run.add_argument("--fail-safe-check", action="store_true")
+    p_hil_run.set_defaults(handler=cmd_hil)
+
+    p_calibrate = sub.add_parser(
+        "calibrate", help="Generate a signed mast-arm radar calibration profile"
+    )
+    p_calibrate.add_argument("--mounting-height", type=float, required=True)
+    p_calibrate.add_argument("--auto-align", action="store_true")
+    p_calibrate.add_argument(
+        "--output", type=Path, default=Path("outputs/calibration_profile.json")
+    )
+    p_calibrate.add_argument("--keypair", type=Path, default=None)
+    p_calibrate.add_argument("--seed", type=int, default=42)
+    p_calibrate.add_argument("--bench-pitch", type=float, default=-6.0)
+    p_calibrate.add_argument("--bench-roll", type=float, default=1.5)
+    p_calibrate.add_argument("--bench-yaw", type=float, default=9.0)
+    p_calibrate.set_defaults(handler=cmd_calibrate)
+
+    p_tokenomics = sub.add_parser(
+        "tokenomics", help="Model Proof of Traffic distribution and protocol burn"
+    )
+    tokenomics_sub = p_tokenomics.add_subparsers(
+        dest="tokenomics_command", required=True
+    )
+    p_tokenomics_simulate = tokenomics_sub.add_parser(
+        "simulate", help="Run a deterministic daily Proof of Traffic settlement"
+    )
+    p_tokenomics_simulate.add_argument("--nodes", type=int, default=64)
+    p_tokenomics_simulate.add_argument("--epochs", type=int, default=1440)
+    p_tokenomics_simulate.add_argument("--municipal-burn", default="500")
+    p_tokenomics_simulate.add_argument("--seed", type=int, default=42)
+    p_tokenomics_simulate.set_defaults(handler=cmd_tokenomics)
+
+    p_preflight = sub.add_parser(
+        "preflight", help="Run a signed field commissioning readiness audit"
+    )
+    p_preflight.add_argument("--field", action="store_true")
+    p_preflight.add_argument("--simulated-sensor", action="store_true")
+    p_preflight.add_argument("--rpc", default="mock://localnet")
+    p_preflight.add_argument(
+        "--output", type=Path, default=Path("outputs/preflight_report.json")
+    )
+    p_preflight.add_argument("--keypair", type=Path, default=None)
+    p_preflight.add_argument("--seed", type=int, default=42)
+    p_preflight.add_argument("--sensor-frequency", type=float, default=77.0)
+    p_preflight.add_argument("--radar-udp-host", default=None)
+    p_preflight.add_argument("--radar-udp-port", type=int, default=None)
+    p_preflight.add_argument("--camera-device", type=int, default=None)
+    p_preflight.set_defaults(handler=cmd_preflight)
+
+    p_stream = sub.add_parser(
+        "stream", help="Broadcast privacy-safe digital-twin telemetry over WebSocket"
+    )
+    p_stream.add_argument("--host", default="127.0.0.1")
+    p_stream.add_argument("--port", type=int, default=8765)
+    p_stream.add_argument("--scenario", default="4x4")
+    p_stream.add_argument("--rate-hz", type=int, default=10)
+    p_stream.add_argument("--seed", type=int, default=42)
+    p_stream.add_argument("--simulated-sensor", action="store_true")
+    p_stream.add_argument("--radar-udp-host", default=None)
+    p_stream.add_argument("--radar-udp-port", type=int, default=None)
+    p_stream.set_defaults(handler=cmd_stream)
 
     p_replay = sub.add_parser(
         "decision-replay",

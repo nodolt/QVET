@@ -13,6 +13,7 @@ import { Canvas, useThree } from "@react-three/fiber";
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 
+import type { LiveRadarTarget } from "@/components/shared/useLiveRadarFeed";
 import { siteContent } from "@/content/site-content";
 
 type OrbitControlsImpl = React.ComponentRef<typeof OrbitControls>;
@@ -29,6 +30,7 @@ type QvetNodeSceneProps = {
   onCameraDistanceChange: (distance: number) => void;
   onFailure: () => void;
   onReady: () => void;
+  radarTargets: readonly LiveRadarTarget[];
 };
 
 function ModelLoader() {
@@ -136,6 +138,26 @@ function ContextLossGuard({ onFailure }: { onFailure: () => void }) {
   return null;
 }
 
+function RadarTargetCloud({
+  targets,
+}: {
+  targets: readonly LiveRadarTarget[];
+}) {
+  return (
+    <group>
+      {targets.slice(0, 24).map((target) => (
+        <mesh
+          key={target.targetId}
+          position={[target.x / 18, target.z / 8 - 0.75, target.y / 18]}
+        >
+          <sphereGeometry args={[0.035, 8, 8]} />
+          <meshBasicMaterial color="#ffffff" transparent opacity={0.82} />
+        </mesh>
+      ))}
+    </group>
+  );
+}
+
 function Scene({
   isVisible,
   command,
@@ -143,6 +165,7 @@ function Scene({
   onCameraDistanceChange,
   onFailure,
   onReady,
+  radarTargets,
 }: {
   isVisible: boolean;
   command: SceneCommand;
@@ -150,6 +173,7 @@ function Scene({
   onCameraDistanceChange: (distance: number) => void;
   onFailure: () => void;
   onReady: () => void;
+  radarTargets: readonly LiveRadarTarget[];
 }) {
   const controlsRef = useRef<OrbitControlsImpl>(null);
   const [isDragging, setIsDragging] = useState(false);
@@ -240,6 +264,7 @@ function Scene({
       <Suspense fallback={<ModelLoader />}>
         <NodeModel tier={tier} onReady={onReady} />
       </Suspense>
+      <RadarTargetCloud targets={radarTargets} />
 
       <OrbitControls
         ref={controlsRef}
@@ -269,6 +294,7 @@ export function QvetNodeScene({
   onCameraDistanceChange,
   onFailure,
   onReady,
+  radarTargets,
 }: QvetNodeSceneProps) {
   const [dpr, setDpr] = useState<[number, number]>(() =>
     tier === "mobile" ? [1, 1.15] : [1, 1.5],
@@ -303,6 +329,7 @@ export function QvetNodeScene({
           onCameraDistanceChange={onCameraDistanceChange}
           onFailure={onFailure}
           onReady={onReady}
+          radarTargets={radarTargets}
         />
       </PerformanceMonitor>
     </Canvas>

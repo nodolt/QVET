@@ -3,7 +3,7 @@ import path from "node:path";
 
 import { chromium } from "@playwright/test";
 
-const viewports = [
+const allViewports = [
   [1440, 900],
   [1280, 800],
   [1024, 768],
@@ -13,6 +13,17 @@ const viewports = [
   [360, 800],
   [320, 800],
 ];
+const selectedWidths = new Set(
+  (process.env.QVET_CAPTURE_WIDTHS ?? "")
+    .split(",")
+    .map((value) => Number.parseInt(value.trim(), 10))
+    .filter(Number.isFinite),
+);
+const viewports =
+  selectedWidths.size > 0
+    ? allViewports.filter(([width]) => selectedWidths.has(width))
+    : allViewports;
+const captureScreenshots = process.env.QVET_CAPTURE_SCREENSHOTS !== "0";
 const origin = process.env.QVET_CAPTURE_ORIGIN ?? "http://127.0.0.1:3000";
 const outputDirectory = path.resolve("test-results/visual-qa");
 
@@ -53,7 +64,10 @@ try {
     });
     page.on("pageerror", (error) => errors.push(error.message));
 
-    await page.goto(origin, { waitUntil: "networkidle" });
+    await page.goto(origin, { waitUntil: "domcontentloaded" });
+    await page
+      .waitForLoadState("networkidle", { timeout: 10_000 })
+      .catch(() => undefined);
     for (const selector of [
       "#commercial-proof",
       "#technology",
@@ -65,10 +79,26 @@ try {
       "#business-model",
       "#contact",
     ]) {
-      await page.locator(selector).scrollIntoViewIfNeeded();
+      await page.evaluate(
+        (targetSelector) =>
+          document.querySelector(targetSelector)?.scrollIntoView({
+            block: "center",
+          }),
+        selector,
+      );
       await page.waitForTimeout(150);
+      if (selector === "#benchmark") {
+        await page.waitForFunction(
+          () =>
+            [...document.querySelectorAll(".impact-proof__map img")].every(
+              (image) => image.currentSrc.length > 0,
+            ),
+          undefined,
+          { timeout: 10_000 },
+        );
+      }
     }
-    await page.locator("#top").scrollIntoViewIfNeeded();
+    await page.evaluate(() => window.scrollTo({ top: 0 }));
 
     const layout = await page.evaluate(() => {
       const systemHeading = document
@@ -187,6 +217,17 @@ try {
         (window.innerWidth <= 640
           ? impactMapRects[1].top >= impactMapRects[0].bottom - 1
           : Math.abs(impactMapRects[0].top - impactMapRects[1].top) <= 1);
+      const explorer = document
+        .querySelector(".corridor-explorer")
+        ?.getBoundingClientRect();
+      const explorerWithinViewport = explorer
+        ? explorer.left >= -1 && explorer.right <= window.innerWidth + 1
+        : false;
+      const explorerTargetsLargeEnough = [
+        ...document.querySelectorAll(
+          ".corridor-explorer button, .corridor-explorer input",
+        ),
+      ].every((element) => element.getBoundingClientRect().height >= 44);
 
       return {
         bottomDepthFixed:
@@ -201,6 +242,9 @@ try {
         impactMapLabelsCorrect,
         impactMapLayoutCorrect,
         impactMapPairingCorrect,
+        impactMaps,
+        explorerTargetsLargeEnough,
+        explorerWithinViewport,
         criticalBodyTooSmall,
         importantTextTooSmall,
         mediaPairMismatch,
@@ -225,6 +269,8 @@ try {
       !layout.impactMapPairingCorrect ||
       !layout.impactMapLabelsCorrect ||
       !layout.impactMapLayoutCorrect ||
+      !layout.explorerTargetsLargeEnough ||
+      !layout.explorerWithinViewport ||
       !layout.bottomDepthFixed ||
       !layout.footerSafeSpace
     ) {
@@ -238,19 +284,24 @@ try {
       );
     }
 
-    await page
-      .screenshot({
-        path: path.join(outputDirectory, `${width}x${height}.jpg`),
-        fullPage: true,
-        type: "jpeg",
-        quality: 76,
-        animations: "disabled",
-      })
-      .catch((error) => {
-        console.warn(
-          `${width}x${height}: screenshot skipped (${error.message})`,
-        );
-      });
+    if (captureScreenshots) {
+      await page
+        .locator(".corridor-explorer")
+        .evaluate((element) => element.scrollIntoView({ block: "start" }));
+      await page.waitForTimeout(100);
+      await page
+        .screenshot({
+          path: path.join(outputDirectory, `${width}x${height}.jpg`),
+          type: "jpeg",
+          quality: 76,
+          animations: "disabled",
+        })
+        .catch((error) => {
+          console.warn(
+            `${width}x${height}: screenshot skipped (${error.message})`,
+          );
+        });
+    }
     console.log(`${width}x${height}: ${JSON.stringify(layout)}`);
     await page.close();
   }

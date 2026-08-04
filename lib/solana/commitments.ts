@@ -1,30 +1,14 @@
 import { createHash } from "node:crypto";
 
+import { canonicalJson } from "./canonical.ts";
+
 import type {
   CorridorActionPlanPayload,
   EpochTelemetryPayload,
   NormalizedTrafficStatePayload,
 } from "./types.ts";
 
-export function canonicalJson(data: unknown): string {
-  if (data === null || typeof data !== "object") {
-    return JSON.stringify(data);
-  }
-
-  if (Array.isArray(data)) {
-    return `[${data.map((item) => canonicalJson(item)).join(",")}]`;
-  }
-
-  const entries = Object.entries(data as Record<string, unknown>).sort(
-    ([a], [b]) => (a < b ? -1 : a > b ? 1 : 0),
-  );
-
-  const formatted = entries.map(
-    ([key, value]) => `${JSON.stringify(key)}:${canonicalJson(value)}`,
-  );
-
-  return `{${formatted.join(",")}}`;
-}
+export { canonicalJson } from "./canonical.ts";
 
 export function computeSha256Digest(data: string | Uint8Array): Uint8Array {
   const hash = createHash("sha256");

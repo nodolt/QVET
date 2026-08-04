@@ -22,6 +22,8 @@ export type DecisionRuleCode =
 export interface NetworkConfig {
   admin: string;
   operatorAuthority: string;
+  stakeMint: string;
+  protocolReserve: string;
   totalRegisteredNodes: bigint;
   totalCommitments: bigint;
   createdAt: number;
@@ -42,7 +44,12 @@ export interface NodeAccount {
   totalEpochsRecorded: bigint;
   lastEpochTimestamp: number;
   registeredAt: number;
+  stakeAmount: bigint;
+  stakeMint: string;
+  uptimeCredits: bigint;
+  slashCount: number;
   bump: number;
+  vaultBump: number;
 }
 
 export interface CorridorStateCommitment {
@@ -53,11 +60,50 @@ export interface CorridorStateCommitment {
   stateRoot: Uint8Array;
   actionDigest: Uint8Array;
   telemetryDigest: Uint8Array;
-  decisionRuleCode: DecisionRuleCode;
+  corridorRoot: Uint8Array;
+  decisionRuleCode: number;
   isVerified: boolean;
   verifiedBy: string;
   verifiedAt: number;
+  challengeCount: number;
+  challengedRoot: Uint8Array;
   bump: number;
+}
+
+export interface ChallengeCommitmentArgs {
+  conflictingStateRoot: Uint8Array;
+}
+
+export interface RegisterNodeAccounts {
+  config: string;
+  nodeAccount: string;
+  vault: string;
+  stakeMint: string;
+  authorityStakeAccount: string;
+  nodeSigner: string;
+  authority: string;
+  tokenProgram: string;
+  systemProgram: string;
+}
+
+export interface ChallengeCommitmentAccounts {
+  config: string;
+  commitment: string;
+  nodeAccount: string;
+  vault: string;
+  challenger: string;
+  challengerTokenAccount: string;
+  protocolReserve: string;
+  stakeMint: string;
+  challengerNode: string | null;
+  challengerCommitment: string | null;
+  tokenProgram: string;
+}
+
+export interface VerifyCorridorLeafArgs {
+  leafHash: Uint8Array;
+  proof: readonly Uint8Array[];
+  index: number;
 }
 
 export interface NormalizedTrafficStatePayload {

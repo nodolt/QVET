@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://qvet.network/schemas/qvet.signal_plan.v1.json",
+  "type": "object",
+  "required": [
+    "schema",
+    "intersection_id",
+    "ts_monotonic_ns",
+    "ts_utc_ns",
+    "age_ms",
+    "confidence",
+    "valid",
+    "movements",
+    "stages",
+    "conflicts",
+    "plan_hash",
+    "pedestrian_clearance_ms"
+  ],
+  "properties": {
+    "schema": { "const": "qvet.signal_plan/1" },
+    "intersection_id": { "type": "string", "minLength": 1 },
+    "ts_monotonic_ns": { "type": "integer", "minimum": 0 },
+    "ts_utc_ns": { "type": "integer", "minimum": 0 },
+    "age_ms": { "type": "integer", "minimum": 0 },
+    "confidence": { "type": "number", "minimum": 0, "maximum": 1 },
+    "valid": { "type": "boolean" },
+    "movements": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "type": "object" }
+    },
+    "stages": { "type": "array", "minItems": 1, "items": { "type": "object" } },
+    "conflicts": {
+      "type": "array",
+      "items": {
+        "type": "array",
+        "minItems": 2,
+        "maxItems": 2,
+        "items": { "type": "string" }
+      }
+    },
+    "plan_hash": { "type": "string", "minLength": 1 },
+    "pedestrian_clearance_ms": { "type": "array" }
+  },
+  "additionalProperties": false
+}

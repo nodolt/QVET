@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 export const NETWORK_CONFIG_SEED = Buffer.from("network_config");
 export const NODE_SEED = Buffer.from("node");
 export const STATE_COMMITMENT_SEED = Buffer.from("state_commitment");
+export const VAULT_SEED = Buffer.from("vault");
 export const QVET_PROGRAM_ID = "QVETdeP1N1111111111111111111111111111111111";
 
 export interface PdaResult {
@@ -39,6 +40,14 @@ export function deriveStateCommitmentSeedDigest(
   hash.update(STATE_COMMITMENT_SEED);
   hash.update(Buffer.from(nodePubkey));
   hash.update(encodeU64Le(epochIndex));
+  hash.update(Buffer.from(QVET_PROGRAM_ID));
+  return hash.digest("hex");
+}
+
+export function deriveVaultSeedDigest(nodePda: string): string {
+  const hash = createHash("sha256");
+  hash.update(VAULT_SEED);
+  hash.update(Buffer.from(nodePda));
   hash.update(Buffer.from(QVET_PROGRAM_ID));
   return hash.digest("hex");
 }
