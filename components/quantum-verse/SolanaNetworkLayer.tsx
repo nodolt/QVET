@@ -3,6 +3,7 @@ import Image from "next/image";
 import { siteContent } from "@/content/site-content";
 
 import { Reveal } from "../shared/Reveal";
+import { CorridorExplorer } from "./CorridorExplorer";
 
 export function SolanaNetworkLayer() {
   const { networkLayer } = siteContent.quantumVerse;
@@ -71,6 +72,7 @@ export function SolanaNetworkLayer() {
         </div>
 
         <p className="solana-network-layer__note">{networkLayer.note}</p>
+        <CorridorExplorer />
       </section>
     </Reveal>
   );

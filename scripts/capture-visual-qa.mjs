@@ -65,10 +65,26 @@ try {
       "#business-model",
       "#contact",
     ]) {
-      await page.locator(selector).scrollIntoViewIfNeeded();
+      await page.evaluate(
+        (targetSelector) =>
+          document.querySelector(targetSelector)?.scrollIntoView({
+            block: "center",
+          }),
+        selector,
+      );
       await page.waitForTimeout(150);
+      if (selector === "#benchmark") {
+        await page.waitForFunction(
+          () =>
+            [...document.querySelectorAll(".impact-proof__map img")].every(
+              (image) => image.currentSrc.length > 0,
+            ),
+          undefined,
+          { timeout: 10_000 },
+        );
+      }
     }
-    await page.locator("#top").scrollIntoViewIfNeeded();
+    await page.evaluate(() => window.scrollTo({ top: 0 }));
 
     const layout = await page.evaluate(() => {
       const systemHeading = document
@@ -187,6 +203,17 @@ try {
         (window.innerWidth <= 640
           ? impactMapRects[1].top >= impactMapRects[0].bottom - 1
           : Math.abs(impactMapRects[0].top - impactMapRects[1].top) <= 1);
+      const explorer = document
+        .querySelector(".corridor-explorer")
+        ?.getBoundingClientRect();
+      const explorerWithinViewport = explorer
+        ? explorer.left >= -1 && explorer.right <= window.innerWidth + 1
+        : false;
+      const explorerTargetsLargeEnough = [
+        ...document.querySelectorAll(
+          ".corridor-explorer button, .corridor-explorer input",
+        ),
+      ].every((element) => element.getBoundingClientRect().height >= 44);
 
       return {
         bottomDepthFixed:
@@ -201,6 +228,9 @@ try {
         impactMapLabelsCorrect,
         impactMapLayoutCorrect,
         impactMapPairingCorrect,
+        impactMaps,
+        explorerTargetsLargeEnough,
+        explorerWithinViewport,
         criticalBodyTooSmall,
         importantTextTooSmall,
         mediaPairMismatch,
@@ -225,6 +255,8 @@ try {
       !layout.impactMapPairingCorrect ||
       !layout.impactMapLabelsCorrect ||
       !layout.impactMapLayoutCorrect ||
+      !layout.explorerTargetsLargeEnough ||
+      !layout.explorerWithinViewport ||
       !layout.bottomDepthFixed ||
       !layout.footerSafeSpace
     ) {
@@ -239,9 +271,9 @@ try {
     }
 
     await page
+      .locator(".corridor-explorer")
       .screenshot({
         path: path.join(outputDirectory, `${width}x${height}.jpg`),
-        fullPage: true,
         type: "jpeg",
         quality: 76,
         animations: "disabled",
