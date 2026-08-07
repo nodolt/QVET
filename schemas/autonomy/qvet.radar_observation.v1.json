@@ -1,0 +1,96 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://qvet.network/schemas/autonomy/qvet.radar_observation.v1.json",
+  "type": "object",
+  "required": ["observation", "radar_frame"],
+  "properties": {
+    "observation": { "$ref": "#/$defs/observation" },
+    "radar_frame": { "$ref": "#/$defs/radarFrame" }
+  },
+  "$defs": {
+    "confidence": { "type": "number", "minimum": 0, "maximum": 1 },
+    "observation": {
+      "type": "object",
+      "required": [
+        "schema",
+        "schema_version",
+        "session_id",
+        "observation_id",
+        "time_ns",
+        "pose_ref",
+        "pose_confidence",
+        "sensor_id",
+        "coordinate_frame",
+        "radar_frame_ref",
+        "radar_confidence",
+        "clock_confidence",
+        "quality_confidence"
+      ],
+      "properties": {
+        "schema": { "const": "qvet.mobile_observation/1" },
+        "schema_version": { "const": 1 },
+        "session_id": { "type": "string", "minLength": 1 },
+        "observation_id": { "type": "string", "minLength": 1 },
+        "time_ns": { "type": "integer", "minimum": 0 },
+        "pose_ref": { "type": ["string", "null"] },
+        "pose_confidence": { "$ref": "#/$defs/confidence" },
+        "sensor_id": { "type": "string", "minLength": 1 },
+        "coordinate_frame": { "const": "radar_sensor" },
+        "radar_frame_ref": { "type": "string", "minLength": 1 },
+        "radar_confidence": { "$ref": "#/$defs/confidence" },
+        "clock_confidence": { "$ref": "#/$defs/confidence" },
+        "quality_confidence": { "$ref": "#/$defs/confidence" }
+      },
+      "additionalProperties": false
+    },
+    "radarPoint": {
+      "type": "object",
+      "required": [
+        "x_m",
+        "y_m",
+        "z_m",
+        "radial_velocity_mps",
+        "rcs_dbsm",
+        "snr_db",
+        "confidence"
+      ],
+      "properties": {
+        "x_m": { "type": "number" },
+        "y_m": { "type": "number" },
+        "z_m": { "type": "number" },
+        "radial_velocity_mps": { "type": "number" },
+        "rcs_dbsm": { "type": "number" },
+        "snr_db": { "type": "number" },
+        "confidence": { "$ref": "#/$defs/confidence" }
+      },
+      "additionalProperties": false
+    },
+    "radarFrame": {
+      "type": "object",
+      "required": [
+        "sensor_id",
+        "frame_seq",
+        "sensor_time_ns",
+        "coordinate_frame",
+        "frequency_band_ghz",
+        "points",
+        "confidence"
+      ],
+      "properties": {
+        "sensor_id": { "type": "string", "minLength": 1 },
+        "frame_seq": { "type": "integer", "minimum": 0 },
+        "sensor_time_ns": { "type": "integer", "minimum": 0 },
+        "coordinate_frame": { "const": "radar_sensor" },
+        "frequency_band_ghz": { "const": "76-81" },
+        "points": {
+          "type": "array",
+          "maxItems": 4096,
+          "items": { "$ref": "#/$defs/radarPoint" }
+        },
+        "confidence": { "$ref": "#/$defs/confidence" }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}
