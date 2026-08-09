@@ -13,7 +13,12 @@ import {
   deriveNetworkConfigSeedDigest,
   deriveNodeSeedDigest,
   deriveStateCommitmentSeedDigest,
+  decodeCorridorStateCommitmentAccount,
+  decodeNodeAccount,
+  encodeRegisterNodeInstructionData,
+  instructionDiscriminator,
   NodeStatus,
+  verifyStateRoot,
 } from "../lib/solana/index.ts";
 
 interface CommitmentVector {
@@ -124,5 +129,121 @@ describe("Solana DePIN State Commitment Layer", () => {
       assert.equal(canonical, vector.canonical);
       assert.equal(bytesToHex(computeSha256Digest(canonical)), vector.sha256);
     }
+  });
+
+  it("encodes register_node with bonded collateral", () => {
+    const data = encodeRegisterNodeInstructionData({
+      hardwareIdHash: new Uint8Array(32).fill(1),
+      jurisdictionId: new Uint8Array(16).fill(2),
+      intersectionId: new Uint8Array(32).fill(3),
+      latitudeScaled: BigInt(41_715_100),
+      longitudeScaled: BigInt(44_827_100),
+      firmwareVersion: 7,
+      stakeAmount: BigInt(2_000_000),
+    });
+
+    assert.deepEqual(
+      data.slice(0, 8),
+      instructionDiscriminator("register_node"),
+    );
+    assert.equal(data.length, 8 + 32 + 16 + 32 + 8 + 8 + 4 + 8);
+    assert.equal(
+      new DataView(data.buffer).getBigUint64(data.length - 8, true),
+      BigInt(2_000_000),
+    );
+  });
+
+  it("decodes bonded node and verified corridor commitment accounts", () => {
+    const nodeData = Buffer.alloc(
+      8 +
+        32 +
+        32 +
+        32 +
+        16 +
+        32 +
+        8 +
+        8 +
+        4 +
+        1 +
+        8 +
+        8 +
+        8 +
+        8 +
+        8 +
+        4 +
+        1 +
+        32,
+    );
+    Buffer.from(instructionDiscriminator("account:NodeAccount", false)).copy(
+      nodeData,
+      0,
+    );
+    nodeData.fill(4, 8, 40);
+    nodeData.fill(5, 40, 72);
+    nodeData.writeUInt8(NodeStatus.Active, 172);
+    nodeData.writeBigUInt64LE(BigInt(12), 173);
+    nodeData.writeBigUInt64LE(BigInt(2_000_000), 197);
+    nodeData.writeBigUInt64LE(BigInt(9), 205);
+    nodeData.writeUInt32LE(1, 213);
+    nodeData.writeUInt8(255, 217);
+
+    const node = decodeNodeAccount(nodeData);
+    assert.equal(node.status, NodeStatus.Active);
+    assert.equal(node.totalEpochsRecorded, BigInt(12));
+    assert.equal(node.stakeAmount, BigInt(2_000_000));
+    assert.equal(node.uptimeCredits, BigInt(9));
+    assert.equal(node.slashCount, 1);
+
+    const commitmentData = Buffer.alloc(
+      8 + 32 + 8 + 8 + 8 + 32 + 32 + 32 + 2 + 1 + 32 + 8 + 2 + 32 + 1 + 16,
+    );
+    Buffer.from(
+      instructionDiscriminator("account:CorridorStateCommitment", false),
+    ).copy(commitmentData, 0);
+    commitmentData.writeBigUInt64LE(BigInt(104), 40);
+    commitmentData.writeBigUInt64LE(BigInt(8_765), 56);
+    commitmentData.fill(0xed, 64, 96);
+    commitmentData.writeUInt8(1, 162);
+    commitmentData.writeUInt16LE(1, 203);
+    commitmentData.writeUInt8(254, 237);
+
+    const commitment = decodeCorridorStateCommitmentAccount(commitmentData);
+    assert.equal(commitment.epochIndex, BigInt(104));
+    assert.equal(commitment.slot, BigInt(8_765));
+    assert.equal(commitment.isVerified, true);
+    assert.equal(commitment.challengeCount, 1);
+  });
+
+  it("verifies canonical traffic state against a 32-byte on-chain root", async () => {
+    const state = commitmentVectors.state;
+    const result = await verifyStateRoot(state.payload, state.sha256);
+
+    assert.equal(result.verified, true);
+    assert.equal(result.computedRoot, state.sha256);
+  });
+
+  it("keeps the generated IDL synchronized with staking and challenge instructions", () => {
+    const idl = JSON.parse(
+      readFileSync(
+        new URL("../solana/idl/qvet_protocol.json", import.meta.url),
+        "utf8",
+      ),
+    ) as {
+      instructions: Array<{ name: string; args: Array<{ name: string }> }>;
+    };
+    const register = idl.instructions.find(
+      ({ name }) => name === "registerNode",
+    );
+    const challenge = idl.instructions.find(
+      ({ name }) => name === "challengeCommitment",
+    );
+
+    assert.ok(register);
+    assert.ok(register.args.some(({ name }) => name === "stakeAmount"));
+    assert.ok(challenge);
+    assert.deepEqual(
+      challenge.args.map(({ name }) => name),
+      ["conflictingStateRoot"],
+    );
   });
 });

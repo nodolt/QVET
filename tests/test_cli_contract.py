@@ -23,6 +23,26 @@ class CliContractTests(unittest.TestCase):
         args = build_parser().parse_args(["attest", "--verify", "epoch.json"])
         self.assertEqual(str(args.artifact), "epoch.json")
 
+    def test_solana_registration_command_accepts_offline_mock_mode(self) -> None:
+        args = build_parser().parse_args(
+            [
+                "solana",
+                "register-node",
+                "--rpc",
+                "mock://localnet",
+                "--intersection-id",
+                "QVET-NODE-001",
+                "--stake-lamports",
+                "2000000",
+                "--mock",
+            ]
+        )
+
+        self.assertEqual(args.solana_command, "register-node")
+        self.assertEqual(args.intersection_id, "QVET-NODE-001")
+        self.assertEqual(args.stake_lamports, 2_000_000)
+        self.assertTrue(args.mock)
+
 
 if __name__ == "__main__":
     unittest.main()

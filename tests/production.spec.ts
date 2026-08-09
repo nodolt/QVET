@@ -385,12 +385,21 @@ test.describe("production delivery", () => {
     await expect(
       networkLayer.locator('img[src="/solana-logo-mark.svg"]'),
     ).toBeVisible();
-    await expect(networkLayer.locator("dt")).toHaveText([
-      "Identity",
-      "Shared state",
-      "Proof",
-    ]);
+    await expect(
+      networkLayer.locator(".solana-network-layer__items dt"),
+    ).toHaveText(["Identity", "Shared state", "Proof"]);
     await expect(networkLayer).toContainText("Raw radar data stays local");
+    const explorer = networkLayer.locator(".corridor-explorer");
+    await expect(explorer).toBeVisible();
+    await expect(
+      explorer.getByRole("button", { name: "Demo Replay" }),
+    ).toHaveAttribute("aria-pressed", "true");
+    await expect(explorer.locator(".corridor-epoch")).toHaveCount(3);
+    await explorer.getByRole("button", { name: "Verify root" }).first().click();
+    await expect(explorer).toContainText("Cryptographic match");
+    await explorer.getByRole("searchbox").fill("2Tgacv5");
+    await expect(explorer.locator(".corridor-epoch")).toHaveCount(1);
+    await explorer.getByRole("searchbox").fill("");
     await expect(
       networkLayer.locator('.solana-network-layer__diagram[role="img"]'),
     ).toHaveAttribute(
@@ -441,6 +450,10 @@ test.describe("production delivery", () => {
       mobileFirst!.y + mobileFirst!.height,
     );
     expect(mobileFirst!.width).toBeCloseTo(mobileSecond!.width, 0);
+    const explorerBox = await explorer.boundingBox();
+    expect(explorerBox).not.toBeNull();
+    expect(explorerBox!.x).toBeGreaterThanOrEqual(0);
+    expect(explorerBox!.x + explorerBox!.width).toBeLessThanOrEqual(390);
   });
 
   test("keeps the bottom depth treatment fixed and non-interactive", async ({
