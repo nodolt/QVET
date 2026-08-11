@@ -6,18 +6,18 @@ This document establishes the engineering specifications, safety verification ga
 
 ## 1. Subsystem Verification & Commissioning Matrix
 
-| Subsystem Layer              | Implementation Status                   | Verification Evidence                                                               | Field Deployment Criteria                                                                  |
-| ---------------------------- | --------------------------------------- | ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| **77 GHz FMCW Radar**        | Production-ready software pipeline      | Typed point clouds, clutter rejection, DBSCAN clustering, CV/CTRV EKF tracking      | Edge node radar mounting, site extrinsic calibration, and elevation alignment              |
-| **Camera-Radar Fusion**      | Implemented and unit tested             | GIoU + Mahalanobis Hungarian assignment, volatile buffer zeroization                | Ephemeral memory check (zero raw frames stored), optical-radar boresight alignment         |
-| **Coordinated Max-Pressure** | Integrated into SUMO simulation         | Turning ratios, receiver capacity, 85% spillback threshold, transition matrix       | Ingestion of municipal corridor saturation flows and site-approved timing boundaries       |
-| **Corridor MARL Engine**     | Deterministic training & evaluation     | Experience replay, decentralized Q-learning, IPPO actor-critic, offline evaluation  | Pre-trained corridor policy deployment operating inside the deterministic safety envelope  |
-| **Green-Wave Coordination**  | Implemented and unit tested             | Radar-measured platoon speed, travel-time arrival window, phase bias                | Corridor speed-limit calibration and progression band tuning across coordinated links      |
-| **Inter-Node Peer Gossip**   | Validated UDP transport                 | Canonical serialization, monotonic sequence tracking, age checks, jitter fallback   | Encrypted municipal VLAN or direct wireless mesh (e.g. 5.8 GHz directional links)          |
-| **NTCIP 1202 Gateway**       | Standards-aligned safety implementation | NTCIP 1202 v03B OIDs, SNMP/UDP integer transport, ring pairs, 500ms watchdog        | Hardware-in-the-Loop (HIL) test-bench validation with target NEMA TS2 / 2070 controller    |
-| **Solana DePIN State Layer** | Implemented and cross-language tested   | Anchor protocol, shared TS/Python test vectors, canonical SHA-256 state roots       | Hardware keypair provisioning, devnet/mainnet node registration, and epoch state anchoring |
-| **SUMO Corridor Simulation** | Microscopic benchmark runtime           | 4x4 grid and Ingolstadt corridor scenarios, fixed-time comparison, repeatable seeds | Municipal corridor network topology import and peak-hour traffic count calibration         |
-| **Web Digital Twin & UI**    | Production Next.js App Router           | Three.js 3D node visualizer, responsive telemetry cards, 22 Playwright tests        | Continuous telemetry ingestion from deployed edge nodes                                    |
+| Subsystem Layer              | Implementation Status                   | Verification Evidence                                                               | Field Deployment Criteria                                                                 |
+| ---------------------------- | --------------------------------------- | ----------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| **77 GHz FMCW Radar**        | Production-ready software pipeline      | Typed point clouds, clutter rejection, DBSCAN clustering, CV/CTRV EKF tracking      | Edge node radar mounting, site extrinsic calibration, and elevation alignment             |
+| **Camera-Radar Fusion**      | Implemented and unit tested             | GIoU + Mahalanobis Hungarian assignment, volatile buffer zeroization                | Ephemeral memory check (zero raw frames stored), optical-radar boresight alignment        |
+| **Coordinated Max-Pressure** | Integrated into SUMO simulation         | Turning ratios, receiver capacity, 85% spillback threshold, transition matrix       | Ingestion of municipal corridor saturation flows and site-approved timing boundaries      |
+| **Corridor MARL Engine**     | Deterministic training & evaluation     | Experience replay, decentralized Q-learning, IPPO actor-critic, offline evaluation  | Pre-trained corridor policy deployment operating inside the deterministic safety envelope |
+| **Green-Wave Coordination**  | Implemented and unit tested             | Radar-measured platoon speed, travel-time arrival window, phase bias                | Corridor speed-limit calibration and progression band tuning across coordinated links     |
+| **Inter-Node Peer Gossip**   | Validated UDP transport                 | Canonical serialization, monotonic sequence tracking, age checks, jitter fallback   | Encrypted municipal VLAN or direct wireless mesh (e.g. 5.8 GHz directional links)         |
+| **NTCIP 1202 Gateway**       | Standards-aligned safety implementation | NTCIP 1202 v03B OIDs, SNMP/UDP integer transport, ring pairs, 500ms watchdog        | Hardware-in-the-Loop (HIL) test-bench validation with target NEMA TS2 / 2070 controller   |
+| **Solana DePIN State Layer** | Implemented and cross-language tested   | Bonded node accounts, live RPC client, mock ledger, challenge path, canonical roots | Hardware keypair provisioning, devnet node registration, and epoch state anchoring        |
+| **SUMO Corridor Simulation** | Microscopic benchmark runtime           | 4x4 grid and Ingolstadt corridor scenarios, fixed-time comparison, repeatable seeds | Municipal corridor network topology import and peak-hour traffic count calibration        |
+| **Web Digital Twin & UI**    | Production Next.js App Router           | Three.js 3D node visualizer, responsive telemetry cards, 22 Playwright tests        | Continuous telemetry ingestion from deployed edge nodes                                   |
 
 ---
 
@@ -85,4 +85,5 @@ python -m unittest discover -s tests -p "test_*.py"
 python -m qvet_demo.cli.qvet --help
 python -m qvet_demo.cli.qvet simulate --scenario 4x4 --duration 60
 python -m qvet_demo.cli.qvet attest --verify outputs/solana_epoch_commitment.json
+python -m qvet_demo.cli.qvet solana register-node --rpc mock://localnet --intersection-id QVET-NODE-001 --mock
 ```

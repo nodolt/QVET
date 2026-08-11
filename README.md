@@ -45,13 +45,15 @@ Selected 60-second epoch state
 | Minimum green, yellow, red clearance, pedestrian holdoff | Implemented and unit tested                     |
 | 500 ms decision heartbeat watchdog                       | Implemented and unit tested                     |
 | Python and TypeScript Solana commitment parity           | Implemented with shared test vectors            |
-| Solana Anchor node and commitment accounts               | Implemented in `solana/programs/qvet_protocol/` |
-| Solana canonical state root & epoch audit CLI            | Implemented and verified                        |
+| Solana bonded node and commitment accounts               | Implemented in `solana/programs/qvet_protocol/` |
+| Epoch verification credits and conflict challenges       | Implemented in the Anchor protocol              |
+| Live RPC submitter and deterministic mock ledger         | Implemented and end-to-end tested               |
+| Browser corridor commitment explorer                     | Implemented with canonical root verification    |
 
 ## Repository layout
 
 ```text
-app/ and components/                    Next.js website and 3D visualizer
+app/ and components/                    Next.js Digital Twin & Operator Console (3D WebGL visualizer & Corridor Explorer)
 lib/solana/                             TypeScript commitment and PDA utilities
 qvet_demo/decision_engine/              Max-pressure, green wave, MARL, SUMO adapter
 qvet_demo/perception/radar/             Point clouds, DBSCAN, EKF, synthetic streams
@@ -100,9 +102,14 @@ python -m qvet_demo.cli.qvet simulate --mode fixed --scenario 4x4 --duration 60
 python -m qvet_demo.cli.qvet decision-replay
 python -m qvet_demo.cli.qvet dashboard
 python -m qvet_demo.cli.qvet attest --verify outputs/solana_epoch_commitment.json
+python -m qvet_demo.cli.qvet solana register-node --rpc mock://localnet --intersection-id QVET-NODE-001 --mock
+python -m qvet_demo.cli.qvet solana commit-epoch --rpc mock://localnet --artifact outputs/solana_epoch_commitment.json --mock
+python -m qvet_demo.cli.qvet solana verify-onchain --rpc mock://localnet --node <NODE_PUBKEY> --epoch 104 --mock
 ```
 
 `4x4` is a stable CLI alias for the short 4x4 grid scenario. Adaptive mode is the default. Every simulation uses the scenario seed unless an explicit seed is supplied.
+
+The `qvet solana` command also accepts HTTP RPC endpoints and a local Solana CLI keypair path for devnet, testnet, or local validators. Every live transaction is simulated with signature verification before submission. `--mock` persists deterministic confirmed records in `outputs/solana_mock_ledger.json`; `--dry-run` builds the same operation without changing the ledger.
 
 ## Web application
 
@@ -111,6 +118,8 @@ npm run dev
 ```
 
 The browser application is built with Next.js 16.2.10 and React 19.2.7. It remains isolated from Python, OpenCV, SUMO, and controller transports.
+
+The corridor explorer reads the public Solana devnet RPC by default. Set `NEXT_PUBLIC_QVET_SOLANA_RPC_URL` to a browser-accessible RPC endpoint when operating a dedicated devnet gateway. This value is public configuration and must not contain credentials.
 
 ## Validation
 
@@ -134,7 +143,7 @@ The Python tests cover pressure math, spillback, progression windows, replay det
 
 The governed vectors are in `tests/fixtures/commitment-vectors.json`. Python and TypeScript both serialize compact UTF-8 JSON with recursively sorted object keys, then hash the exact bytes with SHA-256. Raw radar points and raw camera frames are never commitment payloads.
 
-Epoch commitments anchor deterministic state roots, action digests, and performance telemetry on Solana via the `qvet_protocol` Anchor program.
+Epoch commitments anchor deterministic state roots, action digests, and performance telemetry on Solana via the `qvet_protocol` Anchor program. Registered nodes bond protocol collateral, verified epochs accrue uptime credits, and authorized municipal operators or active adjacent nodes can challenge a conflicting state root. A valid first challenge slashes 20 percent of tracked collateral and moves the node to `Degraded`; repeated violations or collateral below the minimum move it to `Suspended`.
 
 ## Safety and Operational Guarantees
 
@@ -146,10 +155,10 @@ Epoch commitments anchor deterministic state roots, action digests, and performa
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [docs/PILOT_READINESS.md](docs/PILOT_READINESS.md) for complete engineering and pilot deployment specifications.
 
-## Website deployment
+## Operator console deployment
 
 - Production domain: `https://qvet.ai`
 - Runtime: Node.js 22.x
 - Build command: `npm run build`
 
-The website deployment is independent from the edge node, controller, gossip, and Solana signer runtimes.
+The operator console and digital twin deployment is independent from the edge node, controller, gossip, and Solana signer runtimes.

@@ -3,7 +3,7 @@
 > **Track**: Infrastructure / DePIN / AI Agents
 > **Project**: QVET (Quantum Verse Edge Transit)
 > **Tagline**: Radar-Powered Edge AI and Solana-Native DePIN for Coordinated City Traffic
-> **Production Website**: [https://qvet.ai](https://qvet.ai)
+> **Production Platform & Digital Twin**: [https://qvet.ai](https://qvet.ai)
 
 ---
 
@@ -77,13 +77,15 @@ Quantum Verse Decision Engine (Queue-pressure heuristic controller)
 
 4. **Solana Anchor Protocol (`solana/programs/qvet_protocol/`)**:
    - **`initialize_network`**: Sets up global DePIN governance and operator authority.
-   - **`register_node`**: Registers hardware ID hashes, municipal jurisdiction codes (e.g. `TBILISI-GEO`), geographic coordinates, and firmware versions to derive node PDAs.
+   - **`register_node`**: Registers hardware ID hashes, municipal jurisdiction codes (e.g. `TBILISI-GEO`), geographic coordinates, firmware versions, and bonded node collateral to derive node PDAs.
    - **`commit_corridor_state`**: Anchors deterministic epoch state roots, action digests, and telemetry summaries.
-   - **`verify_corridor_audit`**: Enables municipal auditors to certify corridor compliance.
+   - **`verify_corridor_audit`**: Enables municipal auditors to certify corridor compliance and records node uptime credit.
+   - **`challenge_commitment`**: Lets the municipal operator or an active adjacent node flag a conflicting state root, slash collateral, and degrade or suspend the target identity.
 
 5. **Web Application and 3D Visualizer (`app/`, `components/`)**:
    - Production Next.js App Router platform and digital twin visualizer.
    - Interactive Three.js WebGL canvas displaying the multi-radar QVET Node design with responsive camera controls.
+   - On-chain corridor explorer with devnet polling, Node PDA and signature search, and canonical state-root verification.
    - Verified commercial proofs, regional government partner directories, and TRL progression matrix.
 
 ---

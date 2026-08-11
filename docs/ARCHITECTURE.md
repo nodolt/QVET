@@ -30,17 +30,17 @@ flowchart TB
 
 The implementation is split into independent packages so that heavy perception or simulation dependencies do not enter the web client or the on-chain program.
 
-| Boundary               | Package                                     | Responsibility                                                                                                      |
-| ---------------------- | ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| Radar perception       | `qvet_demo/perception/radar/`               | Point model, clutter rejection, DBSCAN, synthetic streams, CV and CTRV EKF tracking                                 |
-| Camera-radar fusion    | `qvet_demo/perception/fusion/`              | GIoU and Mahalanobis costs, Hungarian assignment, privacy-safe fused tracks                                         |
-| Decision engine        | `qvet_demo/decision_engine/`                | Coordinated max-pressure, receiver storage penalties, green-wave windows, Q-learning and independent PPO primitives |
-| Corridor network       | `qvet_demo/network/`                        | Validated canonical messages, asynchronous UDP broadcast, peer age and jitter health                                |
-| Controller integration | `qvet_demo/integration/ntcip/`              | NTCIP 1202 objects, SNMP/UDP transport, dual-ring phase envelope, clearance timing, watchdog                        |
-| Simulation             | `qvet_demo/simulation/`                     | Deterministic SUMO scenarios and fixed-time comparison                                                              |
-| Attestation            | `qvet_demo/telemetry/solana_attestation.py` | Canonical epoch payloads, SHA-256 commitments, local artifact audit                                                 |
-| On-chain protocol      | `solana/programs/qvet_protocol/`            | Node registration, epoch commitment storage, audit verification state                                               |
-| Web application        | `app/`, `components/`, `lib/`               | Public product website and TypeScript Solana client utilities                                                       |
+| Boundary                        | Package                                     | Responsibility                                                                                                      |
+| ------------------------------- | ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| Radar perception                | `qvet_demo/perception/radar/`               | Point model, clutter rejection, DBSCAN, synthetic streams, CV and CTRV EKF tracking                                 |
+| Camera-radar fusion             | `qvet_demo/perception/fusion/`              | GIoU and Mahalanobis costs, Hungarian assignment, privacy-safe fused tracks                                         |
+| Decision engine                 | `qvet_demo/decision_engine/`                | Coordinated max-pressure, receiver storage penalties, green-wave windows, Q-learning and independent PPO primitives |
+| Corridor network                | `qvet_demo/network/`                        | Validated canonical messages, asynchronous UDP broadcast, peer age and jitter health                                |
+| Controller integration          | `qvet_demo/integration/ntcip/`              | NTCIP 1202 objects, SNMP/UDP transport, dual-ring phase envelope, clearance timing, watchdog                        |
+| Simulation                      | `qvet_demo/simulation/`                     | Deterministic SUMO scenarios and fixed-time comparison                                                              |
+| Attestation                     | `qvet_demo/telemetry/solana_attestation.py` | Canonical epoch payloads, SHA-256 commitments, local artifact audit                                                 |
+| On-chain protocol               | `solana/programs/qvet_protocol/`            | Node registration, epoch commitment storage, audit verification state                                               |
+| Operator console & digital twin | `app/`, `components/`, `lib/`               | Interactive 3D visualizer, live Solana Corridor Explorer, and TypeScript DePIN client utilities                     |
 
 ## Perception pipeline
 
@@ -127,13 +127,19 @@ The gateway is designed to interface with municipal NEMA TS2 and Type 170/2070 t
 
 Python and TypeScript use the same governed commitment vectors in `tests/fixtures/commitment-vectors.json`. Payload keys are sorted by ordinal string order, values use compact UTF-8 JSON, and SHA-256 produces a 32-byte digest for state, action, and telemetry payloads.
 
-The CLI verifies artifacts locally:
+The CLI verifies artifacts locally and can submit the same governed bytes through Solana JSON-RPC:
 
 ```bash
 python -m qvet_demo.cli.qvet attest --verify outputs/solana_epoch_commitment.json
+python -m qvet_demo.cli.qvet solana register-node --rpc mock://localnet --intersection-id QVET-NODE-001 --mock
+python -m qvet_demo.cli.qvet solana commit-epoch --rpc mock://localnet --artifact outputs/solana_epoch_commitment.json --mock
 ```
 
-Local verification confirms payload-to-digest integrity, which anchors to the Solana DePIN program (`solana/programs/qvet_protocol/`) for on-chain node registration, state commitment recording, and verifiable municipal auditing.
+Local verification confirms payload-to-digest integrity, which anchors to the Solana DePIN program (`solana/programs/qvet_protocol/`) for on-chain node registration, state commitment recording, and verifiable municipal auditing. The Python client derives protocol PDAs, constructs Anchor instruction bytes, simulates signed live operations before sending, waits for confirmed status, and verifies account ownership plus the Anchor discriminator before decoding on-chain data.
+
+Each registered node records bonded collateral, verified-epoch uptime credits, and a slash counter. `challenge_commitment` accepts a conflicting 32-byte state root from the municipal operator authority or an active adjacent node. A commitment can be challenged once. The protocol transfers a 20 percent slash to the configured operator authority and moves the target node to `Degraded` or `Suspended` according to its strike count and remaining collateral.
+
+The web corridor explorer uses the same account layout and canonical SHA-256 rules. Demo Replay provides deterministic edge payloads for one-click root recomputation. Devnet Live polls confirmed program accounts and their latest transaction signatures without importing signer code into the browser.
 
 ## Failure behavior
 

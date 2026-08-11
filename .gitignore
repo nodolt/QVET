@@ -7,6 +7,7 @@
 
 # production
 /build
+/solana/target/
 
 # local
 .DS_Store
@@ -20,6 +21,7 @@ yarn-error.log*
 
 # environment
 .env*
+!.env.example
 
 # typescript
 *.tsbuildinfo

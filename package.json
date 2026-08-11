@@ -1,7 +1,7 @@
 {
-  "name": "qvet-website",
-  "version": "0.1.0",
-  "description": "Official QVET product website",
+  "name": "qvet-depin",
+  "version": "1.0.0",
+  "description": "QVET (Quantum Verse Elevated Traffic) - DePIN Edge AI, Solana Protocol & Corridor Operations Console",
   "private": true,
   "type": "module",
   "scripts": {
