@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 
-from qvet_demo.perception.radar.models import RadarFrame
+from qvet_demo.perception.radar.models import RadarFrame, RadarPoint
+
+CartesianRadarDetection = tuple[float, float, float, float, float, float]
 
 
 @dataclass(frozen=True, slots=True)
@@ -60,4 +63,38 @@ class QvetRadarAdapter:
             frequency_band_ghz="76-81",
             points=points,
             confidence=1.0 if points else 0.0,
+        )
+
+    def convert_cartesian(
+        self,
+        *,
+        sensor_time_ns: int,
+        frame_seq: int,
+        detections: Iterable[CartesianRadarDetection],
+    ) -> RadarFrameSI:
+        """Build the reusable raw model, then normalize it through this adapter."""
+
+        if sensor_time_ns < 0:
+            raise ValueError("sensor_time_ns must be non-negative")
+        raw_points = tuple(
+            RadarPoint.from_cartesian(
+                x=x_m,
+                y=y_m,
+                z=z_m,
+                radial_velocity_mps=radial_velocity_mps,
+                rcs_dbsm=rcs_dbsm,
+                snr_db=snr_db,
+            )
+            for (
+                x_m,
+                y_m,
+                z_m,
+                radial_velocity_mps,
+                rcs_dbsm,
+                snr_db,
+            ) in detections
+        )
+        return self.convert(
+            RadarFrame(timestamp_us=sensor_time_ns // 1_000, points=raw_points),
+            frame_seq=frame_seq,
         )

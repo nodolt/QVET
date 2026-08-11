@@ -1,0 +1,292 @@
+"""Deterministic multimodal QVET Mobile drive fixture generation."""
+
+from __future__ import annotations
+
+import hashlib
+import math
+import random
+from dataclasses import dataclass
+from pathlib import Path
+
+from qvet_autonomy.contracts.mobile_observation import MobileObservationV1
+from qvet_autonomy.contracts.mobile_pose import MobilePoseV1
+from qvet_autonomy.perception.radar_adapter import (
+    CartesianRadarDetection,
+    QvetRadarAdapter,
+)
+
+from .records import (
+    DeviceConfigV1,
+    DeviceHealthV1,
+    ImuSampleV1,
+    RadarObservationRecord,
+)
+from .session_writer import SessionWriter
+
+UTC_START_NS = 1_800_000_000_000_000_000
+MONOTONIC_START_NS = 1_000_000_000
+FIRMWARE_VERSION = "qvet-mobile-fixture/0.2.0"
+RADAR_SENSOR_ID = "RADAR-MOBILE-FRONT"
+BASE_LAT_DEG = 41.7151
+BASE_LON_DEG = 44.8271
+BASE_ALT_M = 480.0
+
+
+@dataclass(frozen=True, slots=True)
+class FixtureResult:
+    output_path: Path
+    session_id: str
+    sensor_config_hash: str
+    firmware_version: str
+    duration_s: float
+    total_messages: int
+    radar_detections: int
+
+
+@dataclass(frozen=True, slots=True)
+class MotionState:
+    speed_mps: float
+    acceleration_mps2: float
+    yaw_rad: float
+    yaw_rate_rps: float
+
+
+def generate_deterministic_fixture(
+    output_path: str | Path, *, duration_s: float = 10.0, seed: int = 42
+) -> FixtureResult:
+    if not math.isfinite(duration_s) or not 0.1 <= duration_s <= 3_600.0:
+        raise ValueError("duration_s must be within [0.1, 3600]")
+    ticks = int(round(duration_s * 100.0))
+    normalized_duration_s = ticks / 100.0
+    identity = hashlib.sha256(
+        f"{seed}:{normalized_duration_s:.2f}".encode("ascii")
+    ).hexdigest()
+    session_id = f"session-{identity[:16]}"
+    sensor_config_hash = "sha256:" + hashlib.sha256(
+        b"qvet-mobile-normal:radar-20hz:gnss-10hz:imu-100hz:health-1hz"
+    ).hexdigest()
+    generator = random.Random(seed)
+    adapter = QvetRadarAdapter(sensor_id=RADAR_SENSOR_ID)
+    east_m = 0.0
+    north_m = 0.0
+    total_messages = 0
+    radar_detections = 0
+    output = Path(output_path)
+
+    with SessionWriter(output) as writer:
+        config = DeviceConfigV1(
+            session_id=session_id,
+            configured_at_ns=MONOTONIC_START_NS,
+            sensor_config_hash=sensor_config_hash,
+            firmware_version=FIRMWARE_VERSION,
+            capture_profile="NORMAL",
+            radar_frequency_band_ghz="76-81",
+        )
+        writer.write_config(config, log_time_ns=UTC_START_NS)
+        total_messages += 1
+
+        for tick in range(ticks + 1):
+            elapsed_s = tick / 100.0
+            progress = elapsed_s / normalized_duration_s
+            motion = _motion_state(progress)
+            if tick > 0:
+                east_m += (
+                    motion.speed_mps * math.sin(motion.yaw_rad) * 0.01
+                )
+                north_m += (
+                    motion.speed_mps * math.cos(motion.yaw_rad) * 0.01
+                )
+            device_time_ns = MONOTONIC_START_NS + tick * 10_000_000
+            utc_ns = UTC_START_NS + tick * 10_000_000
+
+            if tick % 10 == 0:
+                pose_seq = tick // 10
+                pose = _pose_sample(
+                    session_id=session_id,
+                    seq=pose_seq,
+                    device_time_ns=device_time_ns,
+                    utc_ns=utc_ns,
+                    east_m=east_m,
+                    north_m=north_m,
+                    motion=motion,
+                )
+                writer.write_pose(pose, log_time_ns=utc_ns)
+                total_messages += 1
+
+            imu = ImuSampleV1(
+                session_id=session_id,
+                seq=tick,
+                device_monotonic_ns=device_time_ns,
+                utc_ns=utc_ns,
+                coordinate_frame="device_body",
+                acceleration_mps2=(
+                    round(motion.acceleration_mps2, 6),
+                    round(motion.speed_mps * motion.yaw_rate_rps, 6),
+                    9.80665,
+                ),
+                acceleration_confidence=0.99,
+                angular_velocity_rps=(0.0, 0.0, round(motion.yaw_rate_rps, 6)),
+                angular_velocity_confidence=0.99,
+            )
+            writer.write_imu(imu, log_time_ns=utc_ns)
+            total_messages += 1
+
+            if tick % 5 == 0:
+                radar_seq = tick // 5
+                detections = _radar_detections(
+                    generator=generator,
+                    distance_m=math.hypot(east_m, north_m),
+                    speed_mps=motion.speed_mps,
+                )
+                frame = adapter.convert_cartesian(
+                    sensor_time_ns=device_time_ns,
+                    frame_seq=radar_seq,
+                    detections=detections,
+                )
+                observation = MobileObservationV1(
+                    session_id=session_id,
+                    observation_id=f"radar-observation-{radar_seq:06d}",
+                    time_ns=utc_ns,
+                    pose_ref=f"pose-{tick // 10:06d}",
+                    pose_confidence=0.98,
+                    sensor_id=RADAR_SENSOR_ID,
+                    coordinate_frame="radar_sensor",
+                    radar_frame_ref=f"radar-frame-{radar_seq:06d}",
+                    radar_confidence=frame.confidence,
+                    clock_confidence=0.99,
+                    quality_confidence=0.97,
+                )
+                writer.write_radar(
+                    RadarObservationRecord(observation, frame),
+                    log_time_ns=utc_ns,
+                )
+                total_messages += 1
+                radar_detections += len(frame.points)
+
+            if tick % 100 == 0:
+                health_seq = tick // 100
+                health = DeviceHealthV1(
+                    session_id=session_id,
+                    seq=health_seq,
+                    device_monotonic_ns=device_time_ns,
+                    battery_soc_pct=round(96.0 - elapsed_s * 0.002, 6),
+                    battery_voltage_mv=12_540,
+                    charging_active=False,
+                    board_temp_c=42.0,
+                    radar_temp_c=45.0,
+                    spool_used_bytes=total_messages * 512,
+                    spool_total_bytes=8_000_000_000,
+                    unuploaded_chunks=1,
+                    cellular_rsrp_dbm=-86,
+                    network_rat="LTE-Cat4",
+                    modem_connected=True,
+                    radar_dropped_frames=0,
+                    confidence=1.0,
+                )
+                writer.write_health(health, log_time_ns=utc_ns)
+                total_messages += 1
+
+    return FixtureResult(
+        output_path=output,
+        session_id=session_id,
+        sensor_config_hash=sensor_config_hash,
+        firmware_version=FIRMWARE_VERSION,
+        duration_s=normalized_duration_s,
+        total_messages=total_messages,
+        radar_detections=radar_detections,
+    )
+
+
+def _motion_state(progress: float) -> MotionState:
+    bounded = min(max(progress, 0.0), 1.0)
+    if bounded < 0.2:
+        return MotionState(60.0 * bounded, 3.0, 0.0, 0.0)
+    if bounded < 0.55:
+        return MotionState(12.0, 0.0, 0.0, 0.0)
+    if bounded < 0.75:
+        deceleration_progress = (bounded - 0.55) / 0.2
+        return MotionState(12.0 * (1.0 - deceleration_progress), -3.0, 0.0, 0.0)
+    if bounded < 0.85:
+        return MotionState(0.0, 0.0, 0.0, 0.0)
+    turn_progress = (bounded - 0.85) / 0.15
+    return MotionState(
+        speed_mps=4.0 * turn_progress,
+        acceleration_mps2=2.0,
+        yaw_rad=(math.pi / 2.0) * turn_progress,
+        yaw_rate_rps=math.pi / 3.0,
+    )
+
+
+def _pose_sample(
+    *,
+    session_id: str,
+    seq: int,
+    device_time_ns: int,
+    utc_ns: int,
+    east_m: float,
+    north_m: float,
+    motion: MotionState,
+) -> MobilePoseV1:
+    latitude = BASE_LAT_DEG + north_m / 111_320.0
+    longitude = BASE_LON_DEG + east_m / (
+        111_320.0 * math.cos(math.radians(BASE_LAT_DEG))
+    )
+    velocity_east = motion.speed_mps * math.sin(motion.yaw_rad)
+    velocity_north = motion.speed_mps * math.cos(motion.yaw_rad)
+    return MobilePoseV1(
+        session_id=session_id,
+        seq=seq,
+        device_monotonic_ns=device_time_ns,
+        utc_ns=utc_ns,
+        utc_uncertainty_ns=50,
+        utc_confidence=0.99,
+        lat_deg=round(latitude, 9),
+        lon_deg=round(longitude, 9),
+        alt_m=BASE_ALT_M,
+        position_confidence=0.98,
+        orientation_enu_xyzw=(
+            0.0,
+            0.0,
+            round(math.sin(motion.yaw_rad / 2.0), 9),
+            round(math.cos(motion.yaw_rad / 2.0), 9),
+        ),
+        orientation_confidence=0.97,
+        velocity_enu_mps=(
+            round(velocity_east, 6),
+            round(velocity_north, 6),
+            0.0,
+        ),
+        velocity_confidence=0.96,
+        position_covariance_m2=(0.04, 0.0, 0.0, 0.04, 0.0, 0.09),
+        orientation_covariance_rad2=(
+            0.0004,
+            0.0,
+            0.0,
+            0.0004,
+            0.0,
+            0.0009,
+        ),
+        source="gnss_imu_fusion",
+    )
+
+
+def _radar_detections(
+    *, generator: random.Random, distance_m: float, speed_mps: float
+) -> tuple[CartesianRadarDetection, ...]:
+    detections: list[CartesianRadarDetection] = []
+    for index in range(8):
+        lateral_m = (index - 3.5) * 1.8 + generator.uniform(-0.08, 0.08)
+        forward_m = 12.0 + index * 7.0 - (distance_m % 6.0)
+        height_m = 0.4 + 0.05 * (index % 3)
+        radial_velocity_mps = -speed_mps + 0.2 * (index % 2)
+        detections.append(
+            (
+                round(lateral_m, 6),
+                round(forward_m, 6),
+                round(height_m, 6),
+                round(radial_velocity_mps, 6),
+                round(7.0 + index * 0.5, 6),
+                round(22.0 - index * 0.4, 6),
+            )
+        )
+    return tuple(detections)
