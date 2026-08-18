@@ -37,50 +37,51 @@ Selected 60-second epoch state
 
 ## Implemented capabilities
 
-| Capability                                                | Status                                                                 |
-| --------------------------------------------------------- | ---------------------------------------------------------------------- |
-| 77 GHz radar point model and clutter filtering            | Implemented                                                            |
-| Deterministic DBSCAN radar clustering                     | Implemented and unit tested                                            |
-| Four-state CV and CTRV EKF tracking                       | Implemented and unit tested                                            |
-| Seeded clear, rain, snow, and fog radar generator         | Implemented and unit tested                                            |
-| Camera-radar Hungarian association                        | Implemented and unit tested                                            |
-| Volatile pixel-buffer zeroization                         | Implemented and unit tested                                            |
-| Coordinated max-pressure with turning ratios              | Implemented and connected to SUMO                                      |
-| Receiver spillback avoidance above 85 percent storage     | Implemented and unit tested                                            |
-| Green-wave progression windows from platoon speed         | Implemented and unit tested                                            |
-| Decentralized Q-learning and independent PPO primitives   | Implemented with deterministic evaluation                              |
-| UDP peer gossip and local-control degradation             | Implemented and unit tested                                            |
-| NTCIP 1202 phase objects and SNMP/UDP controller gateway  | Implemented (dual-ring & clearance envelope)                           |
-| Minimum green, yellow, red clearance, pedestrian holdoff  | Implemented and unit tested                                            |
-| 500 ms decision heartbeat watchdog                        | Implemented and unit tested                                            |
-| Python and TypeScript Solana commitment parity            | Implemented with shared test vectors                                   |
-| Solana bonded node and commitment accounts                | Implemented in `solana/programs/qvet_protocol/`                        |
-| SPL token vault custody and on-chain collateral movement  | Implemented with PDA-owned token accounts                              |
-| On-chain corridor Merkle inclusion verification           | Implemented with domain-separated hashing                              |
-| Epoch verification credits and conflict challenges        | Implemented in the Anchor protocol                                     |
-| Live RPC submitter and deterministic mock ledger          | Implemented and end-to-end tested                                      |
-| Browser corridor commitment explorer                      | Implemented with canonical root verification                           |
-| Browser operator wallet actions                           | Implemented for Phantom, Solflare, and local test burners              |
-| City-scale graph and signed mesh gossip                   | Implemented for grid, arterial, irregular roads                        |
-| Four-tier hierarchical edge decision pipeline             | Implemented and unit tested                                            |
-| Signed emergency route preemption                         | Implemented with replay protection                                     |
-| Multi-node corridor Merkle accumulator                    | Implemented with Python and TypeScript proofs                          |
-| Interactive 16/64-node city mesh console                  | Implemented with reduced-motion behavior                               |
-| Ground-plane radar auto-calibration and signed profiles   | Implemented and unit tested                                            |
-| GPIO relay, BIU frame, and MMU cabinet loopback adapter   | Implemented with accelerated 72-hour HIL                               |
-| Proof of Traffic reward and slash settlement model        | Implemented with exact atomic-unit accounting                          |
-| Municipal license buy-and-burn model                      | Implemented as deterministic economic simulation                       |
-| TI mmWave TLV and CAN/CAN FD radar packet ingestion       | Implemented and unit tested                                            |
-| CRC-protected physical radar binary fixture               | Implemented with exact vector assertions                               |
-| Bounded 100 Hz radar ring buffer and drop accounting      | Implemented and unit tested                                            |
-| Signed six-gate field commissioning report                | Implemented with bench and field evidence modes                        |
-| 10 Hz WebSocket digital-twin telemetry gateway            | Implemented with deterministic radar fallback                          |
-| Industrial edge container and boot stack                  | Implemented for ARM64 and x86_64 Linux hosts                           |
-| Mobile 76-81 GHz FMCW radar ingestion adapter             | Implemented in `qvet_autonomy/perception/`                             |
-| Typed mobile pose, chunk, and behavior event contracts    | Implemented in `qvet_autonomy/contracts/`                              |
-| Draft 2020-12 schemas for WorldGraph and mapping missions | Implemented in `schemas/autonomy/`                                     |
-| Architectural boundary guard enforcing traffic isolation  | Implemented and unit tested in `tests/autonomy/`                       |
-| Autonomy CLI dispatcher (status, fixture, replay, world)  | Implemented in `qvet_autonomy/cli/` (status active; pipelines planned) |
+| Capability                                                | Status                                                               |
+| --------------------------------------------------------- | -------------------------------------------------------------------- |
+| 77 GHz radar point model and clutter filtering            | Implemented                                                          |
+| Deterministic DBSCAN radar clustering                     | Implemented and unit tested                                          |
+| Four-state CV and CTRV EKF tracking                       | Implemented and unit tested                                          |
+| Seeded clear, rain, snow, and fog radar generator         | Implemented and unit tested                                          |
+| Camera-radar Hungarian association                        | Implemented and unit tested                                          |
+| Volatile pixel-buffer zeroization                         | Implemented and unit tested                                          |
+| Coordinated max-pressure with turning ratios              | Implemented and connected to SUMO                                    |
+| Receiver spillback avoidance above 85 percent storage     | Implemented and unit tested                                          |
+| Green-wave progression windows from platoon speed         | Implemented and unit tested                                          |
+| Decentralized Q-learning and independent PPO primitives   | Implemented with deterministic evaluation                            |
+| UDP peer gossip and local-control degradation             | Implemented and unit tested                                          |
+| NTCIP 1202 phase objects and SNMP/UDP controller gateway  | Implemented (dual-ring & clearance envelope)                         |
+| Minimum green, yellow, red clearance, pedestrian holdoff  | Implemented and unit tested                                          |
+| 500 ms decision heartbeat watchdog                        | Implemented and unit tested                                          |
+| Python and TypeScript Solana commitment parity            | Implemented with shared test vectors                                 |
+| Solana bonded node and commitment accounts                | Implemented in `solana/programs/qvet_protocol/`                      |
+| SPL token vault custody and on-chain collateral movement  | Implemented with PDA-owned token accounts                            |
+| On-chain corridor Merkle inclusion verification           | Implemented with domain-separated hashing                            |
+| Epoch verification credits and conflict challenges        | Implemented in the Anchor protocol                                   |
+| Live RPC submitter and deterministic mock ledger          | Implemented and end-to-end tested                                    |
+| Browser corridor commitment explorer                      | Implemented with canonical root verification                         |
+| Browser operator wallet actions                           | Implemented for Phantom, Solflare, and local test burners            |
+| City-scale graph and signed mesh gossip                   | Implemented for grid, arterial, irregular roads                      |
+| Four-tier hierarchical edge decision pipeline             | Implemented and unit tested                                          |
+| Signed emergency route preemption                         | Implemented with replay protection                                   |
+| Multi-node corridor Merkle accumulator                    | Implemented with Python and TypeScript proofs                        |
+| Interactive 16/64-node city mesh console                  | Implemented with reduced-motion behavior                             |
+| Ground-plane radar auto-calibration and signed profiles   | Implemented and unit tested                                          |
+| GPIO relay, BIU frame, and MMU cabinet loopback adapter   | Implemented with accelerated 72-hour HIL                             |
+| Proof of Traffic reward and slash settlement model        | Implemented with exact atomic-unit accounting                        |
+| Municipal license buy-and-burn model                      | Implemented as deterministic economic simulation                     |
+| TI mmWave TLV and CAN/CAN FD radar packet ingestion       | Implemented and unit tested                                          |
+| CRC-protected physical radar binary fixture               | Implemented with exact vector assertions                             |
+| Bounded 100 Hz radar ring buffer and drop accounting      | Implemented and unit tested                                          |
+| Signed six-gate field commissioning report                | Implemented with bench and field evidence modes                      |
+| 10 Hz WebSocket digital-twin telemetry gateway            | Implemented with deterministic radar fallback                        |
+| Industrial edge container and boot stack                  | Implemented for ARM64 and x86_64 Linux hosts                         |
+| Mobile 76-81 GHz FMCW radar ingestion adapter             | Implemented in `qvet_autonomy/perception/`                           |
+| Typed mobile pose, chunk, and behavior event contracts    | Implemented in `qvet_autonomy/contracts/`                            |
+| Draft 2020-12 schemas for WorldGraph and mapping missions | Implemented in `schemas/autonomy/`                                   |
+| Architectural boundary guard enforcing traffic isolation  | Implemented and unit tested in `tests/autonomy/`                     |
+| Deterministic multimodal MCAP capture and replay pipeline | Implemented with 5 canonical channels and full CRC validation        |
+| Autonomy CLI dispatcher (status, capture, replay)         | Implemented in `qvet_autonomy/cli/` (status, capture, replay active) |
 
 ## Repository layout
 
@@ -88,7 +89,9 @@ Selected 60-second epoch state
 app/ and components/                    Next.js Digital Twin & Operator Console (3D WebGL visualizer & Corridor Explorer)
 lib/solana/                             TypeScript commitment and PDA utilities
 qvet_autonomy/contracts/                Typed mobile RF, pose, world tile, and behavior contracts
+qvet_autonomy/ingest/                   MCAP to ObservationChunkV1 lineage ingestion pipeline
 qvet_autonomy/perception/               Mobile 76-81 GHz FMCW radar ingestion adapter
+qvet_autonomy/replay/                   Multimodal MCAP writer, validated reader, and fixture generator
 qvet_autonomy/cli/                      Autonomy environment intelligence CLI dispatcher
 qvet_demo/decision_engine/              Max-pressure, green wave, MARL, SUMO adapter
 qvet_demo/decision_engine/asi/          Four-tier edge, corridor, and macro control
