@@ -43,6 +43,39 @@ class CliContractTests(unittest.TestCase):
         self.assertEqual(args.stake_lamports, 2_000_000)
         self.assertTrue(args.mock)
 
+    def test_mesh_command_groups_expose_run_benchmark_and_emergency_modes(self) -> None:
+        run = build_parser().parse_args(
+            ["mesh", "run", "--nodes", "64", "--topology", "grid", "--duration", "120"]
+        )
+        benchmark = build_parser().parse_args(
+            ["mesh", "benchmark-scalability", "--nodes", "16,32,64,128"]
+        )
+        emergency = build_parser().parse_args(
+            ["mesh", "emergency-demo", "--route", "NODE-01,NODE-05,NODE-09"]
+        )
+
+        self.assertEqual(run.mesh_command, "run")
+        self.assertEqual(run.nodes, 64)
+        self.assertEqual(benchmark.node_counts, (16, 32, 64, 128))
+        self.assertEqual(emergency.route, ("NODE-01", "NODE-05", "NODE-09"))
+
+    def test_corridor_commit_command_defaults_to_mock_localnet(self) -> None:
+        args = build_parser().parse_args(
+            [
+                "solana",
+                "commit-corridor",
+                "--nodes",
+                "16",
+                "--artifact",
+                "outputs/corridor_mesh_commitment.json",
+                "--mock",
+            ]
+        )
+
+        self.assertEqual(args.rpc, "mock://localnet")
+        self.assertEqual(args.nodes, 16)
+        self.assertTrue(args.mock)
+
 
 if __name__ == "__main__":
     unittest.main()

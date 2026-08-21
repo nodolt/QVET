@@ -14,6 +14,27 @@ from qvet_demo.telemetry.event_logger import get_logger
 from qvet_demo.telemetry.terminal_init import init_terminal
 
 
+def _parse_node_counts(value: str) -> tuple[int, ...]:
+    try:
+        counts = tuple(int(item.strip()) for item in value.split(",") if item.strip())
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(
+            "node counts must be comma-separated integers"
+        ) from exc
+    if not counts or any(count <= 0 for count in counts):
+        raise argparse.ArgumentTypeError("node counts must be positive")
+    return counts
+
+
+def _parse_route(value: str) -> tuple[str, ...]:
+    route = tuple(item.strip() for item in value.split(",") if item.strip())
+    if len(route) < 2 or len(set(route)) != len(route):
+        raise argparse.ArgumentTypeError(
+            "route must contain at least two unique node IDs"
+        )
+    return route
+
+
 def _apply_console_env(args: argparse.Namespace) -> None:
     if getattr(args, "plain", False):
         os.environ["QVET_PLAIN"] = "1"
@@ -231,6 +252,11 @@ def cmd_solana(args: argparse.Namespace) -> int:
                 keypair_path=args.keypair,
                 node_pubkey=args.node,
             )
+        elif args.solana_command == "commit-corridor":
+            receipt = client.commit_corridor(
+                artifact_path=args.artifact,
+                expected_node_count=args.nodes,
+            )
         elif args.solana_command == "verify-onchain":
             verification = client.verify_onchain(
                 node_pubkey=args.node,
@@ -241,12 +267,20 @@ def cmd_solana(args: argparse.Namespace) -> int:
             print(f"commitment_pda={verification.commitment_pda}")
             print(f"onchain_slot={verification.onchain_slot}")
             if verification.mismatches:
-                print(f"mismatches={','.join(verification.mismatches)}", file=sys.stderr)
+                print(
+                    f"mismatches={','.join(verification.mismatches)}", file=sys.stderr
+                )
                 return 1
             return 0
         else:
             raise ValueError(f"unsupported Solana command: {args.solana_command}")
-    except (ConnectionError, FileNotFoundError, RuntimeError, TypeError, ValueError) as exc:
+    except (
+        ConnectionError,
+        FileNotFoundError,
+        RuntimeError,
+        TypeError,
+        ValueError,
+    ) as exc:
         print(f"Solana operation failed: {exc}", file=sys.stderr)
         return 1
 
@@ -258,6 +292,46 @@ def cmd_solana(args: argparse.Namespace) -> int:
     if receipt.commitment_pda is not None:
         print(f"commitment_pda={receipt.commitment_pda}")
     return 0
+
+
+def cmd_mesh(args: argparse.Namespace) -> int:
+    from qvet_demo.simulation.mesh_runtime import (
+        benchmark_scalability,
+        run_emergency_demo,
+        run_mesh_simulation,
+    )
+
+    if args.mesh_command == "run":
+        import asyncio
+        from dataclasses import asdict
+
+        report = asyncio.run(
+            run_mesh_simulation(
+                node_count=args.nodes,
+                topology=args.topology,
+                duration_seconds=args.duration,
+                seed=args.seed,
+                artifact_path=args.artifact,
+            )
+        )
+        for key, value in asdict(report).items():
+            print(f"{key}={value}")
+        return 0
+    if args.mesh_command == "benchmark-scalability":
+        samples = benchmark_scalability(args.node_counts, seed=args.seed)
+        for sample in samples:
+            print(
+                f"nodes={sample.node_count} mean_ms={sample.mean_local_compute_ms:.6f} "
+                f"p99_ms={sample.p99_local_compute_ms:.6f} "
+                f"ops_per_second={sample.operations_per_second:.2f} "
+                f"sub_10ms={str(sample.sub_10ms).lower()}"
+            )
+        return 0 if all(sample.sub_10ms for sample in samples) else 1
+    if args.mesh_command == "emergency-demo":
+        for index, event in enumerate(run_emergency_demo(args.route)):
+            print(f"step={index} state={event}")
+        return 0
+    raise ValueError(f"unsupported mesh command: {args.mesh_command}")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -481,6 +555,58 @@ def build_parser() -> argparse.ArgumentParser:
         default=Path("outputs/solana_epoch_commitment.json"),
     )
     p_verify.set_defaults(handler=cmd_solana)
+
+    p_corridor = solana_sub.add_parser(
+        "commit-corridor", help="Commit one deterministic multi-node corridor root"
+    )
+    p_corridor.add_argument("--rpc", default="mock://localnet")
+    p_corridor.add_argument("--mock", action="store_true")
+    p_corridor.add_argument("--dry-run", action="store_true")
+    p_corridor.add_argument(
+        "--mock-ledger",
+        type=Path,
+        default=Path("outputs/solana_mock_ledger.json"),
+    )
+    p_corridor.add_argument("--nodes", type=int, required=True)
+    p_corridor.add_argument(
+        "--artifact",
+        type=Path,
+        default=Path("outputs/corridor_mesh_commitment.json"),
+    )
+    p_corridor.set_defaults(handler=cmd_solana)
+
+    p_mesh = sub.add_parser("mesh", help="Run and benchmark decentralized city meshes")
+    mesh_sub = p_mesh.add_subparsers(dest="mesh_command", required=True)
+
+    p_mesh_run = mesh_sub.add_parser("run", help="Run a deterministic city mesh")
+    p_mesh_run.add_argument("--nodes", type=int, default=64)
+    p_mesh_run.add_argument("--topology", choices=("grid", "arterial"), default="grid")
+    p_mesh_run.add_argument("--duration", type=int, default=120)
+    p_mesh_run.add_argument("--seed", type=int, default=42)
+    p_mesh_run.add_argument(
+        "--artifact",
+        type=Path,
+        default=Path("outputs/corridor_mesh_commitment.json"),
+    )
+    p_mesh_run.set_defaults(handler=cmd_mesh)
+
+    p_mesh_benchmark = mesh_sub.add_parser(
+        "benchmark-scalability", help="Measure constant local decision latency"
+    )
+    p_mesh_benchmark.add_argument(
+        "--nodes",
+        dest="node_counts",
+        type=_parse_node_counts,
+        default=(16, 32, 64, 128),
+    )
+    p_mesh_benchmark.add_argument("--seed", type=int, default=42)
+    p_mesh_benchmark.set_defaults(handler=cmd_mesh)
+
+    p_mesh_emergency = mesh_sub.add_parser(
+        "emergency-demo", help="Replay signed decentralized route preemption"
+    )
+    p_mesh_emergency.add_argument("--route", type=_parse_route, required=True)
+    p_mesh_emergency.set_defaults(handler=cmd_mesh)
 
     p_replay = sub.add_parser(
         "decision-replay",
