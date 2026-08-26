@@ -17,6 +17,9 @@ JsonValue: TypeAlias = (
     JsonScalar | list["JsonValue"] | tuple["JsonValue", ...] | Mapping[str, "JsonValue"]
 )
 
+_CORRIDOR_LEAF_DOMAIN = b"QVET_CORRIDOR_LEAF_V1\x00"
+_CORRIDOR_NODE_DOMAIN = b"QVET_CORRIDOR_NODE_V1\x00"
+
 
 def _canonical_number(value: float) -> str:
     if isinstance(value, int):
@@ -71,6 +74,145 @@ def compute_sha256_bytes(data: str | bytes) -> bytes:
 
 def compute_sha256_hex(data: str | bytes) -> str:
     return compute_sha256_bytes(data).hex()
+
+
+@dataclass(frozen=True, slots=True)
+class CorridorMerkleLeaf:
+    node_id: str
+    state_root: str
+
+    def __post_init__(self) -> None:
+        if not self.node_id:
+            raise ValueError("Merkle leaf node_id must not be empty")
+        if len(self.state_root) != 64:
+            raise ValueError("state_root must be a 32-byte hexadecimal digest")
+        try:
+            bytes.fromhex(self.state_root)
+        except ValueError as exc:
+            raise ValueError("state_root must be hexadecimal") from exc
+
+    def digest(self) -> bytes:
+        node_bytes = self.node_id.encode("utf-8")
+        if len(node_bytes) > 65_535:
+            raise ValueError("node_id exceeds the Merkle leaf schema")
+        return compute_sha256_bytes(
+            _CORRIDOR_LEAF_DOMAIN
+            + len(node_bytes).to_bytes(2, "big")
+            + node_bytes
+            + bytes.fromhex(self.state_root)
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class CorridorMerkleProofStep:
+    sibling: str
+    sibling_on_left: bool
+
+
+class CorridorMerkleTree:
+    """Canonical binary Merkle accumulator sorted by physical node identity."""
+
+    def __init__(self, leaves: tuple[CorridorMerkleLeaf, ...]) -> None:
+        ordered = tuple(sorted(leaves, key=lambda leaf: leaf.node_id))
+        if not ordered or len({leaf.node_id for leaf in ordered}) != len(ordered):
+            raise ValueError("Merkle tree requires unique non-empty node leaves")
+        self.leaves = ordered
+        levels: list[tuple[bytes, ...]] = [tuple(leaf.digest() for leaf in ordered)]
+        while len(levels[-1]) > 1:
+            current = levels[-1]
+            parents = tuple(
+                self._parent(
+                    current[index],
+                    current[index + 1] if index + 1 < len(current) else current[index],
+                )
+                for index in range(0, len(current), 2)
+            )
+            levels.append(parents)
+        self._levels = tuple(levels)
+
+    @property
+    def root_bytes(self) -> bytes:
+        return self._levels[-1][0]
+
+    @property
+    def root(self) -> str:
+        return self.root_bytes.hex()
+
+    def proof_for(self, node_id: str) -> tuple[CorridorMerkleProofStep, ...]:
+        try:
+            index = next(
+                index
+                for index, leaf in enumerate(self.leaves)
+                if leaf.node_id == node_id
+            )
+        except StopIteration as exc:
+            raise KeyError(f"Merkle leaf not found: {node_id}") from exc
+        proof: list[CorridorMerkleProofStep] = []
+        for level in self._levels[:-1]:
+            sibling_index = index - 1 if index % 2 else index + 1
+            if sibling_index >= len(level):
+                sibling_index = index
+            proof.append(
+                CorridorMerkleProofStep(level[sibling_index].hex(), index % 2 == 1)
+            )
+            index //= 2
+        return tuple(proof)
+
+    @classmethod
+    def verify_proof(
+        cls,
+        leaf: CorridorMerkleLeaf,
+        proof: tuple[CorridorMerkleProofStep, ...],
+        expected_root: str,
+    ) -> bool:
+        digest = leaf.digest()
+        for step in proof:
+            sibling = bytes.fromhex(step.sibling)
+            digest = (
+                cls._parent(sibling, digest)
+                if step.sibling_on_left
+                else cls._parent(digest, sibling)
+            )
+        return digest.hex() == expected_root
+
+    @staticmethod
+    def _parent(left: bytes, right: bytes) -> bytes:
+        return compute_sha256_bytes(_CORRIDOR_NODE_DOMAIN + left + right)
+
+    def artifact(self, *, corridor_id: str, epoch_index: int) -> dict[str, JsonValue]:
+        if not corridor_id or epoch_index < 0:
+            raise ValueError("corridor identity and epoch must be valid")
+        return {
+            "schemaVersion": 1,
+            "treeVersion": "QVET_CORRIDOR_MERKLE_V1",
+            "corridorId": corridor_id,
+            "epochIndex": epoch_index,
+            "leafCount": len(self.leaves),
+            "corridorRoot": self.root,
+            "leaves": [
+                {"nodeId": leaf.node_id, "stateRoot": leaf.state_root}
+                for leaf in self.leaves
+            ],
+        }
+
+
+def audit_corridor_artifact(path: str | Path) -> AuditResult:
+    raw = json.loads(Path(path).read_text(encoding="utf-8"))
+    if not isinstance(raw, dict) or not isinstance(raw.get("leaves"), list):
+        raise TypeError("corridor artifact must contain a leaf list")
+    leaves: list[CorridorMerkleLeaf] = []
+    for item in raw["leaves"]:
+        if not isinstance(item, dict):
+            raise TypeError("corridor leaf must be an object")
+        node_id = item.get("nodeId")
+        state_root = item.get("stateRoot")
+        if not isinstance(node_id, str) or not isinstance(state_root, str):
+            raise TypeError("corridor leaf fields must be strings")
+        leaves.append(CorridorMerkleLeaf(node_id, state_root))
+    tree = CorridorMerkleTree(tuple(leaves))
+    expected = raw.get("corridorRoot")
+    mismatches = () if expected == tree.root else ("corridorRoot",)
+    return AuditResult(not mismatches, mismatches, {"corridorRoot": tree.root})
 
 
 @dataclass(frozen=True, slots=True)

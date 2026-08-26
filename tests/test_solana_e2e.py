@@ -5,6 +5,10 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from qvet_demo.telemetry.solana_attestation import (
+    CorridorMerkleLeaf,
+    CorridorMerkleTree,
+)
 from qvet_demo.telemetry.solana_client import (
     MockSolanaLedger,
     SolanaProtocolClient,
@@ -130,6 +134,40 @@ class SolanaEndToEndTests(unittest.TestCase):
                     epoch_index=105,
                     artifact_path=artifact_path,
                 )
+
+    def test_mock_corridor_commit_records_one_root_for_sixteen_nodes(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            tree = CorridorMerkleTree(
+                tuple(
+                    CorridorMerkleLeaf(f"NODE-{index:02d}", f"{index:02x}" * 32)
+                    for index in range(1, 17)
+                )
+            )
+            artifact_path = root / "corridor.json"
+            artifact_path.write_text(
+                json.dumps(
+                    tree.artifact(corridor_id="QVET-CORRIDOR-01", epoch_index=8)
+                ),
+                encoding="utf-8",
+            )
+            ledger = MockSolanaLedger(root / "mock-ledger.json")
+            client = SolanaProtocolClient(
+                rpc_url="mock://localnet",
+                mock_ledger=ledger,
+            )
+
+            receipt = client.commit_corridor(
+                artifact_path=artifact_path, expected_node_count=16
+            )
+            records = ledger.read()["corridorCommitments"]
+
+            self.assertEqual(receipt.status, "confirmed")
+            self.assertIsInstance(records, dict)
+            self.assertEqual(len(records), 1)
+            record = next(iter(records.values()))
+            self.assertIsInstance(record, dict)
+            self.assertEqual(record["corridorRoot"], tree.root)
 
 
 if __name__ == "__main__":

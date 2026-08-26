@@ -7,6 +7,8 @@ from pathlib import Path
 from typing import Any
 
 from qvet_demo.telemetry.solana_attestation import (
+    CorridorMerkleLeaf,
+    CorridorMerkleTree,
     audit_commitment_artifact,
     canonical_json,
     compute_sha256_hex,
@@ -46,6 +48,23 @@ class SolanaAttestationTests(unittest.TestCase):
             result = audit_commitment_artifact(path)
             self.assertFalse(result.verified)
             self.assertIn("stateRoot", result.mismatches)
+
+    def test_corridor_merkle_root_matches_typescript_vector(self) -> None:
+        tree = CorridorMerkleTree(
+            tuple(
+                CorridorMerkleLeaf(f"NODE-{index:02d}", f"{index:02x}" * 32)
+                for index in range(1, 4)
+            )
+        )
+
+        self.assertEqual(
+            tree.root,
+            "9cfbdb5bc087a9e9496156bee3a55862be6d21aaa85cf8fea7639dc4b191eb61",
+        )
+        proof = tree.proof_for("NODE-02")
+        self.assertTrue(
+            CorridorMerkleTree.verify_proof(tree.leaves[1], proof, tree.root)
+        )
 
 
 if __name__ == "__main__":

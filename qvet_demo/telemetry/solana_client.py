@@ -21,18 +21,21 @@ from solders.pubkey import Pubkey
 from solders.system_program import ID as SYSTEM_PROGRAM_ID
 from solders.transaction import Transaction
 
-from qvet_demo.telemetry.solana_attestation import audit_commitment_artifact
-
-PROGRAM_ID: Final = Pubkey.from_string(
-    "QVETdeP1N1111111111111111111111111111111111"
+from qvet_demo.telemetry.solana_attestation import (
+    audit_commitment_artifact,
+    audit_corridor_artifact,
 )
+
+PROGRAM_ID: Final = Pubkey.from_string("QVETdeP1N1111111111111111111111111111111111")
 NETWORK_CONFIG_SEED: Final = b"network_config"
 NODE_SEED: Final = b"node"
 STATE_COMMITMENT_SEED: Final = b"state_commitment"
 CONFIRMED_COMMITMENT: Final = "confirmed"
 DEFAULT_STAKE_LAMPORTS: Final = 2_000_000
 
-JsonValue: TypeAlias = None | bool | int | float | str | list["JsonValue"] | dict[str, "JsonValue"]
+JsonValue: TypeAlias = (
+    None | bool | int | float | str | list["JsonValue"] | dict[str, "JsonValue"]
+)
 JsonObject: TypeAlias = dict[str, JsonValue]
 
 
@@ -132,9 +135,13 @@ def decode_corridor_commitment(data: bytes) -> CorridorCommitmentAccount:
     expected = _anchor_discriminator("account", "CorridorStateCommitment")
     minimum_size = 238
     if len(data) < minimum_size:
-        raise ValueError(f"commitment account data must be at least {minimum_size} bytes")
+        raise ValueError(
+            f"commitment account data must be at least {minimum_size} bytes"
+        )
     if data[:8] != expected:
-        raise ValueError("commitment account discriminator does not match QVET protocol")
+        raise ValueError(
+            "commitment account discriminator does not match QVET protocol"
+        )
     return CorridorCommitmentAccount(
         node_account=str(Pubkey.from_bytes(data[8:40])),
         epoch_index=struct.unpack_from("<Q", data, 40)[0],
@@ -161,7 +168,12 @@ class MockSolanaLedger:
 
     def read(self) -> JsonObject:
         if not self.path.exists():
-            return {"nextSlot": 4_200_000, "nodes": {}, "commitments": {}}
+            return {
+                "nextSlot": 4_200_000,
+                "nodes": {},
+                "commitments": {},
+                "corridorCommitments": {},
+            }
         data = json.loads(self.path.read_text(encoding="utf-8"))
         if not isinstance(data, dict):
             raise TypeError("mock Solana ledger must be a JSON object")
@@ -337,6 +349,67 @@ class SolanaProtocolClient:
             commitment_pda=str(commitment_pda),
         )
 
+    def commit_corridor(
+        self, *, artifact_path: Path, expected_node_count: int
+    ) -> TransactionReceipt:
+        if not self.is_mock:
+            raise ValueError(
+                "corridor aggregation submission requires mock or dry-run mode"
+            )
+        audit = audit_corridor_artifact(artifact_path)
+        if not audit.verified:
+            raise ValueError("corridor artifact root verification failed")
+        artifact = _read_artifact(artifact_path)
+        leaf_count = artifact.get("leafCount")
+        corridor_root = artifact.get("corridorRoot")
+        corridor_id = artifact.get("corridorId")
+        epoch_index = artifact.get("epochIndex")
+        if leaf_count != expected_node_count:
+            raise ValueError(
+                f"corridor artifact contains {leaf_count} leaves, expected {expected_node_count}"
+            )
+        if not isinstance(corridor_root, str) or not isinstance(corridor_id, str):
+            raise TypeError("corridor artifact identity and root must be strings")
+        if not isinstance(epoch_index, int) or epoch_index < 0:
+            raise ValueError("corridor artifact epochIndex must be non-negative")
+        ledger = self._mock_ledger().read()
+        next_slot = ledger.get("nextSlot", 4_200_000)
+        if not isinstance(next_slot, int):
+            raise TypeError("mock ledger slot is invalid")
+        slot = next_slot + 1
+        aggregator = Pubkey.from_bytes(hashlib.sha256(corridor_id.encode()).digest())
+        corridor_pda = Pubkey.from_bytes(bytes.fromhex(corridor_root))
+        payload: JsonObject = {
+            "instruction": "commit_corridor_root",
+            "corridorId": corridor_id,
+            "corridorRoot": corridor_root,
+            "epochIndex": epoch_index,
+            "leafCount": expected_node_count,
+        }
+        signature = self._mock_signature(payload, slot)
+        if not self.dry_run:
+            records = ledger.get("corridorCommitments")
+            if records is None:
+                records = {}
+                ledger["corridorCommitments"] = records
+            if not isinstance(records, dict):
+                raise ValueError("mock ledger corridor commitment index is invalid")
+            records[str(corridor_pda)] = {
+                **payload,
+                "slot": slot,
+                "signature": signature,
+            }
+            ledger["nextSlot"] = slot
+            self._mock_ledger().write(ledger)
+        return TransactionReceipt(
+            signature,
+            slot,
+            "simulated" if self.dry_run else "confirmed",
+            str(aggregator),
+            str(aggregator),
+            str(corridor_pda),
+        )
+
     def verify_onchain(
         self,
         *,
@@ -397,12 +470,16 @@ class SolanaProtocolClient:
         ledger = self._mock_ledger().read()
         nodes = ledger.get("nodes")
         if not isinstance(nodes, dict) or len(nodes) != 1:
-            raise ValueError("--node is required unless the mock ledger contains one node")
+            raise ValueError(
+                "--node is required unless the mock ledger contains one node"
+            )
         return next(iter(nodes))
 
     def _mock_signature(self, payload: Mapping[str, JsonValue], slot: int) -> str:
         encoded = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
-        return _base58_encode(hashlib.sha512(encoded + struct.pack("<Q", slot)).digest())
+        return _base58_encode(
+            hashlib.sha512(encoded + struct.pack("<Q", slot)).digest()
+        )
 
     def _mock_register(self, payload: JsonObject) -> TransactionReceipt:
         ledger = self._mock_ledger().read()
@@ -472,7 +549,9 @@ class SolanaProtocolClient:
         if (
             not isinstance(values, list)
             or len(values) != 64
-            or any(not isinstance(value, int) or not 0 <= value <= 255 for value in values)
+            or any(
+                not isinstance(value, int) or not 0 <= value <= 255 for value in values
+            )
         ):
             raise ValueError("keypair file must contain a JSON array of 64 bytes")
         return Keypair.from_bytes(bytes(values))
@@ -482,7 +561,12 @@ class SolanaProtocolClient:
             raise ValueError("live RPC URL must use http:// or https://")
         self._request_id += 1
         body = json.dumps(
-            {"jsonrpc": "2.0", "id": self._request_id, "method": method, "params": params}
+            {
+                "jsonrpc": "2.0",
+                "id": self._request_id,
+                "method": method,
+                "params": params,
+            }
         ).encode("utf-8")
         request = urllib.request.Request(
             self.rpc_url,
@@ -491,7 +575,9 @@ class SolanaProtocolClient:
             method="POST",
         )
         try:
-            with urllib.request.urlopen(request, timeout=self.timeout_seconds) as response:
+            with urllib.request.urlopen(
+                request, timeout=self.timeout_seconds
+            ) as response:
                 decoded = json.loads(response.read().decode("utf-8"))
         except (urllib.error.URLError, TimeoutError) as exc:
             raise ConnectionError(f"Solana RPC request failed: {exc}") from exc
@@ -528,7 +614,9 @@ class SolanaProtocolClient:
                 },
             ],
         )
-        if not isinstance(simulation, dict) or not isinstance(simulation.get("value"), dict):
+        if not isinstance(simulation, dict) or not isinstance(
+            simulation.get("value"), dict
+        ):
             raise ValueError("simulateTransaction result is invalid")
         simulation_value = cast(dict[str, JsonValue], simulation["value"])
         if simulation_value.get("err") is not None:
@@ -564,25 +652,35 @@ class SolanaProtocolClient:
         deadline = time.monotonic() + self.timeout_seconds
         while time.monotonic() < deadline:
             result = self._rpc(
-                "getSignatureStatuses", [[signature], {"searchTransactionHistory": True}]
+                "getSignatureStatuses",
+                [[signature], {"searchTransactionHistory": True}],
             )
             if isinstance(result, dict) and isinstance(result.get("value"), list):
                 statuses = cast(list[JsonValue], result["value"])
                 status = statuses[0] if statuses else None
                 if isinstance(status, dict):
                     if status.get("err") is not None:
-                        raise RuntimeError(f"Solana transaction failed: {status.get('err')}")
+                        raise RuntimeError(
+                            f"Solana transaction failed: {status.get('err')}"
+                        )
                     confirmation = status.get("confirmationStatus")
                     slot = status.get("slot")
-                    if confirmation in ("confirmed", "finalized") and isinstance(slot, int):
+                    if confirmation in ("confirmed", "finalized") and isinstance(
+                        slot, int
+                    ):
                         return slot
             time.sleep(0.4)
-        raise TimeoutError(f"transaction was not confirmed within {self.timeout_seconds}s")
+        raise TimeoutError(
+            f"transaction was not confirmed within {self.timeout_seconds}s"
+        )
 
     def _fetch_commitment_account(self, commitment_pda: Pubkey) -> JsonObject:
         result = self._rpc(
             "getAccountInfo",
-            [str(commitment_pda), {"encoding": "base64", "commitment": CONFIRMED_COMMITMENT}],
+            [
+                str(commitment_pda),
+                {"encoding": "base64", "commitment": CONFIRMED_COMMITMENT},
+            ],
         )
         if not isinstance(result, dict) or not isinstance(result.get("value"), dict):
             raise ValueError(f"commitment account not found: {commitment_pda}")
@@ -590,7 +688,13 @@ class SolanaProtocolClient:
         if value.get("owner") != str(PROGRAM_ID):
             raise ValueError("commitment account is not owned by the QVET program")
         encoded = value.get("data")
-        if not isinstance(encoded, list) or not encoded or not isinstance(encoded[0], str):
+        if (
+            not isinstance(encoded, list)
+            or not encoded
+            or not isinstance(encoded[0], str)
+        ):
             raise ValueError("commitment account data is invalid")
-        account = decode_corridor_commitment(base64.b64decode(encoded[0], validate=True))
+        account = decode_corridor_commitment(
+            base64.b64decode(encoded[0], validate=True)
+        )
         return cast(JsonObject, asdict(account))

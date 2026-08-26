@@ -9,6 +9,7 @@ import {
   computeSha256Digest,
   computeStateRoot,
   computeTelemetryDigest,
+  CorridorMerkleTree,
   DecisionRuleCode,
   deriveNetworkConfigSeedDigest,
   deriveNodeSeedDigest,
@@ -244,6 +245,37 @@ describe("Solana DePIN State Commitment Layer", () => {
     assert.deepEqual(
       challenge.args.map(({ name }) => name),
       ["conflictingStateRoot"],
+    );
+  });
+
+  it("aggregates ordered node roots into a verifiable corridor Merkle root", () => {
+    const tree = CorridorMerkleTree.fromStateRoots([
+      { nodeId: "NODE-03", stateRoot: "03".repeat(32) },
+      { nodeId: "NODE-01", stateRoot: "01".repeat(32) },
+      { nodeId: "NODE-02", stateRoot: "02".repeat(32) },
+    ]);
+
+    assert.equal(tree.root.length, 32);
+    assert.equal(
+      bytesToHex(tree.root),
+      "9cfbdb5bc087a9e9496156bee3a55862be6d21aaa85cf8fea7639dc4b191eb61",
+    );
+    assert.deepEqual(
+      tree.leaves.map((leaf) => leaf.nodeId),
+      ["NODE-01", "NODE-02", "NODE-03"],
+    );
+    const proof = tree.proofFor("NODE-02");
+    assert.equal(
+      CorridorMerkleTree.verifyProof(tree.leaves[1], proof, tree.root),
+      true,
+    );
+    assert.equal(
+      CorridorMerkleTree.verifyProof(
+        { nodeId: "NODE-02", stateRoot: "04".repeat(32) },
+        proof,
+        tree.root,
+      ),
+      false,
     );
   });
 });
