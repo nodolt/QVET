@@ -8,6 +8,8 @@ import {
 } from "@/lib/solana/browser-accounts";
 import { verifyStateRoot } from "@/lib/solana/corridor-verification";
 
+import { CityMeshVisualizer } from "./CityMeshVisualizer";
+
 type ExplorerMode = "devnet" | "demo";
 
 interface TrafficStatePayload extends Record<string, unknown> {
@@ -312,6 +314,8 @@ export function CorridorExplorer() {
           {mode === "demo" ? "Deterministic corridor replay" : feedStatus}
         </p>
       </div>
+
+      <CityMeshVisualizer compact />
 
       <div className="corridor-explorer__feed" aria-live="polite">
         {filtered.length === 0 ? (

@@ -389,6 +389,26 @@ test.describe("production delivery", () => {
       networkLayer.locator(".solana-network-layer__items dt"),
     ).toHaveText(["Identity", "Shared state", "Proof"]);
     await expect(networkLayer).toContainText("Raw radar data stays local");
+    const cityMesh = quantum.locator(".system-section__mesh .city-mesh");
+    await expect(cityMesh).toContainText(
+      "One city. Autonomous at every intersection.",
+    );
+    await cityMesh
+      .getByRole("button", { name: "City Mesh Network View" })
+      .click();
+    await expect(cityMesh.getByRole("img")).toHaveAttribute(
+      "aria-label",
+      /16-node decentralized city traffic mesh/i,
+    );
+    await cityMesh.getByRole("button", { name: "64 nodes" }).click();
+    await expect(cityMesh.getByRole("img")).toHaveAttribute(
+      "aria-label",
+      /64-node decentralized city traffic mesh/i,
+    );
+    await cityMesh
+      .getByRole("button", { name: "Run emergency preemption" })
+      .click();
+    await expect(cityMesh).toContainText("Emergency corridor active");
     const explorer = networkLayer.locator(".corridor-explorer");
     await expect(explorer).toBeVisible();
     await expect(
@@ -454,6 +474,35 @@ test.describe("production delivery", () => {
     expect(explorerBox).not.toBeNull();
     expect(explorerBox!.x).toBeGreaterThanOrEqual(0);
     expect(explorerBox!.x + explorerBox!.width).toBeLessThanOrEqual(390);
+    const meshBox = await cityMesh.boundingBox();
+    expect(meshBox).not.toBeNull();
+    expect(meshBox!.x).toBeGreaterThanOrEqual(0);
+    expect(meshBox!.x + meshBox!.width).toBeLessThanOrEqual(390);
+
+    for (const viewport of [
+      { width: 1440, height: 900 },
+      { width: 1280, height: 800 },
+      { width: 1024, height: 768 },
+      { width: 768, height: 1024 },
+      { width: 430, height: 932 },
+      { width: 390, height: 844 },
+      { width: 360, height: 800 },
+      { width: 320, height: 800 },
+    ]) {
+      await page.setViewportSize(viewport);
+      await cityMesh.scrollIntoViewIfNeeded();
+      const bounds = await cityMesh.boundingBox();
+      expect(bounds).not.toBeNull();
+      expect(bounds!.x).toBeGreaterThanOrEqual(-1);
+      expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(viewport.width + 1);
+      expect(
+        await page.evaluate(
+          () =>
+            document.documentElement.scrollWidth -
+            document.documentElement.clientWidth,
+        ),
+      ).toBeLessThanOrEqual(1);
+    }
   });
 
   test("keeps the bottom depth treatment fixed and non-interactive", async ({

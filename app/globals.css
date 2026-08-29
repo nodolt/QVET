@@ -8,6 +8,9 @@
   --quiet: #969691;
   --line: #2a2a28;
   --line-light: #41413e;
+  --pressure-nominal: #77a77b;
+  --pressure-building: #c6a75b;
+  --pressure-critical: #c36b62;
   --page-gutter: clamp(1.125rem, 4.5vw, 1.5rem);
   --content-width: min(82vw, 1440px);
   --space-section-large: clamp(3.75rem, 5.5vw, 5.5rem);
@@ -1450,6 +1453,217 @@ h3 {
   border-top: 1px solid var(--line);
 }
 
+.system-section__mesh {
+  border-bottom: 1px solid var(--line);
+}
+
+.city-mesh {
+  border-top: 1px solid var(--line);
+}
+
+.city-mesh__header {
+  align-items: end;
+  display: flex;
+  gap: 2rem;
+  justify-content: space-between;
+  padding: clamp(1.5rem, 2.5vw, 2.25rem);
+}
+
+.city-mesh__header h3 {
+  font-size: clamp(2rem, 3.6vw, 4rem);
+  line-height: 1.05;
+  margin-top: 0.65rem;
+  max-width: 15ch;
+}
+
+.city-mesh__modes,
+.city-mesh__density {
+  border: 1px solid var(--line-light);
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.city-mesh button {
+  background: transparent;
+  border: 0;
+  color: var(--muted);
+  cursor: pointer;
+  font-family: var(--font-technical);
+  font-size: 0.75rem;
+  letter-spacing: 0.045em;
+  min-height: 2.75rem;
+  padding: 0.7rem 0.9rem;
+  text-transform: uppercase;
+}
+
+.city-mesh__modes button + button,
+.city-mesh__density button + button {
+  border-left: 1px solid var(--line-light);
+}
+
+.city-mesh button[aria-pressed="true"] {
+  background: var(--white);
+  color: var(--black);
+}
+
+.city-mesh__canvas {
+  background: var(--black-raised);
+  border-top: 1px solid var(--line);
+  overflow: hidden;
+  position: relative;
+}
+
+.city-mesh__svg {
+  height: auto;
+  min-height: 20rem;
+  width: 100%;
+}
+
+.city-mesh__links line,
+.city-mesh__radar circle,
+.city-mesh__radar line,
+.city-mesh__radar rect {
+  fill: none;
+  stroke: var(--line-light);
+  stroke-width: 1;
+}
+
+.city-mesh__nodes text {
+  fill: var(--quiet);
+  font-family: var(--font-technical);
+  font-size: 10px;
+  text-anchor: middle;
+}
+
+.city-mesh__node {
+  stroke: var(--black);
+  stroke-width: 2;
+}
+
+.city-mesh__node--nominal,
+.city-mesh__key--nominal {
+  background: var(--pressure-nominal);
+  fill: var(--pressure-nominal);
+}
+
+.city-mesh__node--building,
+.city-mesh__key--building {
+  background: var(--pressure-building);
+  fill: var(--pressure-building);
+}
+
+.city-mesh__node--critical,
+.city-mesh__key--critical {
+  background: var(--pressure-critical);
+  fill: var(--pressure-critical);
+}
+
+.city-mesh__progression circle {
+  animation: meshPulse 2.4s ease-in-out infinite;
+  fill: none;
+  stroke: var(--white);
+  stroke-width: 1;
+}
+
+.city-mesh__progression circle:nth-child(2n) {
+  animation-delay: 300ms;
+}
+
+.city-mesh__emergency-route {
+  fill: none;
+  stroke: var(--white);
+  stroke-dasharray: 7 7;
+  stroke-width: 3;
+}
+
+.city-mesh__radar .city-mesh__track {
+  fill: var(--white);
+  stroke: var(--white);
+}
+
+.city-mesh__telemetry {
+  bottom: 1rem;
+  display: flex;
+  gap: 0.5rem;
+  left: 1rem;
+  position: absolute;
+}
+
+.city-mesh__telemetry span {
+  background: var(--black);
+  border: 1px solid var(--line-light);
+  color: var(--quiet);
+  font-family: var(--font-technical);
+  font-size: 0.75rem;
+  padding: 0.5rem 0.65rem;
+  text-transform: uppercase;
+}
+
+.city-mesh__telemetry b {
+  color: var(--white);
+  font-weight: 500;
+}
+
+.city-mesh__controls {
+  align-items: center;
+  border-top: 1px solid var(--line);
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: auto minmax(13rem, 1fr) auto;
+  padding: 1rem clamp(1.5rem, 2.5vw, 2.25rem);
+}
+
+.city-mesh__emergency {
+  border: 1px solid var(--line-light) !important;
+  justify-self: start;
+}
+
+.city-mesh__legend {
+  display: flex;
+  gap: 1rem;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.city-mesh__legend li {
+  align-items: center;
+  color: var(--quiet);
+  display: flex;
+  font-family: var(--font-technical);
+  font-size: 0.75rem;
+  gap: 0.4rem;
+  text-transform: uppercase;
+}
+
+.city-mesh__key {
+  border: 1px solid var(--black);
+  display: inline-block;
+  height: 0.6rem;
+  width: 0.6rem;
+}
+
+.city-mesh--compact .city-mesh__header {
+  align-items: center;
+  padding-block: 1rem;
+}
+
+.city-mesh--compact .city-mesh__svg {
+  min-height: 13rem;
+}
+
+@keyframes meshPulse {
+  0%,
+  100% {
+    opacity: 0.2;
+    transform: scale(0.7);
+  }
+  50% {
+    opacity: 0.85;
+    transform: scale(1.5);
+  }
+}
+
 .corridor-explorer__head {
   align-items: end;
   display: flex;
@@ -1654,6 +1868,49 @@ h3 {
 }
 
 @media (max-width: 720px) {
+  .city-mesh__header {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .city-mesh__modes {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .city-mesh__modes button + button {
+    border-left: 0;
+    border-top: 1px solid var(--line-light);
+  }
+
+  .city-mesh__svg {
+    min-height: 16rem;
+  }
+
+  .city-mesh__telemetry {
+    bottom: 0.65rem;
+    flex-wrap: wrap;
+    left: 0.65rem;
+    right: 0.65rem;
+  }
+
+  .city-mesh__telemetry span {
+    font-size: 0.6875rem;
+  }
+
+  .city-mesh__controls {
+    align-items: stretch;
+    grid-template-columns: minmax(0, 1fr);
+    padding: 1rem;
+  }
+
+  .city-mesh__emergency {
+    justify-self: stretch;
+  }
+
+  .city-mesh__legend {
+    flex-wrap: wrap;
+  }
+
   .corridor-explorer__head {
     align-items: stretch;
     flex-direction: column;
