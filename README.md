@@ -18,11 +18,13 @@ Solana is not used to execute traffic-light timing. Local cabinet safety and edg
   -> NTCIP controller transport or SUMO simulation
 
 Adjacent QVET Nodes
-  <-> validated UDP corridor messages
+  <-> signed city-mesh pressure and platoon messages
+  -> dynamic arterial discovery and decentralized green-wave progression
   -> local fallback when messages are stale or jittery
 
 Selected 60-second epoch state
   -> canonical JSON and SHA-256 commitments
+  -> domain-separated multi-node corridor Merkle root
   -> Solana node identity and verifiable audit history
 ```
 
@@ -49,6 +51,11 @@ Selected 60-second epoch state
 | Epoch verification credits and conflict challenges       | Implemented in the Anchor protocol              |
 | Live RPC submitter and deterministic mock ledger         | Implemented and end-to-end tested               |
 | Browser corridor commitment explorer                     | Implemented with canonical root verification    |
+| City-scale graph and signed mesh gossip                  | Implemented for grid, arterial, irregular roads |
+| Four-tier hierarchical edge decision pipeline            | Implemented and unit tested                     |
+| Signed emergency route preemption                        | Implemented with replay protection              |
+| Multi-node corridor Merkle accumulator                   | Implemented with Python and TypeScript proofs   |
+| Interactive 16/64-node city mesh console                 | Implemented with reduced-motion behavior        |
 
 ## Repository layout
 
@@ -56,9 +63,11 @@ Selected 60-second epoch state
 app/ and components/                    Next.js Digital Twin & Operator Console (3D WebGL visualizer & Corridor Explorer)
 lib/solana/                             TypeScript commitment and PDA utilities
 qvet_demo/decision_engine/              Max-pressure, green wave, MARL, SUMO adapter
+qvet_demo/decision_engine/asi/          Four-tier edge, corridor, and macro control
 qvet_demo/perception/radar/             Point clouds, DBSCAN, EKF, synthetic streams
 qvet_demo/perception/fusion/            Metadata fusion and volatile-frame boundary
 qvet_demo/network/                      Corridor messages, peer health, UDP gossip
+qvet_demo/network/mesh/                 City graphs, signed gossip, corridor discovery
 qvet_demo/integration/ntcip/            OIDs, SNMP/UDP transport, safety gateway
 qvet_demo/simulation/                   SUMO scenarios and runners
 qvet_demo/telemetry/                    Metrics, reports, and Solana attestation
@@ -105,6 +114,10 @@ python -m qvet_demo.cli.qvet attest --verify outputs/solana_epoch_commitment.jso
 python -m qvet_demo.cli.qvet solana register-node --rpc mock://localnet --intersection-id QVET-NODE-001 --mock
 python -m qvet_demo.cli.qvet solana commit-epoch --rpc mock://localnet --artifact outputs/solana_epoch_commitment.json --mock
 python -m qvet_demo.cli.qvet solana verify-onchain --rpc mock://localnet --node <NODE_PUBKEY> --epoch 104 --mock
+python -m qvet_demo.cli.qvet mesh run --nodes 64 --topology grid --duration 120
+python -m qvet_demo.cli.qvet mesh benchmark-scalability --nodes 16,32,64,128
+python -m qvet_demo.cli.qvet mesh emergency-demo --route "NODE-01,NODE-05,NODE-09,NODE-13"
+python -m qvet_demo.cli.qvet solana commit-corridor --nodes 16 --artifact outputs/corridor_mesh_commitment.json --mock
 ```
 
 `4x4` is a stable CLI alias for the short 4x4 grid scenario. Adaptive mode is the default. Every simulation uses the scenario seed unless an explicit seed is supplied.
@@ -144,6 +157,8 @@ The Python tests cover pressure math, spillback, progression windows, replay det
 The governed vectors are in `tests/fixtures/commitment-vectors.json`. Python and TypeScript both serialize compact UTF-8 JSON with recursively sorted object keys, then hash the exact bytes with SHA-256. Raw radar points and raw camera frames are never commitment payloads.
 
 Epoch commitments anchor deterministic state roots, action digests, and performance telemetry on Solana via the `qvet_protocol` Anchor program. Registered nodes bond protocol collateral, verified epochs accrue uptime credits, and authorized municipal operators or active adjacent nodes can challenge a conflicting state root. A valid first challenge slashes 20 percent of tracked collateral and moves the node to `Degraded`; repeated violations or collateral below the minimum move it to `Suspended`.
+
+City mesh runs sort node state roots by node identity, domain-separate leaves and parent nodes, and duplicate the final hash at odd tree levels. The resulting 32-byte corridor root represents every participating node while inclusion proofs keep individual node verification logarithmic.
 
 ## Safety and Operational Guarantees
 

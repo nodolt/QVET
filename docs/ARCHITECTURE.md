@@ -36,6 +36,8 @@ The implementation is split into independent packages so that heavy perception o
 | Camera-radar fusion             | `qvet_demo/perception/fusion/`              | GIoU and Mahalanobis costs, Hungarian assignment, privacy-safe fused tracks                                         |
 | Decision engine                 | `qvet_demo/decision_engine/`                | Coordinated max-pressure, receiver storage penalties, green-wave windows, Q-learning and independent PPO primitives |
 | Corridor network                | `qvet_demo/network/`                        | Validated canonical messages, asynchronous UDP broadcast, peer age and jitter health                                |
+| City mesh topology              | `qvet_demo/network/mesh/`                   | Grid, arterial, irregular graphs, signed gossip, packet fault simulation, dynamic corridor discovery                |
+| Hierarchical intelligence       | `qvet_demo/decision_engine/asi/`            | Hardware reflex, local edge policy, green-wave mesh, macro spillback balancing, signed emergency routes             |
 | Controller integration          | `qvet_demo/integration/ntcip/`              | NTCIP 1202 objects, SNMP/UDP transport, dual-ring phase envelope, clearance timing, watchdog                        |
 | Simulation                      | `qvet_demo/simulation/`                     | Deterministic SUMO scenarios and fixed-time comparison                                                              |
 | Attestation                     | `qvet_demo/telemetry/solana_attestation.py` | Canonical epoch payloads, SHA-256 commitments, local artifact audit                                                 |
@@ -92,6 +94,12 @@ These algorithmic primitives provide reproducible training and offline policy ev
 
 `GreenWaveCoordinator` derives travel time from radar-measured platoon speed and corridor distance. It maps the predicted arrival into a virtual progression window within the signal cycle. The resulting bias can influence safe phase selection but cannot bypass minimum green, pedestrian clearance, yellow, all-red, or ring-barrier constraints.
 
+### Four-tier city decision path
+
+`HierarchicalAsiEngine` executes four ordered boundaries at every intersection. Tier 1 releases control when the 500 ms heartbeat expires and preserves minimum phase timing. Tier 2 fuses radar-weighted and optical kinematics into local capacity-aware pressure control. Tier 3 derives progression offsets from authenticated neighbor velocities. Tier 4 backpropagates downstream saturation into a feeder metering factor before receiver storage crosses into gridlock.
+
+Emergency routes use deterministic Ed25519 priority tokens issued by a trusted municipal authority. The coordinator verifies signature, validity interval, route integrity, and one-time nonce before activating each route node in sequence. Once the last node reports clearance, ordinary decentralized coordination is restored without retaining camera frames or vehicle imagery.
+
 ## Corridor gossip
 
 `CorridorSyncMessage` carries:
@@ -105,6 +113,8 @@ These algorithmic primitives provide reproducible training and offline policy ev
 Messages use validated canonical JSON over asynchronous UDP. `PeerStateTable` rejects reordered packets and monitors age and exponentially weighted jitter. Missing, stale, or over-jitter peers switch the decision mode to `local_max_pressure`; local sensing and cabinet safety continue.
 
 Corridor messages use structured transport schemas designed for low-latency edge-to-edge mesh links, with sequence tracking, jitter fallback, and cryptographic peer identity verification.
+
+`CityGraph` supports square grids, linear arterials, and explicitly supplied irregular road networks. Directed segments carry coordinates, lane capacity, lane count, speed limit, distance, and derived travel time. `GossipMeshSimulator` uses seeded packet loss and 5 to 50 ms latency distributions so results remain reproducible. Nodes discover temporary coordinated corridors by connecting neighbors whose platoon velocities remain correlated and whose pressure gradient stays within the configured operating band.
 
 ## NTCIP controller gateway
 
@@ -140,6 +150,8 @@ Local verification confirms payload-to-digest integrity, which anchors to the So
 Each registered node records bonded collateral, verified-epoch uptime credits, and a slash counter. `challenge_commitment` accepts a conflicting 32-byte state root from the municipal operator authority or an active adjacent node. A commitment can be challenged once. The protocol transfers a 20 percent slash to the configured operator authority and moves the target node to `Degraded` or `Suspended` according to its strike count and remaining collateral.
 
 The web corridor explorer uses the same account layout and canonical SHA-256 rules. Demo Replay provides deterministic edge payloads for one-click root recomputation. Devnet Live polls confirmed program accounts and their latest transaction signatures without importing signer code into the browser.
+
+For city-scale epochs, `CorridorMerkleTree` sorts node leaves by node ID, hashes each node ID and 32-byte state root with a leaf domain, and hashes child pairs with a distinct parent domain. Odd levels duplicate the final hash. Python and TypeScript implement the same construction and verify inclusion paths against one 32-byte corridor root. The mock Solana ledger records the aggregate root, node count, epoch, confirmed signature, and slot for deterministic offline demonstrations.
 
 ## Failure behavior
 
