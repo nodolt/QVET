@@ -30,6 +30,25 @@ RADAR_SENSOR_ID = "RADAR-MOBILE-FRONT"
 BASE_LAT_DEG = 41.7151
 BASE_LON_DEG = 44.8271
 BASE_ALT_M = 480.0
+STATIC_LANDMARKS_ENU_M = tuple(
+    (lateral_m, forward_m, 0.4 + 0.05 * (index % 3))
+    for index, (lateral_m, forward_m) in enumerate(
+        (
+            (-5.0, 15.0),
+            (5.0, 15.0),
+            (-5.0, 30.0),
+            (5.0, 30.0),
+            (-5.0, 45.0),
+            (5.0, 45.0),
+            (-5.0, 60.0),
+            (5.0, 60.0),
+            (-5.0, 75.0),
+            (5.0, 75.0),
+            (-5.0, 90.0),
+            (5.0, 90.0),
+        )
+    )
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -135,8 +154,9 @@ def generate_deterministic_fixture(
                 radar_seq = tick // 5
                 detections = _radar_detections(
                     generator=generator,
-                    distance_m=math.hypot(east_m, north_m),
-                    speed_mps=motion.speed_mps,
+                    east_m=east_m,
+                    north_m=north_m,
+                    motion=motion,
                 )
                 frame = adapter.convert_cartesian(
                     sensor_time_ns=device_time_ns,
@@ -247,7 +267,7 @@ def _pose_sample(
         orientation_enu_xyzw=(
             0.0,
             0.0,
-            round(math.sin(motion.yaw_rad / 2.0), 9),
+            round(math.sin(-motion.yaw_rad / 2.0), 9),
             round(math.cos(motion.yaw_rad / 2.0), 9),
         ),
         orientation_confidence=0.97,
@@ -271,19 +291,40 @@ def _pose_sample(
 
 
 def _radar_detections(
-    *, generator: random.Random, distance_m: float, speed_mps: float
+    *,
+    generator: random.Random,
+    east_m: float,
+    north_m: float,
+    motion: MotionState,
 ) -> tuple[CartesianRadarDetection, ...]:
     detections: list[CartesianRadarDetection] = []
-    for index in range(8):
-        lateral_m = (index - 3.5) * 1.8 + generator.uniform(-0.08, 0.08)
-        forward_m = 12.0 + index * 7.0 - (distance_m % 6.0)
-        height_m = 0.4 + 0.05 * (index % 3)
-        radial_velocity_mps = -speed_mps + 0.2 * (index % 2)
+    ego_velocity_enu = (
+        motion.speed_mps * math.sin(motion.yaw_rad),
+        motion.speed_mps * math.cos(motion.yaw_rad),
+    )
+    cos_yaw = math.cos(motion.yaw_rad)
+    sin_yaw = math.sin(motion.yaw_rad)
+    for index, landmark in enumerate(STATIC_LANDMARKS_ENU_M):
+        delta_east_m = landmark[0] - east_m
+        delta_north_m = landmark[1] - north_m
+        lateral_m = cos_yaw * delta_east_m - sin_yaw * delta_north_m
+        forward_m = sin_yaw * delta_east_m + cos_yaw * delta_north_m
+        range_m = math.sqrt(
+            delta_east_m * delta_east_m
+            + delta_north_m * delta_north_m
+            + landmark[2] * landmark[2]
+        )
+        if forward_m <= 1.0 or range_m > 90.0:
+            continue
+        radial_velocity_mps = -(
+            ego_velocity_enu[0] * delta_east_m
+            + ego_velocity_enu[1] * delta_north_m
+        ) / range_m
         detections.append(
             (
-                round(lateral_m, 6),
-                round(forward_m, 6),
-                round(height_m, 6),
+                round(lateral_m + generator.uniform(-0.03, 0.03), 6),
+                round(forward_m + generator.uniform(-0.03, 0.03), 6),
+                round(landmark[2], 6),
                 round(radial_velocity_mps, 6),
                 round(7.0 + index * 0.5, 6),
                 round(22.0 - index * 0.4, 6),
