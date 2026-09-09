@@ -11,6 +11,11 @@ from pathlib import Path
 from qvet_autonomy import __version__
 from qvet_autonomy.replay.fixture import generate_deterministic_fixture
 from qvet_autonomy.replay.session_reader import SessionReader
+from qvet_autonomy.world.tile_builder import (
+    build_world_tile,
+    world_tile_summary,
+    write_world_tile,
+)
 
 SCHEMA_VERSIONS = (
     "qvet.mobile_pose/1",
@@ -46,7 +51,14 @@ def build_parser() -> argparse.ArgumentParser:
     replay.add_argument(
         "--json", action="store_true", help="Emit the summary as JSON"
     )
-    subcommands.add_parser("build-world", help="Phase 3 WorldGraph tile command")
+    build_world = subcommands.add_parser(
+        "build-world", help="Build a deterministic WorldGraph tile from MCAP"
+    )
+    build_world.add_argument("--input", required=True, help="Source .mcap path")
+    build_world.add_argument("--output", required=True, help="Destination tile JSON")
+    build_world.add_argument(
+        "--json", action="store_true", help="Emit the tile summary as JSON"
+    )
     subcommands.add_parser("missions", help="Phase 5 mapping mission command")
     return parser
 
@@ -128,7 +140,28 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(f"Health samples: {summary.health_samples}")
             print(f"Byte size: {summary.byte_size}")
         return 0
-    phases = {"build-world": 3, "missions": 5}
+    if command == "build-world":
+        input_path = _string_argument(args, "input")
+        output_path = _string_argument(args, "output")
+        try:
+            tile = build_world_tile(input_path)
+            write_world_tile(tile, output_path)
+        except (OSError, ValueError) as exc:
+            parser.error(str(exc))
+        summary = world_tile_summary(tile)
+        if bool(getattr(args, "json", False)):
+            print(json.dumps(summary, sort_keys=True))
+        else:
+            print(f"Tile: {tile.tile_id}")
+            print(f"Features: {len(tile.features)}")
+            print(f"Freshness: {tile.freshness_score:.3f}")
+            print(
+                "Observation window: "
+                f"{tile.observation_from_ns} to {tile.observation_to_ns} ns"
+            )
+            print(f"Output: {output_path}")
+        return 0
+    phases = {"missions": 5}
     return _stub(command, phases[command])
 
 
