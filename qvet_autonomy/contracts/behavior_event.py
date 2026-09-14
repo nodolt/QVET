@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+from math import isfinite
 from typing import ClassVar
 
 from ._base import AutonomyContract
@@ -39,59 +40,74 @@ class BehaviorEventV1(AutonomyContract):
     schema: ClassVar[str] = "qvet.behavior_event/1"
     event_id: str
     event_type: str
-    time_start_ns: int
-    time_end_ns: int
-    coordinate_frame: str
-    trajectory: tuple[TrajectoryPointV1, ...]
-    road_segment_id: str | None
-    actor_class: str
+    start_time_ns: int
+    end_time_ns: int
+    position_enu_m: tuple[float, float, float]
     confidence: float
+    metrics: Mapping[str, float]
+    session_id: str
+    chunk_ids: tuple[str, ...]
     algorithm_version: str
-    source_session_ids: tuple[str, ...]
-    source_chunk_ids: tuple[str, ...]
 
     def __post_init__(self) -> None:
         for value, name in (
             (self.event_id, "event_id"),
-            (self.coordinate_frame, "coordinate_frame"),
-            (self.actor_class, "actor_class"),
+            (self.session_id, "session_id"),
             (self.algorithm_version, "algorithm_version"),
         ):
             require_identifier(value, name)
+        if len(self.event_id) != 16 or any(
+            character not in "0123456789abcdef" for character in self.event_id
+        ):
+            raise ValueError("event_id must be a 16-character lowercase SHA-256 prefix")
         if self.event_type not in EVENT_TYPES:
             raise ValueError(f"unsupported behavior event type: {self.event_type}")
-        require_non_negative(self.time_start_ns, "time_start_ns")
-        require_non_negative(self.time_end_ns, "time_end_ns")
-        if self.time_end_ns < self.time_start_ns or not self.trajectory:
-            raise ValueError(
-                "behavior event time and trajectory must be non-empty and ordered"
-            )
+        require_non_negative(self.start_time_ns, "start_time_ns")
+        require_non_negative(self.end_time_ns, "end_time_ns")
+        if self.end_time_ns < self.start_time_ns:
+            raise ValueError("behavior event timestamps must be ordered")
+        if not all(isfinite(value) for value in self.position_enu_m):
+            raise ValueError("position_enu_m values must be finite")
         require_confidence(self.confidence)
-        if not self.source_session_ids or not self.source_chunk_ids:
+        required_metrics = {
+            "peak_accel_mps2",
+            "speed_delta_mps",
+            "yaw_change_rad",
+            "duration_s",
+        }
+        if not required_metrics.issubset(self.metrics):
+            raise ValueError("behavior event metrics are incomplete")
+        if any(not isfinite(value) for value in self.metrics.values()):
+            raise ValueError("behavior event metrics must be finite")
+        if self.metrics["duration_s"] < 0.0:
+            raise ValueError("behavior event duration must be non-negative")
+        if not self.chunk_ids:
             raise ValueError("behavior event requires source lineage")
+        for chunk_id in self.chunk_ids:
+            require_identifier(chunk_id, "chunk_id")
 
     @classmethod
     def from_dict(cls, payload: Mapping[str, object]) -> BehaviorEventV1:
         cls.check_header(payload)
-        raw_trajectory = payload["trajectory"]
-        if not isinstance(raw_trajectory, list):
-            raise TypeError("trajectory must be an array")
-        segment = payload.get("road_segment_id")
+        raw_position = payload["position_enu_m"]
+        if not isinstance(raw_position, list) or len(raw_position) != 3:
+            raise TypeError("position_enu_m must contain three numeric values")
+        raw_metrics = payload["metrics"]
+        if not isinstance(raw_metrics, Mapping):
+            raise TypeError("metrics must be an object")
         return cls(
             event_id=str(payload["event_id"]),
             event_type=str(payload["event_type"]),
-            time_start_ns=int(payload["time_start_ns"]),
-            time_end_ns=int(payload["time_end_ns"]),
-            coordinate_frame=str(payload["coordinate_frame"]),
-            trajectory=tuple(
-                TrajectoryPointV1.from_dict(item)
-                for item in raw_trajectory
-                if isinstance(item, Mapping)
+            start_time_ns=int(payload["start_time_ns"]),
+            end_time_ns=int(payload["end_time_ns"]),
+            position_enu_m=(
+                float(raw_position[0]),
+                float(raw_position[1]),
+                float(raw_position[2]),
             ),
-            road_segment_id=None if segment is None else str(segment),
-            actor_class=str(payload["actor_class"]),
             confidence=float(payload["confidence"]),
+            metrics={str(key): float(value) for key, value in raw_metrics.items()},
+            session_id=str(payload["session_id"]),
+            chunk_ids=tuple(str(item) for item in payload["chunk_ids"]),
             algorithm_version=str(payload["algorithm_version"]),
-            source_session_ids=tuple(str(item) for item in payload["source_session_ids"]),
-            source_chunk_ids=tuple(str(item) for item in payload["source_chunk_ids"]),
         )

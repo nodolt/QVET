@@ -14,7 +14,6 @@ from qvet_autonomy.contracts import (
     ObservationChunkV1,
     RewardQuoteV1,
     SettlementReceiptV1,
-    TrajectoryPointV1,
     WorldFeatureV1,
     WorldTileV1,
 )
@@ -105,21 +104,21 @@ class AutonomyContractTests(unittest.TestCase):
             input_chunk_ids=("chunk_0001",),
         )
         event = BehaviorEventV1(
-            event_id="bev_001",
+            event_id="0123456789abcdef",
             event_type="STOP",
-            time_start_ns=1_800_000_000_000_000_000,
-            time_end_ns=1_800_000_001_000_000_000,
-            coordinate_frame="local_enu",
-            trajectory=(
-                TrajectoryPointV1(1_800_000_000_000_000_000, 1.0, 2.0, 0.0),
-                TrajectoryPointV1(1_800_000_001_000_000_000, 1.5, 2.0, 0.0),
-            ),
-            road_segment_id="seg_001",
-            actor_class="vehicle",
+            start_time_ns=1_800_000_000_000_000_000,
+            end_time_ns=1_800_000_001_000_000_000,
+            position_enu_m=(1.25, 2.0, 0.0),
             confidence=0.91,
-            algorithm_version="behavior-rules/1",
-            source_session_ids=("sess_001",),
-            source_chunk_ids=("chunk_0001",),
+            metrics={
+                "peak_accel_mps2": 0.0,
+                "speed_delta_mps": 0.0,
+                "yaw_change_rad": 0.0,
+                "duration_s": 1.0,
+            },
+            session_id="sess_001",
+            chunk_ids=("chunk_0001",),
+            algorithm_version="behavior-rules/1.0.0",
         )
         mission = MappingMissionV1(
             mission_id="mis_001",

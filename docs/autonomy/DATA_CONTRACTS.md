@@ -160,21 +160,27 @@ Purpose: a local event inferred from a trajectory.
 ```json
 {
   "schema": "qvet.behavior_event/1",
-  "event_id": "bev_...",
+  "event_id": "d9ed15f021c45665",
   "event_type": "STOP",
-  "time_start_ns": 1791388800000000000,
-  "time_end_ns": 1791388802300000000,
-  "geometry": {},
-  "road_segment_id": "seg_...",
-  "actor_class": "vehicle",
+  "start_time_ns": 1791388800000000000,
+  "end_time_ns": 1791388802300000000,
+  "position_enu_m": [12.4, 81.2, 0.1],
   "confidence": 0.91,
-  "features": {
-    "entry_speed_mps": 8.1,
-    "exit_speed_mps": 0.2
+  "metrics": {
+    "peak_accel_mps2": -2.4,
+    "speed_delta_mps": -7.9,
+    "yaw_change_rad": 0.0,
+    "duration_s": 2.3
   },
-  "lineage": {}
+  "session_id": "session-...",
+  "chunk_ids": ["session-...:chunk:000001"],
+  "algorithm_version": "behavior-rules/1.0.0"
 }
 ```
+
+Event identifiers are deterministic SHA-256 prefixes derived from the source session,
+event type, and start timestamp. Event records retain processing lineage but never include
+driver identity, vehicle VIN, or network hardware addresses.
 
 Event types start small and versioned.
 
