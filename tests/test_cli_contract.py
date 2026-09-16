@@ -76,6 +76,43 @@ class CliContractTests(unittest.TestCase):
         self.assertEqual(args.nodes, 16)
         self.assertTrue(args.mock)
 
+    def test_field_pilot_command_groups_expose_hil_calibration_and_tokenomics(self) -> None:
+        hil = build_parser().parse_args(
+            ["hil", "run", "--hours", "72", "--fail-safe-check"]
+        )
+        calibration = build_parser().parse_args(
+            [
+                "calibrate",
+                "--mounting-height",
+                "7.0",
+                "--auto-align",
+                "--output",
+                "outputs/calibration_profile.json",
+            ]
+        )
+        tokenomics = build_parser().parse_args(
+            [
+                "tokenomics",
+                "simulate",
+                "--nodes",
+                "64",
+                "--epochs",
+                "1440",
+                "--municipal-burn",
+                "500",
+            ]
+        )
+
+        self.assertEqual(hil.hil_command, "run")
+        self.assertEqual(hil.hours, 72)
+        self.assertTrue(hil.fail_safe_check)
+        self.assertEqual(calibration.mounting_height, 7.0)
+        self.assertTrue(calibration.auto_align)
+        self.assertEqual(tokenomics.tokenomics_command, "simulate")
+        self.assertEqual(tokenomics.nodes, 64)
+        self.assertEqual(tokenomics.epochs, 1440)
+        self.assertEqual(tokenomics.municipal_burn, "500")
+
 
 if __name__ == "__main__":
     unittest.main()

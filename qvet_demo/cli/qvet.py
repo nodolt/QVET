@@ -334,6 +334,111 @@ def cmd_mesh(args: argparse.Namespace) -> int:
     raise ValueError(f"unsupported mesh command: {args.mesh_command}")
 
 
+def cmd_hil(args: argparse.Namespace) -> int:
+    from dataclasses import asdict
+
+    from qvet_demo.integration.hardware.cabinet_io import run_hil_simulation
+
+    report = run_hil_simulation(
+        hours=args.hours,
+        seed=args.seed,
+        fail_safe_check=bool(args.fail_safe_check),
+    )
+    for key, value in asdict(report).items():
+        print(f"{key}={value}")
+    safe = (
+        report.mmu_conflict_trips == 0
+        and report.watchdog_faults_injected == report.watchdog_recoveries
+        and report.maximum_watchdog_recovery_ms <= 500
+    )
+    print(f"fail_safe_verified={str(safe).lower()}")
+    return 0 if safe else 1
+
+
+def cmd_calibrate(args: argparse.Namespace) -> int:
+    import hashlib
+    import json
+
+    from qvet_demo.perception.radar.auto_calibrate import (
+        RadarAutoCalibrator,
+        generate_calibration_capture,
+    )
+
+    if not args.auto_align:
+        raise ValueError("calibration requires --auto-align")
+
+    if args.keypair is None:
+        signing_seed = hashlib.sha256(
+            f"qvet-calibration-bench:{args.seed}".encode("utf-8")
+        ).digest()
+    else:
+        encoded = json.loads(args.keypair.read_text(encoding="utf-8"))
+        if (
+            not isinstance(encoded, list)
+            or len(encoded) != 64
+            or any(
+                not isinstance(value, int) or not 0 <= value <= 255
+                for value in encoded
+            )
+        ):
+            raise ValueError("calibration keypair must contain a JSON array of 64 bytes")
+        signing_seed = bytes(encoded[:32])
+
+    points = generate_calibration_capture(
+        mounting_height_m=args.mounting_height,
+        pitch_deg=args.bench_pitch,
+        roll_deg=args.bench_roll,
+        yaw_deg=args.bench_yaw,
+        seed=args.seed,
+    )
+    profile = RadarAutoCalibrator(seed=args.seed).calibrate(
+        points,
+        mounting_height_m=args.mounting_height,
+        signing_seed=signing_seed,
+        signer_role="bench" if args.keypair is None else "hardware",
+    )
+    output = profile.write(args.output)
+    print(f"profile={output}")
+    print(f"profile_id={profile.profile_id}")
+    print(f"pitch_deg={profile.pitch_deg:.6f}")
+    print(f"roll_deg={profile.roll_deg:.6f}")
+    print(f"yaw_deg={profile.yaw_deg:.6f}")
+    print(f"ground_rmse_m={profile.ground_rmse_m:.6f}")
+    print(f"signer_public_key={profile.signer_public_key}")
+    print(f"signer_role={profile.signer_role}")
+    return 0
+
+
+def cmd_tokenomics(args: argparse.Namespace) -> int:
+    from decimal import Decimal
+
+    from qvet_demo.telemetry.tokenomics import simulate_tokenomics
+
+    simulation = simulate_tokenomics(
+        node_count=args.nodes,
+        epochs=args.epochs,
+        municipal_burn=Decimal(args.municipal_burn),
+        seed=args.seed,
+    )
+    settlement = simulation.settlement
+    print(f"nodes={len(settlement.nodes)}")
+    print(f"epochs={args.epochs}")
+    print(f"distributed_atomic={settlement.distributed_atomic}")
+    print(f"average_reward_atomic={simulation.average_reward_atomic}")
+    print(f"highest_reward_node={simulation.highest_reward_node}")
+    print(f"municipal_burn_atomic={simulation.burn.tokens_burned_atomic}")
+    print(f"payment_asset={simulation.burn.payment_asset}")
+    for node in sorted(
+        settlement.nodes, key=lambda item: item.reward_atomic, reverse=True
+    )[:5]:
+        print(
+            f"node={node.node_id} uptime={node.uptime_score:.6f} "
+            f"verified_vehicles={node.verified_vehicle_count} "
+            f"reward_atomic={node.reward_atomic} status={node.challenge_status}"
+        )
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     global_parent = argparse.ArgumentParser(add_help=False)
     global_parent.add_argument(
@@ -356,6 +461,9 @@ def build_parser() -> argparse.ArgumentParser:
             "  python -m qvet_demo.cli.qvet attest --verify outputs/solana_epoch_commitment.json\n"
             "  python -m qvet_demo.cli.qvet solana register-node --rpc mock://localnet --intersection-id QVET-NODE-001 --mock\n"
             "  python -m qvet_demo.cli.qvet solana commit-epoch --rpc mock://localnet --artifact outputs/solana_epoch_commitment.json --mock\n"
+            "  python -m qvet_demo.cli.qvet hil run --hours 72 --fail-safe-check\n"
+            "  python -m qvet_demo.cli.qvet calibrate --mounting-height 7.0 --auto-align --output outputs/calibration_profile.json\n"
+            "  python -m qvet_demo.cli.qvet tokenomics simulate --nodes 64 --epochs 1440 --municipal-burn 500\n"
             "  python -m qvet_demo.cli.qvet dashboard\n"
             "  python -m qvet_demo.cli.qvet report\n"
             "  python -m qvet_demo.cli.qvet decision-replay\n"
@@ -607,6 +715,44 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_mesh_emergency.add_argument("--route", type=_parse_route, required=True)
     p_mesh_emergency.set_defaults(handler=cmd_mesh)
+
+    p_hil = sub.add_parser("hil", help="Run cabinet hardware-in-the-loop checks")
+    hil_sub = p_hil.add_subparsers(dest="hil_command", required=True)
+    p_hil_run = hil_sub.add_parser("run", help="Run an accelerated cabinet soak test")
+    p_hil_run.add_argument("--hours", type=int, default=72)
+    p_hil_run.add_argument("--seed", type=int, default=42)
+    p_hil_run.add_argument("--fail-safe-check", action="store_true")
+    p_hil_run.set_defaults(handler=cmd_hil)
+
+    p_calibrate = sub.add_parser(
+        "calibrate", help="Generate a signed mast-arm radar calibration profile"
+    )
+    p_calibrate.add_argument("--mounting-height", type=float, required=True)
+    p_calibrate.add_argument("--auto-align", action="store_true")
+    p_calibrate.add_argument(
+        "--output", type=Path, default=Path("outputs/calibration_profile.json")
+    )
+    p_calibrate.add_argument("--keypair", type=Path, default=None)
+    p_calibrate.add_argument("--seed", type=int, default=42)
+    p_calibrate.add_argument("--bench-pitch", type=float, default=-6.0)
+    p_calibrate.add_argument("--bench-roll", type=float, default=1.5)
+    p_calibrate.add_argument("--bench-yaw", type=float, default=9.0)
+    p_calibrate.set_defaults(handler=cmd_calibrate)
+
+    p_tokenomics = sub.add_parser(
+        "tokenomics", help="Model Proof of Traffic distribution and protocol burn"
+    )
+    tokenomics_sub = p_tokenomics.add_subparsers(
+        dest="tokenomics_command", required=True
+    )
+    p_tokenomics_simulate = tokenomics_sub.add_parser(
+        "simulate", help="Run a deterministic daily Proof of Traffic settlement"
+    )
+    p_tokenomics_simulate.add_argument("--nodes", type=int, default=64)
+    p_tokenomics_simulate.add_argument("--epochs", type=int, default=1440)
+    p_tokenomics_simulate.add_argument("--municipal-burn", default="500")
+    p_tokenomics_simulate.add_argument("--seed", type=int, default=42)
+    p_tokenomics_simulate.set_defaults(handler=cmd_tokenomics)
 
     p_replay = sub.add_parser(
         "decision-replay",
