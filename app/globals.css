@@ -1038,6 +1038,94 @@ h3 {
   z-index: 3;
 }
 
+.hardware-diagnostics {
+  border-bottom: 1px solid var(--line);
+  margin-top: 1.5rem;
+}
+
+.hardware-diagnostics__head {
+  align-items: end;
+  border-top: 1px solid var(--line);
+  display: flex;
+  gap: 1.5rem;
+  justify-content: space-between;
+  padding: 1.25rem 0;
+}
+
+.hardware-diagnostics__head h3 {
+  font-size: clamp(1.45rem, 2.2vw, 2rem);
+  line-height: 1.1;
+  margin-top: 0.45rem;
+}
+
+.hardware-diagnostics__status {
+  align-items: center;
+  color: var(--muted);
+  display: flex;
+  font-family: var(--font-technical);
+  font-size: 0.75rem;
+  gap: 0.55rem;
+  letter-spacing: 0.045em;
+  text-transform: uppercase;
+}
+
+.hardware-diagnostics__status span {
+  animation: loadPulse 1.4s ease-in-out infinite;
+  background: var(--pressure-nominal);
+  display: inline-block;
+  height: 0.45rem;
+  width: 0.45rem;
+}
+
+.hardware-diagnostics__grid {
+  border-top: 1px solid var(--line);
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: 0;
+}
+
+.hardware-diagnostics__grid > div {
+  min-width: 0;
+  padding: 1rem 0.9rem;
+}
+
+.hardware-diagnostics__grid > div + div {
+  border-left: 1px solid var(--line);
+}
+
+.hardware-diagnostics__grid > div:nth-child(4) {
+  border-left: 0;
+}
+
+.hardware-diagnostics__grid > div:nth-child(n + 4) {
+  border-top: 1px solid var(--line);
+}
+
+.hardware-diagnostics dt,
+.hardware-diagnostics small {
+  color: var(--quiet);
+  font-family: var(--font-technical);
+  font-size: 0.6875rem;
+  letter-spacing: 0.04em;
+  line-height: 1.4;
+  text-transform: uppercase;
+}
+
+.hardware-diagnostics dd {
+  font-size: clamp(1.15rem, 2vw, 1.55rem);
+  margin: 0.4rem 0 0.35rem;
+}
+
+.hardware-diagnostics__note {
+  border-top: 1px solid var(--line);
+  color: var(--quiet);
+  font-family: var(--font-technical);
+  font-size: 0.6875rem;
+  letter-spacing: 0.04em;
+  padding: 0.85rem 0;
+  text-transform: uppercase;
+}
+
 .node-architecture {
   border-bottom: 1px solid var(--line);
   border-top: 1px solid var(--line);
@@ -1748,6 +1836,133 @@ h3 {
   text-align: right;
 }
 
+.corridor-explorer__tabs {
+  border-top: 1px solid var(--line);
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.corridor-explorer__tabs button {
+  background: transparent;
+  border: 0;
+  color: var(--muted);
+  cursor: pointer;
+  font-family: var(--font-technical);
+  font-size: 0.75rem;
+  letter-spacing: 0.055em;
+  min-height: 3.25rem;
+  padding: 0.75rem 1rem;
+  text-transform: uppercase;
+}
+
+.corridor-explorer__tabs button + button {
+  border-left: 1px solid var(--line);
+}
+
+.corridor-explorer__tabs button[aria-selected="true"] {
+  background: var(--white);
+  color: var(--black);
+}
+
+.pot-ledger {
+  border-top: 1px solid var(--line);
+}
+
+.pot-ledger__intro {
+  align-items: end;
+  display: grid;
+  gap: 2rem;
+  grid-template-columns: minmax(12rem, 0.8fr) minmax(18rem, 1.2fr);
+  padding: clamp(1.5rem, 2.5vw, 2.25rem);
+}
+
+.pot-ledger__intro h5 {
+  font-size: clamp(1.55rem, 2.5vw, 2.5rem);
+  line-height: 1.08;
+  margin-top: 0.55rem;
+}
+
+.pot-ledger__intro > p {
+  color: var(--muted);
+  font-size: 1rem;
+  line-height: 1.55;
+  max-width: 54ch;
+}
+
+.pot-ledger__labels,
+.pot-ledger__row {
+  display: grid;
+  grid-template-columns: 1.1fr repeat(4, minmax(0, 1fr));
+}
+
+.pot-ledger__labels {
+  border-top: 1px solid var(--line);
+}
+
+.pot-ledger__labels span,
+.pot-ledger__row > div {
+  min-width: 0;
+  padding: 0.85rem 1rem;
+}
+
+.pot-ledger__labels span {
+  color: var(--quiet);
+  font-family: var(--font-technical);
+  font-size: 0.6875rem;
+  letter-spacing: 0.045em;
+  text-transform: uppercase;
+}
+
+.pot-ledger__labels span + span,
+.pot-ledger__row > div + div {
+  border-left: 1px solid var(--line);
+}
+
+.pot-ledger__row {
+  border-top: 1px solid var(--line);
+  margin: 0;
+}
+
+.pot-ledger__row dt {
+  display: none;
+}
+
+.pot-ledger__row dd {
+  font-family: var(--font-technical);
+  font-size: 0.75rem;
+  letter-spacing: 0.025em;
+  line-height: 1.4;
+  margin: 0;
+}
+
+.pot-ledger__row dd[data-status="clear"]::before,
+.pot-ledger__row dd[data-status="review"]::before {
+  content: "";
+  display: inline-block;
+  height: 0.45rem;
+  margin-right: 0.5rem;
+  width: 0.45rem;
+}
+
+.pot-ledger__row dd[data-status="clear"]::before {
+  background: var(--pressure-nominal);
+}
+
+.pot-ledger__row dd[data-status="review"]::before {
+  background: var(--pressure-building);
+}
+
+.pot-ledger__footnote {
+  border-top: 1px solid var(--line);
+  color: var(--quiet);
+  font-family: var(--font-technical);
+  font-size: 0.6875rem;
+  letter-spacing: 0.04em;
+  line-height: 1.5;
+  padding: 0.9rem 1rem;
+  text-transform: uppercase;
+}
+
 .corridor-explorer__feed {
   border-top: 1px solid var(--line);
 }
@@ -1868,6 +2083,21 @@ h3 {
 }
 
 @media (max-width: 720px) {
+  .hardware-diagnostics__head {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .hardware-diagnostics__grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .hardware-diagnostics__grid > div + div,
+  .hardware-diagnostics__grid > div:nth-child(4) {
+    border-left: 0;
+    border-top: 1px solid var(--line);
+  }
+
   .city-mesh__header {
     align-items: stretch;
     flex-direction: column;
@@ -1926,6 +2156,42 @@ h3 {
 
   .corridor-explorer__tools p {
     text-align: left;
+  }
+
+  .pot-ledger__intro {
+    align-items: start;
+    grid-template-columns: minmax(0, 1fr);
+    padding: 1rem;
+  }
+
+  .pot-ledger__labels {
+    display: none;
+  }
+
+  .pot-ledger__row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .pot-ledger__row > div {
+    align-items: baseline;
+    display: grid;
+    gap: 1rem;
+    grid-template-columns: minmax(7.5rem, 0.8fr) minmax(0, 1fr);
+    padding: 0.8rem 1rem;
+  }
+
+  .pot-ledger__row > div + div {
+    border-left: 0;
+    border-top: 1px solid var(--line);
+  }
+
+  .pot-ledger__row dt {
+    color: var(--quiet);
+    display: block;
+    font-family: var(--font-technical);
+    font-size: 0.6875rem;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
   }
 
   .corridor-epoch {

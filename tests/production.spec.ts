@@ -415,6 +415,18 @@ test.describe("production delivery", () => {
       explorer.getByRole("button", { name: "Demo Replay" }),
     ).toHaveAttribute("aria-pressed", "true");
     await expect(explorer.locator(".corridor-epoch")).toHaveCount(3);
+    await expect(
+      explorer.getByRole("tab", { name: "Proof of Traffic ledger" }),
+    ).toBeVisible();
+    await explorer
+      .getByRole("tab", { name: "Proof of Traffic ledger" })
+      .click();
+    await expect(explorer.locator(".pot-ledger__row")).toHaveCount(4);
+    await expect(explorer).toContainText("Staked collateral");
+    await expect(explorer).toContainText("Uptime credits");
+    await expect(explorer).toContainText("Daily reward");
+    await expect(explorer).toContainText("Challenge status");
+    await explorer.getByRole("tab", { name: "Epoch ledger" }).click();
     await explorer.getByRole("button", { name: "Verify root" }).first().click();
     await expect(explorer).toContainText("Cryptographic match");
     await explorer.getByRole("searchbox").fill("2Tgacv5");
@@ -953,9 +965,17 @@ test.describe("production delivery", () => {
     await expect(page.locator("#system-overview")).toContainText(
       "Solana-backed shared state with low-latency local coordination",
     );
-    await expect(page.locator("#system-overview")).not.toContainText("GHz");
+    await expect(
+      page.locator("#system-overview .system-overview__copy"),
+    ).not.toContainText("GHz");
     await expect(page.locator("#system-overview")).not.toContainText("mmWave");
     await expect(page.locator("#system-overview")).not.toContainText("NTCIP");
+    const diagnostics = page.locator("#system-overview .hardware-diagnostics");
+    await expect(diagnostics).toBeVisible();
+    await expect(diagnostics).toContainText("77 GHz RF");
+    await expect(diagnostics).toContainText("300 m");
+    await expect(diagnostics).toContainText("IP68 sealed");
+    await expect(diagnostics).toContainText("500 ms watchdog");
     await expect(page.locator("#product-status")).toContainText(
       "Software validated. Hardware moving into field testing.",
     );
@@ -977,7 +997,7 @@ test.describe("production delivery", () => {
     await expect(
       page.locator("#difference .difference-table tr[data-highlight]"),
     ).toContainText("Node-to-node + authenticated shared state");
-    await expect(page.locator("body")).not.toContainText(
+    await expect(page.locator("#business-model")).not.toContainText(
       /token rewards|staking|NFTs|TVL|DAO governance|crypto payments/i,
     );
   });

@@ -1,6 +1,7 @@
 import { siteContent } from "@/content/site-content";
 
 import { QvetNodeExperience } from "../qvet-node/QvetNodeExperience";
+import { NodeHardwareDiagnostics } from "../qvet-node/NodeHardwareDiagnostics";
 import { Reveal } from "../shared/Reveal";
 
 export function SystemOverviewSection() {
@@ -47,6 +48,7 @@ export function SystemOverviewSection() {
 
         <Reveal className="system-overview__stage" variant="media">
           <QvetNodeExperience />
+          <NodeHardwareDiagnostics />
         </Reveal>
       </div>
 

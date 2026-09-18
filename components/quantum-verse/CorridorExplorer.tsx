@@ -9,8 +9,10 @@ import {
 import { verifyStateRoot } from "@/lib/solana/corridor-verification";
 
 import { CityMeshVisualizer } from "./CityMeshVisualizer";
+import { ProofOfTrafficLedger } from "./ProofOfTrafficLedger";
 
 type ExplorerMode = "devnet" | "demo";
+type ExplorerView = "epochs" | "proof-of-traffic";
 
 interface TrafficStatePayload extends Record<string, unknown> {
   intersectionId: string;
@@ -198,6 +200,7 @@ async function fetchDevnetEpochs(
 
 export function CorridorExplorer() {
   const [mode, setMode] = useState<ExplorerMode>("demo");
+  const [view, setView] = useState<ExplorerView>("epochs");
   const [query, setQuery] = useState("");
   const [devnetEpochs, setDevnetEpochs] = useState<CorridorEpoch[]>([]);
   const [feedStatus, setFeedStatus] = useState("Demo replay loaded");
@@ -315,76 +318,113 @@ export function CorridorExplorer() {
         </p>
       </div>
 
-      <CityMeshVisualizer compact />
-
-      <div className="corridor-explorer__feed" aria-live="polite">
-        {filtered.length === 0 ? (
-          <p className="corridor-explorer__empty">
-            No epoch records match this query.
-          </p>
-        ) : (
-          filtered.map((record) => (
-            <article key={record.id} className="corridor-epoch">
-              <div className="corridor-epoch__index">
-                <span className="mono-label">EPOCH</span>
-                <strong>{record.epochIndex}</strong>
-                <small>Slot {record.slot.toLocaleString("en-US")}</small>
-              </div>
-              <dl className="corridor-epoch__identity">
-                <div>
-                  <dt>Node PDA</dt>
-                  <dd title={record.nodePda}>{shorten(record.nodePda)}</dd>
-                </div>
-                <div>
-                  <dt>Transaction</dt>
-                  <dd title={record.transactionSignature}>
-                    {shorten(record.transactionSignature)}
-                  </dd>
-                </div>
-                <div>
-                  <dt>State root</dt>
-                  <dd title={record.stateRoot}>
-                    {shorten(record.stateRoot, 10, 8)}
-                  </dd>
-                </div>
-              </dl>
-              {record.statePayload ? (
-                <dl className="corridor-epoch__state">
-                  <div>
-                    <dt>Phase</dt>
-                    <dd>{record.statePayload.activePhaseIndex}</dd>
-                  </div>
-                  <div>
-                    <dt>Vehicles</dt>
-                    <dd>{record.statePayload.totalVehiclesTracked}</dd>
-                  </div>
-                  <div>
-                    <dt>Peak density</dt>
-                    <dd>
-                      {Math.round(
-                        Math.max(
-                          ...Object.values(
-                            record.statePayload.approachDensities,
-                          ),
-                        ) * 100,
-                      )}
-                      %
-                    </dd>
-                  </div>
-                </dl>
-              ) : null}
-              <div className="corridor-epoch__verify">
-                <button type="button" onClick={() => void verify(record)}>
-                  Verify root
-                </button>
-                <span role="status">
-                  {verification[record.id] ?? "Ready for verification"}
-                </span>
-              </div>
-            </article>
-          ))
-        )}
+      <div
+        className="corridor-explorer__tabs"
+        role="tablist"
+        aria-label="Corridor records"
+      >
+        <button
+          id="epoch-ledger-tab"
+          type="button"
+          role="tab"
+          aria-selected={view === "epochs"}
+          aria-controls="epoch-ledger-panel"
+          onClick={() => setView("epochs")}
+        >
+          Epoch ledger
+        </button>
+        <button
+          id="proof-of-traffic-tab"
+          type="button"
+          role="tab"
+          aria-selected={view === "proof-of-traffic"}
+          aria-controls="proof-of-traffic-panel"
+          onClick={() => setView("proof-of-traffic")}
+        >
+          Proof of Traffic ledger
+        </button>
       </div>
+
+      {view === "epochs" ? (
+        <div
+          id="epoch-ledger-panel"
+          role="tabpanel"
+          aria-labelledby="epoch-ledger-tab"
+        >
+          <CityMeshVisualizer compact />
+
+          <div className="corridor-explorer__feed" aria-live="polite">
+            {filtered.length === 0 ? (
+              <p className="corridor-explorer__empty">
+                No epoch records match this query.
+              </p>
+            ) : (
+              filtered.map((record) => (
+                <article key={record.id} className="corridor-epoch">
+                  <div className="corridor-epoch__index">
+                    <span className="mono-label">EPOCH</span>
+                    <strong>{record.epochIndex}</strong>
+                    <small>Slot {record.slot.toLocaleString("en-US")}</small>
+                  </div>
+                  <dl className="corridor-epoch__identity">
+                    <div>
+                      <dt>Node PDA</dt>
+                      <dd title={record.nodePda}>{shorten(record.nodePda)}</dd>
+                    </div>
+                    <div>
+                      <dt>Transaction</dt>
+                      <dd title={record.transactionSignature}>
+                        {shorten(record.transactionSignature)}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>State root</dt>
+                      <dd title={record.stateRoot}>
+                        {shorten(record.stateRoot, 10, 8)}
+                      </dd>
+                    </div>
+                  </dl>
+                  {record.statePayload ? (
+                    <dl className="corridor-epoch__state">
+                      <div>
+                        <dt>Phase</dt>
+                        <dd>{record.statePayload.activePhaseIndex}</dd>
+                      </div>
+                      <div>
+                        <dt>Vehicles</dt>
+                        <dd>{record.statePayload.totalVehiclesTracked}</dd>
+                      </div>
+                      <div>
+                        <dt>Peak density</dt>
+                        <dd>
+                          {Math.round(
+                            Math.max(
+                              ...Object.values(
+                                record.statePayload.approachDensities,
+                              ),
+                            ) * 100,
+                          )}
+                          %
+                        </dd>
+                      </div>
+                    </dl>
+                  ) : null}
+                  <div className="corridor-epoch__verify">
+                    <button type="button" onClick={() => void verify(record)}>
+                      Verify root
+                    </button>
+                    <span role="status">
+                      {verification[record.id] ?? "Ready for verification"}
+                    </span>
+                  </div>
+                </article>
+              ))
+            )}
+          </div>
+        </div>
+      ) : (
+        <ProofOfTrafficLedger />
+      )}
     </section>
   );
 }
