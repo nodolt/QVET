@@ -30,32 +30,36 @@ Selected 60-second epoch state
 
 ## Implemented capabilities
 
-| Capability                                               | Status                                          |
-| -------------------------------------------------------- | ----------------------------------------------- |
-| 77 GHz radar point model and clutter filtering           | Implemented                                     |
-| Deterministic DBSCAN radar clustering                    | Implemented and unit tested                     |
-| Four-state CV and CTRV EKF tracking                      | Implemented and unit tested                     |
-| Seeded clear, rain, snow, and fog radar generator        | Implemented and unit tested                     |
-| Camera-radar Hungarian association                       | Implemented and unit tested                     |
-| Volatile pixel-buffer zeroization                        | Implemented and unit tested                     |
-| Coordinated max-pressure with turning ratios             | Implemented and connected to SUMO               |
-| Receiver spillback avoidance above 85 percent storage    | Implemented and unit tested                     |
-| Green-wave progression windows from platoon speed        | Implemented and unit tested                     |
-| Decentralized Q-learning and independent PPO primitives  | Implemented with deterministic evaluation       |
-| UDP peer gossip and local-control degradation            | Implemented and unit tested                     |
-| NTCIP 1202 phase objects and SNMP/UDP controller gateway | Implemented (dual-ring & clearance envelope)    |
-| Minimum green, yellow, red clearance, pedestrian holdoff | Implemented and unit tested                     |
-| 500 ms decision heartbeat watchdog                       | Implemented and unit tested                     |
-| Python and TypeScript Solana commitment parity           | Implemented with shared test vectors            |
-| Solana bonded node and commitment accounts               | Implemented in `solana/programs/qvet_protocol/` |
-| Epoch verification credits and conflict challenges       | Implemented in the Anchor protocol              |
-| Live RPC submitter and deterministic mock ledger         | Implemented and end-to-end tested               |
-| Browser corridor commitment explorer                     | Implemented with canonical root verification    |
-| City-scale graph and signed mesh gossip                  | Implemented for grid, arterial, irregular roads |
-| Four-tier hierarchical edge decision pipeline            | Implemented and unit tested                     |
-| Signed emergency route preemption                        | Implemented with replay protection              |
-| Multi-node corridor Merkle accumulator                   | Implemented with Python and TypeScript proofs   |
-| Interactive 16/64-node city mesh console                 | Implemented with reduced-motion behavior        |
+| Capability                                               | Status                                           |
+| -------------------------------------------------------- | ------------------------------------------------ |
+| 77 GHz radar point model and clutter filtering           | Implemented                                      |
+| Deterministic DBSCAN radar clustering                    | Implemented and unit tested                      |
+| Four-state CV and CTRV EKF tracking                      | Implemented and unit tested                      |
+| Seeded clear, rain, snow, and fog radar generator        | Implemented and unit tested                      |
+| Camera-radar Hungarian association                       | Implemented and unit tested                      |
+| Volatile pixel-buffer zeroization                        | Implemented and unit tested                      |
+| Coordinated max-pressure with turning ratios             | Implemented and connected to SUMO                |
+| Receiver spillback avoidance above 85 percent storage    | Implemented and unit tested                      |
+| Green-wave progression windows from platoon speed        | Implemented and unit tested                      |
+| Decentralized Q-learning and independent PPO primitives  | Implemented with deterministic evaluation        |
+| UDP peer gossip and local-control degradation            | Implemented and unit tested                      |
+| NTCIP 1202 phase objects and SNMP/UDP controller gateway | Implemented (dual-ring & clearance envelope)     |
+| Minimum green, yellow, red clearance, pedestrian holdoff | Implemented and unit tested                      |
+| 500 ms decision heartbeat watchdog                       | Implemented and unit tested                      |
+| Python and TypeScript Solana commitment parity           | Implemented with shared test vectors             |
+| Solana bonded node and commitment accounts               | Implemented in `solana/programs/qvet_protocol/`  |
+| Epoch verification credits and conflict challenges       | Implemented in the Anchor protocol               |
+| Live RPC submitter and deterministic mock ledger         | Implemented and end-to-end tested                |
+| Browser corridor commitment explorer                     | Implemented with canonical root verification     |
+| City-scale graph and signed mesh gossip                  | Implemented for grid, arterial, irregular roads  |
+| Four-tier hierarchical edge decision pipeline            | Implemented and unit tested                      |
+| Signed emergency route preemption                        | Implemented with replay protection               |
+| Multi-node corridor Merkle accumulator                   | Implemented with Python and TypeScript proofs    |
+| Interactive 16/64-node city mesh console                 | Implemented with reduced-motion behavior         |
+| Ground-plane radar auto-calibration and signed profiles  | Implemented and unit tested                      |
+| GPIO relay, BIU frame, and MMU cabinet loopback adapter  | Implemented with accelerated 72-hour HIL         |
+| Proof of Traffic reward and slash settlement model       | Implemented with exact atomic-unit accounting    |
+| Municipal license buy-and-burn model                     | Implemented as deterministic economic simulation |
 
 ## Repository layout
 
@@ -69,8 +73,9 @@ qvet_demo/perception/fusion/            Metadata fusion and volatile-frame bound
 qvet_demo/network/                      Corridor messages, peer health, UDP gossip
 qvet_demo/network/mesh/                 City graphs, signed gossip, corridor discovery
 qvet_demo/integration/ntcip/            OIDs, SNMP/UDP transport, safety gateway
+qvet_demo/integration/hardware/         GPIO contacts, BIU frames, MMU interlock, HIL
 qvet_demo/simulation/                   SUMO scenarios and runners
-qvet_demo/telemetry/                    Metrics, reports, and Solana attestation
+qvet_demo/telemetry/                    Metrics, Solana attestation, Proof of Traffic
 solana/programs/qvet_protocol/          Anchor on-chain protocol
 tests/                                  Python, Solana client, and browser tests
 ```
@@ -118,6 +123,9 @@ python -m qvet_demo.cli.qvet mesh run --nodes 64 --topology grid --duration 120
 python -m qvet_demo.cli.qvet mesh benchmark-scalability --nodes 16,32,64,128
 python -m qvet_demo.cli.qvet mesh emergency-demo --route "NODE-01,NODE-05,NODE-09,NODE-13"
 python -m qvet_demo.cli.qvet solana commit-corridor --nodes 16 --artifact outputs/corridor_mesh_commitment.json --mock
+python -m qvet_demo.cli.qvet hil run --hours 72 --fail-safe-check
+python -m qvet_demo.cli.qvet calibrate --mounting-height 7.0 --auto-align --output outputs/calibration_profile.json
+python -m qvet_demo.cli.qvet tokenomics simulate --nodes 64 --epochs 1440 --municipal-burn 500
 ```
 
 `4x4` is a stable CLI alias for the short 4x4 grid scenario. Adaptive mode is the default. Every simulation uses the scenario seed unless an explicit seed is supplied.
@@ -150,7 +158,7 @@ python -m qvet_demo.cli.qvet --help
 python -m qvet_demo.cli.qvet simulate --scenario 4x4 --duration 60
 ```
 
-The Python tests cover pressure math, spillback, progression windows, replay determinism, decentralized policies, radar generation, clustering, tracking, sensor fusion, privacy zeroization, NTCIP safety, watchdog fallback, corridor message health, CLI compatibility, and Solana hash parity.
+The Python tests cover pressure math, spillback, progression windows, replay determinism, decentralized policies, radar generation, clustering, tracking, ground-plane calibration, sensor fusion, privacy zeroization, NTCIP safety, cabinet GPIO and BIU loopback, watchdog fallback, corridor message health, Proof of Traffic settlement, CLI compatibility, and Solana hash parity.
 
 ## Solana commitment contract
 
@@ -159,6 +167,8 @@ The governed vectors are in `tests/fixtures/commitment-vectors.json`. Python and
 Epoch commitments anchor deterministic state roots, action digests, and performance telemetry on Solana via the `qvet_protocol` Anchor program. Registered nodes bond protocol collateral, verified epochs accrue uptime credits, and authorized municipal operators or active adjacent nodes can challenge a conflicting state root. A valid first challenge slashes 20 percent of tracked collateral and moves the node to `Degraded`; repeated violations or collateral below the minimum move it to `Suspended`.
 
 City mesh runs sort node state roots by node identity, domain-separate leaves and parent nodes, and duplicate the final hash at odd tree levels. The resulting 32-byte corridor root represents every participating node while inclusion proofs keep individual node verification logarithmic.
+
+`ProofOfTrafficEngine` deterministically scores verified node work from epoch uptime, adjacent-node reconciled vehicle counts, and progression efficiency. State discrepancies or invalid transition claims apply one 20 percent collateral slash per settlement. Municipal license fees are represented as a fiat or stablecoin buy-and-burn calculation in integer token atomic units. The current CLI and console expose this as a reproducible economic simulation; no live token issuance is performed by the simulator.
 
 ## Safety and Operational Guarantees
 

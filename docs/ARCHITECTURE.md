@@ -17,7 +17,7 @@ flowchart TB
     STATE --> PRESSURE[Coordinated max-pressure]
     PEERS[Neighbor gossip state] --> PRESSURE
     PRESSURE --> SAFETY[Ring-barrier safety envelope]
-    SAFETY --> CABINET[NTCIP controller transport]
+    SAFETY --> CABINET[NTCIP or detector-rack cabinet transport]
 
     STATE --> EPOCH[60-second epoch builder]
     PRESSURE --> EPOCH
@@ -39,6 +39,7 @@ The implementation is split into independent packages so that heavy perception o
 | City mesh topology              | `qvet_demo/network/mesh/`                   | Grid, arterial, irregular graphs, signed gossip, packet fault simulation, dynamic corridor discovery                |
 | Hierarchical intelligence       | `qvet_demo/decision_engine/asi/`            | Hardware reflex, local edge policy, green-wave mesh, macro spillback balancing, signed emergency routes             |
 | Controller integration          | `qvet_demo/integration/ntcip/`              | NTCIP 1202 objects, SNMP/UDP transport, dual-ring phase envelope, clearance timing, watchdog                        |
+| Cabinet hardware I/O            | `qvet_demo/integration/hardware/`           | GPIO detector calls, logical BIU SDLC frames, MMU conflict interlock, accelerated HIL loopback                      |
 | Simulation                      | `qvet_demo/simulation/`                     | Deterministic SUMO scenarios and fixed-time comparison                                                              |
 | Attestation                     | `qvet_demo/telemetry/solana_attestation.py` | Canonical epoch payloads, SHA-256 commitments, local artifact audit                                                 |
 | On-chain protocol               | `solana/programs/qvet_protocol/`            | Node registration, epoch commitment storage, audit verification state                                               |
@@ -58,6 +59,8 @@ The implementation is split into independent packages so that heavy perception o
 `RadarDbscan` rejects configurable low-SNR, ground-level, and out-of-range returns before deterministic density clustering. `MultiObjectTracker` estimates `[x, y, vx, vy]` with a four-state Kalman filter. It supports constant-velocity and constant-turn-rate prediction and exposes the lifecycle `tentative -> confirmed -> coasted -> deleted`.
 
 `SyntheticRadarGenerator` accepts an explicit seed and generates repeatable target clouds plus rain, snow, fog, and clear-weather clutter profiles to validate algorithms and edge perception resilience across severe operational environments.
+
+`RadarAutoCalibrator` uses deterministic RANSAC and singular-value refinement over stationary returns. The known mast height disambiguates the road surface from parallel raised clutter. The recovered ground normal provides pitch and roll; the dominant non-ground lane axis provides yaw. The resulting rigid transform projects spherical radar measurements into intersection coordinates and is serialized with a ground homography, approach polygons, Ed25519 signer identity, and signature in `calibration_profile.json`.
 
 ### Camera-radar fusion and privacy
 
@@ -133,6 +136,14 @@ On watchdog expiry, the gateway writes zero to remote phase controls and declare
 
 The gateway is designed to interface with municipal NEMA TS2 and Type 170/2070 traffic controller cabinets via standard NTCIP 1202 protocols, verified through hardware-in-the-loop (HIL) bench test suites before live intersection commissioning.
 
+### Cabinet relay and BIU adapter
+
+`CabinetIoAdapter` maps an approved concurrent phase pair to isolated detector-rack contact closures and a CRC-validated logical BIU detector-call frame. The MMU-style interlock validates the complete phase pair before changing any contact. A conflicting request is counted as an interlock prevention and leaves the prior safe state unchanged. If a write-back check ever observes an invalid asserted pair, every contact is released and the event is counted as an MMU conflict trip.
+
+Both loopback and field drivers implement the same `CabinetBackend` contract. `FieldCabinetBackend` accepts jurisdiction-approved GPIO contact and serial transport callables, while `InMemoryCabinetBackend` records the identical writes for deterministic tests. The interlock and watchdog therefore remain above vendor-specific I/O drivers.
+
+The hardware watchdog evaluates the last edge heartbeat against an exact 500 ms boundary. Expiry releases all GPIO contacts, transmits an empty BIU call mask, and marks cabinet-local fallback active. `qvet hil run --hours 72 --fail-safe-check` advances virtual time through 4,320 minute-resolution control cycles, seeded sensor noise, packet loss, injected conflicts, and watchdog faults without waiting 72 wall-clock hours.
+
 ## Solana attestation
 
 Python and TypeScript use the same governed commitment vectors in `tests/fixtures/commitment-vectors.json`. Payload keys are sorted by ordinal string order, values use compact UTF-8 JSON, and SHA-256 produces a 32-byte digest for state, action, and telemetry payloads.
@@ -153,6 +164,12 @@ The web corridor explorer uses the same account layout and canonical SHA-256 rul
 
 For city-scale epochs, `CorridorMerkleTree` sorts node leaves by node ID, hashes each node ID and 32-byte state root with a leaf domain, and hashes child pairs with a distinct parent domain. Odd levels duplicate the final hash. Python and TypeScript implement the same construction and verify inclusion paths against one 32-byte corridor root. The mock Solana ledger records the aggregate root, node count, epoch, confirmed signature, and slot for deterministic offline demonstrations.
 
+### Proof of Traffic settlement
+
+`ProofOfTrafficEngine` reconciles self-reported cleared traffic with adjacent-node counts by accepting the lower verified count. It combines that value with consecutive epoch uptime and corridor progression efficiency using governed decimal weights. Daily emissions are allocated in integer atomic units with a deterministic largest-remainder pass, which guarantees the distributed total equals the configured emission exactly.
+
+A state discrepancy or invalid transition claim makes the affected proof ineligible for that settlement and applies a single 20 percent collateral slash. The municipal license model converts a fiat or supported stablecoin fee at an explicit token reference price and reports the atomic units to burn. This module is a deterministic accounting and scenario engine. Actual token mint and burn authority remains an on-chain protocol concern and is not exercised by the simulator.
+
 ## Failure behavior
 
 | Failure                                         | Required behavior                                                                    |
@@ -160,6 +177,7 @@ For city-scale epochs, `CorridorMerkleTree` sorts node leaves by node ID, hashes
 | Radar or fusion state unavailable               | Hold or return control according to the local safety policy                          |
 | Neighbor packet stale or jitter above threshold | Continue with local max-pressure                                                     |
 | Decision heartbeat older than 500 ms            | Release remote NTCIP controls and use cabinet-local operation                        |
+| Conflicting detector-rack phase request         | Reject before changing GPIO or BIU outputs                                           |
 | Solana RPC or network unavailable               | Continue traffic control locally and queue the audit record outside the control loop |
 | Malformed gossip packet                         | Reject before it enters peer state                                                   |
 | Commitment payload changed                      | Local audit returns the mismatched digest name and a nonzero CLI status              |
@@ -170,6 +188,10 @@ For city-scale epochs, `CorridorMerkleTree` sorts node leaves by node ID, hashes
 - NTCIP 1202 v03B object definitions: https://www.ntcip.org/file/2024/02/NTCIP-1202v03.35e-aspublished.pdf
 - FHWA ring-and-barrier guidance: https://ops.fhwa.dot.gov/publications/fhwahop08024/chapter4.htm
 - FHWA clearance interval guidance: https://ops.fhwa.dot.gov/publications/fhwahop08024/chapter5.htm
+- FHWA Traffic Signal Program Handbook: https://ops.fhwa.dot.gov/publications/fhwahop23041/fhwahop23041.pdf
+- Solana SPL Token burn semantics: https://solana.com/docs/tokens/basics/burn-tokens
+- Helium burn-and-mint model: https://docs.helium.com/tokens/hnt-token/
+- Hivemapper reward types: https://docs.hivemapper.com/honey-token/earning-honey/reward-types/
 
 ## Related documentation
 
