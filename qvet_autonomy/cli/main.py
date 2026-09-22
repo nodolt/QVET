@@ -9,6 +9,11 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from qvet_autonomy import __version__
+from qvet_autonomy.behavior.extractor import (
+    behavior_event_counts,
+    extract_behavior,
+    write_behavior_extraction,
+)
 from qvet_autonomy.replay.fixture import generate_deterministic_fixture
 from qvet_autonomy.replay.session_reader import SessionReader
 from qvet_autonomy.world.tile_builder import (
@@ -58,6 +63,19 @@ def build_parser() -> argparse.ArgumentParser:
     build_world.add_argument("--output", required=True, help="Destination tile JSON")
     build_world.add_argument(
         "--json", action="store_true", help="Emit the tile summary as JSON"
+    )
+    extract_behavior_parser = subcommands.add_parser(
+        "extract-behavior",
+        help="Extract behavior events and spatial profiles from MCAP",
+    )
+    extract_behavior_parser.add_argument(
+        "--input", required=True, help="Source .mcap path"
+    )
+    extract_behavior_parser.add_argument(
+        "--output", required=True, help="Destination behavior JSON"
+    )
+    extract_behavior_parser.add_argument(
+        "--json", action="store_true", help="Emit event counts as JSON"
     )
     subcommands.add_parser("missions", help="Phase 5 mapping mission command")
     return parser
@@ -159,6 +177,25 @@ def main(argv: Sequence[str] | None = None) -> int:
                 "Observation window: "
                 f"{tile.observation_from_ns} to {tile.observation_to_ns} ns"
             )
+            print(f"Output: {output_path}")
+        return 0
+    if command == "extract-behavior":
+        input_path = _string_argument(args, "input")
+        output_path = _string_argument(args, "output")
+        try:
+            extraction = extract_behavior(input_path)
+            write_behavior_extraction(extraction, output_path)
+        except (OSError, ValueError) as exc:
+            parser.error(str(exc))
+        counts = behavior_event_counts(extraction.events)
+        if bool(getattr(args, "json", False)):
+            print(json.dumps(counts, sort_keys=True))
+        else:
+            print(f"STOP: {counts['STOP']}")
+            print(f"ACCELERATE: {counts['ACCELERATE']}")
+            print(f"DECELERATE: {counts['DECELERATE']}")
+            print(f"TURN: {counts['TURN']}")
+            print(f"Profiles: {len(extraction.profiles)}")
             print(f"Output: {output_path}")
         return 0
     phases = {"missions": 5}

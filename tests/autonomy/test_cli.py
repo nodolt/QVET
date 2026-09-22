@@ -18,7 +18,14 @@ class AutonomyCliTests(unittest.TestCase):
     def test_help_lists_every_phase_command(self) -> None:
         result = self.run_cli("--help")
         self.assertEqual(result.returncode, 0, result.stderr)
-        for command in ("status", "capture-fixture", "replay", "build-world", "missions"):
+        for command in (
+            "status",
+            "capture-fixture",
+            "replay",
+            "build-world",
+            "extract-behavior",
+            "missions",
+        ):
             self.assertIn(command, result.stdout)
 
     def test_status_emits_machine_readable_package_state(self) -> None:
