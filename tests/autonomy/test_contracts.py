@@ -137,12 +137,15 @@ class AutonomyContractTests(unittest.TestCase):
             reward_quote_id="rq_001",
             contribution_id="contrib_001",
             mission_id="mis_001",
+            session_id="sess_001",
+            chunk_ids=("chunk_0001",),
             currency="USDC",
             coverage_score=0.9,
             freshness_multiplier=1.3,
             quality_score=0.94,
             amount_atomic=1_840_000,
-            pricing_version="reward/1",
+            pricing_version="reward/1.0.0",
+            created_at_ns=1_800_000_100_000_000_000,
             expires_at_ns=1_800_003_600_000_000_000,
         )
         receipt = SettlementReceiptV1(

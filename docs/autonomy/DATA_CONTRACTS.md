@@ -285,25 +285,22 @@ Coverage is not the canonical lane/road geometry model.
 ```json
 {
   "schema": "qvet.mapping_mission/1",
-  "mission_id": "mis_...",
-  "campaign_id": "cmp_...",
-  "targets": {
-    "h3_cells": ["..."]
-  },
-  "requirements": {
-    "valid_from_ns": 1791388800000000000,
-    "valid_until_ns": 1791475200000000000,
-    "min_quality": 0.8
-  },
-  "economics": {
-    "currency": "USDC",
-    "max_reward_atomic": 2500000
-  },
-  "status": "OPEN"
+  "mission_id": "86a4840cded3300f",
+  "campaign_id": "campaign-qvet-autonomy-demo",
+  "target_h3_cells": ["tile:enu:41.715100:44.827100"],
+  "valid_from_ns": 1800000000000000000,
+  "valid_until_ns": 1802592000000000000,
+  "minimum_quality": 0.8,
+  "currency": "USDC",
+  "budget_atomic": 50000000,
+  "max_bounty_atomic": 2500000,
+  "status": "OPEN",
+  "created_at_ns": 1799913600000000000
 }
 ```
 
-Money fields use integer atomic units.
+Mission identifiers are deterministic SHA-256 prefixes over the campaign ID, sorted
+target cells, and valid-from timestamp. Money fields use integer atomic units.
 
 ## 14. ContributionV1
 
@@ -338,23 +335,25 @@ Purpose: deterministic off-chain reward calculation result.
 ```json
 {
   "schema": "qvet.reward_quote/1",
-  "reward_quote_id": "rq_...",
-  "contribution_id": "contrib_...",
-  "mission_id": "mis_...",
+  "reward_quote_id": "ea777638f2090e03",
+  "contribution_id": "a2344004745a1cef",
+  "mission_id": "86a4840cded3300f",
+  "session_id": "session-3cd8859c9491127a",
+  "chunk_ids": ["session-3cd8859c9491127a:chunk:000000"],
   "currency": "USDC",
+  "coverage_score": 1.0,
+  "freshness_multiplier": 1.25,
+  "quality_score": 0.94,
   "amount_atomic": 1840000,
-  "pricing_version": "reward/1",
-  "factors": {
-    "freshness_gain": 1.3,
-    "demand": 1.8,
-    "quality": 0.94,
-    "scarcity": 1.2
-  },
-  "expires_at_ns": 1791392400000000000
+  "pricing_version": "reward/1.0.0",
+  "created_at_ns": 1800000010000000000,
+  "expires_at_ns": 1800003610000000000
 }
 ```
 
-Do not use floating-point factors to directly calculate on-chain money. Convert the final approved amount into integer atomic units.
+Reward identifiers are deterministic SHA-256 prefixes over mission, session, and
+creation time. Factor values are converted to exact decimal representations before
+atomic bounty multiplication. Final approved amounts remain non-negative integers.
 
 ## 16. SettlementReceiptV1
 

@@ -14,6 +14,8 @@ from ._validation import (
     require_non_negative,
 )
 
+MISSION_STATUSES = frozenset(("DRAFT", "OPEN", "PAUSED", "COMPLETED", "CANCELLED"))
+
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class MappingMissionV1(AutonomyContract):
@@ -38,10 +40,16 @@ class MappingMissionV1(AutonomyContract):
             (self.status, "status"),
         ):
             require_identifier(value, name)
+        if self.currency != "USDC":
+            raise ValueError("mission currency must be USDC")
+        if self.status not in MISSION_STATUSES:
+            raise ValueError("mission status is not supported")
         if not self.target_h3_cells or len(set(self.target_h3_cells)) != len(
             self.target_h3_cells
         ):
             raise ValueError("target_h3_cells must be non-empty and unique")
+        if any(not cell.strip() for cell in self.target_h3_cells):
+            raise ValueError("target_h3_cells must not contain empty values")
         require_non_negative(self.valid_from_ns, "valid_from_ns")
         require_non_negative(self.valid_until_ns, "valid_until_ns")
         require_non_negative(self.created_at_ns, "created_at_ns")
