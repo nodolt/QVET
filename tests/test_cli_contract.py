@@ -113,6 +113,29 @@ class CliContractTests(unittest.TestCase):
         self.assertEqual(tokenomics.epochs, 1440)
         self.assertEqual(tokenomics.municipal_burn, "500")
 
+    def test_field_preflight_and_stream_commands_expose_hardware_options(self) -> None:
+        preflight = build_parser().parse_args(
+            [
+                "preflight",
+                "--field",
+                "--simulated-sensor",
+                "--rpc",
+                "mock://localnet",
+                "--output",
+                "outputs/preflight_report.json",
+            ]
+        )
+        stream = build_parser().parse_args(
+            ["stream", "--port", "8765", "--scenario", "4x4", "--simulated-sensor"]
+        )
+
+        self.assertTrue(preflight.field)
+        self.assertTrue(preflight.simulated_sensor)
+        self.assertEqual(str(preflight.output), "outputs\\preflight_report.json")
+        self.assertEqual(stream.port, 8765)
+        self.assertEqual(stream.scenario, "4x4")
+        self.assertTrue(stream.simulated_sensor)
+
 
 if __name__ == "__main__":
     unittest.main()

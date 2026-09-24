@@ -439,6 +439,170 @@ def cmd_tokenomics(args: argparse.Namespace) -> int:
     return 0
 
 
+def _load_signing_seed(keypair_path: Path | None, *, seed: int, domain: str) -> bytes:
+    import hashlib
+    import json
+
+    if keypair_path is None:
+        return hashlib.sha256(f"{domain}:{seed}".encode("utf-8")).digest()
+    encoded = json.loads(keypair_path.read_text(encoding="utf-8"))
+    if (
+        not isinstance(encoded, list)
+        or len(encoded) != 64
+        or any(
+            not isinstance(value, int) or not 0 <= value <= 255
+            for value in encoded
+        )
+    ):
+        raise ValueError("signing keypair must contain a JSON array of 64 bytes")
+    return bytes(encoded[:32])
+
+
+def cmd_preflight(args: argparse.Namespace) -> int:
+    import asyncio
+
+    from qvet_demo.cli.preflight import (
+        FieldPreflightConfiguration,
+        run_field_preflight,
+    )
+
+    if not args.field:
+        raise ValueError("commissioning preflight requires --field")
+    signing_seed = _load_signing_seed(
+        args.keypair,
+        seed=args.seed,
+        domain="qvet-field-preflight",
+    )
+    report = asyncio.run(
+        run_field_preflight(
+            FieldPreflightConfiguration(
+                output_path=args.output,
+                signing_seed=signing_seed,
+                simulated_sensor=bool(args.simulated_sensor),
+                rpc_url=args.rpc,
+                seed=args.seed,
+                sensor_frequency_ghz=args.sensor_frequency,
+                radar_udp_host=args.radar_udp_host,
+                radar_udp_port=args.radar_udp_port,
+                camera_device=args.camera_device,
+            )
+        )
+    )
+    for gate in report.gates:
+        print(
+            f"gate={gate.gate_id} passed={str(gate.passed).lower()} "
+            f"evidence={gate.evidence_mode} detail={gate.detail}"
+        )
+    print(f"passed={str(report.passed).lower()}")
+    print(f"field_ready={str(report.field_ready).lower()}")
+    print(f"report_id={report.report_id}")
+    print(f"report={args.output}")
+    print(f"signer_public_key={report.signer_public_key}")
+    return 0 if report.passed else 1
+
+
+def cmd_stream(args: argparse.Namespace) -> int:
+    import asyncio
+
+    from qvet_demo.telemetry.stream_server import (
+        DigitalTwinStreamServer,
+        RadarTelemetryState,
+    )
+
+    async def run() -> None:
+        radar_state = RadarTelemetryState()
+        server = DigitalTwinStreamServer(
+            host=args.host,
+            port=args.port,
+            scenario=args.scenario,
+            seed=args.seed,
+            rate_hz=args.rate_hz,
+            radar_state=radar_state,
+        )
+        ingest_task: asyncio.Task[None] | None = None
+        udp_source = None
+        if (
+            not args.simulated_sensor
+            and args.radar_udp_host is not None
+            and args.radar_udp_port is not None
+        ):
+            from qvet_demo.perception.radar.hardware_driver import (
+                TiMmWavePacketDecoder,
+                TiUdpPacketSource,
+            )
+
+            udp_source = TiUdpPacketSource(
+                host=args.radar_udp_host,
+                port=args.radar_udp_port,
+            )
+            await udp_source.start()
+            decoder = TiMmWavePacketDecoder()
+
+            async def ingest() -> None:
+                async for packet in udp_source:
+                    try:
+                        decoded = decoder.decode(packet)
+                    except ValueError:
+                        continue
+                    point_count = len(decoded.frame.points)
+                    pressure = min(1.0, point_count / 96.0)
+                    radar_state.update(
+                        decoded.frame,
+                        active_phase=(2, 6, 4, 8)[decoded.frame_number % 4],
+                        corridor_pressure=pressure,
+                    )
+
+            ingest_task = asyncio.create_task(ingest())
+        else:
+            from qvet_demo.perception.radar.hardware_driver import (
+                SyntheticRadarFrameSource,
+            )
+
+            synthetic = SyntheticRadarFrameSource(
+                seed=args.seed,
+                rate_hz=100,
+                realtime=True,
+            )
+
+            async def ingest_simulated() -> None:
+                sequence = 0
+                async for frame in synthetic.frames():
+                    pressure = min(1.0, len(frame.points) / 96.0)
+                    radar_state.update(
+                        frame,
+                        active_phase=(2, 6, 4, 8)[(sequence // 800) % 4],
+                        corridor_pressure=pressure,
+                        source="simulated",
+                    )
+                    sequence += 1
+
+            ingest_task = asyncio.create_task(ingest_simulated())
+        bound_port = await server.start()
+        sensor_mode = "physical-radar" if udp_source is not None else "synthetic-radar"
+        print(f"stream=ws://{args.host}:{bound_port}")
+        print(f"scenario={args.scenario}")
+        print(f"rate_hz={args.rate_hz}")
+        print(f"sensor_mode={sensor_mode}")
+        try:
+            await server.serve_forever()
+        finally:
+            if ingest_task is not None:
+                ingest_task.cancel()
+                try:
+                    await ingest_task
+                except asyncio.CancelledError:
+                    pass
+            if udp_source is not None:
+                udp_source.close()
+            await server.stop()
+
+    try:
+        asyncio.run(run())
+    except KeyboardInterrupt:
+        print("stream_stopped=true")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     global_parent = argparse.ArgumentParser(add_help=False)
     global_parent.add_argument(
@@ -464,6 +628,8 @@ def build_parser() -> argparse.ArgumentParser:
             "  python -m qvet_demo.cli.qvet hil run --hours 72 --fail-safe-check\n"
             "  python -m qvet_demo.cli.qvet calibrate --mounting-height 7.0 --auto-align --output outputs/calibration_profile.json\n"
             "  python -m qvet_demo.cli.qvet tokenomics simulate --nodes 64 --epochs 1440 --municipal-burn 500\n"
+            "  python -m qvet_demo.cli.qvet preflight --field --simulated-sensor --rpc mock://localnet\n"
+            "  python -m qvet_demo.cli.qvet stream --port 8765 --scenario 4x4 --simulated-sensor\n"
             "  python -m qvet_demo.cli.qvet dashboard\n"
             "  python -m qvet_demo.cli.qvet report\n"
             "  python -m qvet_demo.cli.qvet decision-replay\n"
@@ -753,6 +919,36 @@ def build_parser() -> argparse.ArgumentParser:
     p_tokenomics_simulate.add_argument("--municipal-burn", default="500")
     p_tokenomics_simulate.add_argument("--seed", type=int, default=42)
     p_tokenomics_simulate.set_defaults(handler=cmd_tokenomics)
+
+    p_preflight = sub.add_parser(
+        "preflight", help="Run a signed field commissioning readiness audit"
+    )
+    p_preflight.add_argument("--field", action="store_true")
+    p_preflight.add_argument("--simulated-sensor", action="store_true")
+    p_preflight.add_argument("--rpc", default="mock://localnet")
+    p_preflight.add_argument(
+        "--output", type=Path, default=Path("outputs/preflight_report.json")
+    )
+    p_preflight.add_argument("--keypair", type=Path, default=None)
+    p_preflight.add_argument("--seed", type=int, default=42)
+    p_preflight.add_argument("--sensor-frequency", type=float, default=77.0)
+    p_preflight.add_argument("--radar-udp-host", default=None)
+    p_preflight.add_argument("--radar-udp-port", type=int, default=None)
+    p_preflight.add_argument("--camera-device", type=int, default=None)
+    p_preflight.set_defaults(handler=cmd_preflight)
+
+    p_stream = sub.add_parser(
+        "stream", help="Broadcast privacy-safe digital-twin telemetry over WebSocket"
+    )
+    p_stream.add_argument("--host", default="127.0.0.1")
+    p_stream.add_argument("--port", type=int, default=8765)
+    p_stream.add_argument("--scenario", default="4x4")
+    p_stream.add_argument("--rate-hz", type=int, default=10)
+    p_stream.add_argument("--seed", type=int, default=42)
+    p_stream.add_argument("--simulated-sensor", action="store_true")
+    p_stream.add_argument("--radar-udp-host", default=None)
+    p_stream.add_argument("--radar-udp-port", type=int, default=None)
+    p_stream.set_defaults(handler=cmd_stream)
 
     p_replay = sub.add_parser(
         "decision-replay",
