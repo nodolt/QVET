@@ -8,7 +8,7 @@ This document establishes the engineering specifications, safety verification ga
 
 | Subsystem Layer              | Implementation Status                   | Verification Evidence                                                               | Field Deployment Criteria                                                                 |
 | ---------------------------- | --------------------------------------- | ----------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| **77 GHz FMCW Radar**        | Production-ready software pipeline      | Typed point clouds, clutter rejection, DBSCAN clustering, CV/CTRV EKF tracking      | Edge node radar mounting, site extrinsic calibration, and elevation alignment             |
+| **77 GHz FMCW Radar**        | Physical ingest and perception pipeline | TI TLV, CAN/CAN FD target decoding, 100 Hz bounded ring buffer, DBSCAN, CV/CTRV EKF | Edge node link capture, vendor DBC mapping, site calibration, and packet-loss baseline    |
 | **Radar Auto-Calibration**   | Implemented and unit tested             | Ground-plane RANSAC, lane-axis yaw, signed transform and approach polygons          | Capture site returns, pin the hardware signer, and approve residual error                 |
 | **Camera-Radar Fusion**      | Implemented and unit tested             | GIoU + Mahalanobis Hungarian assignment, volatile buffer zeroization                | Ephemeral memory check (zero raw frames stored), optical-radar boresight alignment        |
 | **Coordinated Max-Pressure** | Integrated into SUMO simulation         | Turning ratios, receiver capacity, 85% spillback threshold, transition matrix       | Ingestion of municipal corridor saturation flows and site-approved timing boundaries      |
@@ -20,7 +20,7 @@ This document establishes the engineering specifications, safety verification ga
 | **Solana DePIN State Layer** | Implemented and cross-language tested   | Bonded node accounts, live RPC client, mock ledger, challenge path, canonical roots | Hardware keypair provisioning, devnet node registration, and epoch state anchoring        |
 | **Proof of Traffic Economy** | Deterministic accounting simulation     | Exact reward shares, adjacent-node volume checks, 20% slash, license burn model     | Municipal economic review, issuance policy, treasury controls, and on-chain authority     |
 | **SUMO Corridor Simulation** | Microscopic benchmark runtime           | 4x4 grid and Ingolstadt corridor scenarios, fixed-time comparison, repeatable seeds | Municipal corridor network topology import and peak-hour traffic count calibration        |
-| **Web Digital Twin & UI**    | Production Next.js App Router           | Three.js 3D node visualizer, responsive telemetry cards, 22 Playwright tests        | Continuous telemetry ingestion from deployed edge nodes                                   |
+| **Web Digital Twin & UI**    | Live local stream with replay fallback  | 10 Hz WebSocket gateway, validated client schema, 3D targets, responsive mesh view  | Secure edge-to-operator transport termination and deployed-node telemetry authorization   |
 
 ---
 
@@ -73,6 +73,14 @@ Before any edge node is connected to an active traffic signal controller cabinet
 
 ## 5. Verification Suite
 
+The automated commissioning command is:
+
+```bash
+python -m qvet_demo.cli.qvet preflight --field --simulated-sensor --rpc mock://localnet --output outputs/preflight_report.json
+```
+
+This loopback command proves all six software gates and produces a signed report, but records `fieldReady: false`. Replace the simulated radar with `--radar-udp-host` and `--radar-udp-port`, select the field camera with `--camera-device`, use the approved RPC endpoint, and sign with the provisioned hardware keypair to produce field evidence. The preflight report does not override the separate cabinet-specific HIL and municipal sign-off gates.
+
 All core software subsystems pass continuous verification:
 
 ```bash
@@ -93,4 +101,5 @@ python -m qvet_demo.cli.qvet solana register-node --rpc mock://localnet --inters
 python -m qvet_demo.cli.qvet hil run --hours 72 --fail-safe-check
 python -m qvet_demo.cli.qvet calibrate --mounting-height 7.0 --auto-align --output outputs/calibration_profile.json
 python -m qvet_demo.cli.qvet tokenomics simulate --nodes 64 --epochs 1440 --municipal-burn 500
+python -m qvet_demo.cli.qvet preflight --field --simulated-sensor --rpc mock://localnet
 ```

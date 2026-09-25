@@ -32,7 +32,7 @@ The implementation is split into independent packages so that heavy perception o
 
 | Boundary                        | Package                                     | Responsibility                                                                                                      |
 | ------------------------------- | ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| Radar perception                | `qvet_demo/perception/radar/`               | Point model, clutter rejection, DBSCAN, synthetic streams, CV and CTRV EKF tracking                                 |
+| Radar perception                | `qvet_demo/perception/radar/`               | TI TLV and CAN packet drivers, bounded ingest, clustering, synthetic streams, CV and CTRV EKF tracking              |
 | Camera-radar fusion             | `qvet_demo/perception/fusion/`              | GIoU and Mahalanobis costs, Hungarian assignment, privacy-safe fused tracks                                         |
 | Decision engine                 | `qvet_demo/decision_engine/`                | Coordinated max-pressure, receiver storage penalties, green-wave windows, Q-learning and independent PPO primitives |
 | Corridor network                | `qvet_demo/network/`                        | Validated canonical messages, asynchronous UDP broadcast, peer age and jitter health                                |
@@ -43,7 +43,8 @@ The implementation is split into independent packages so that heavy perception o
 | Simulation                      | `qvet_demo/simulation/`                     | Deterministic SUMO scenarios and fixed-time comparison                                                              |
 | Attestation                     | `qvet_demo/telemetry/solana_attestation.py` | Canonical epoch payloads, SHA-256 commitments, local artifact audit                                                 |
 | On-chain protocol               | `solana/programs/qvet_protocol/`            | Node registration, epoch commitment storage, audit verification state                                               |
-| Operator console & digital twin | `app/`, `components/`, `lib/`               | Interactive 3D visualizer, live Solana Corridor Explorer, and TypeScript DePIN client utilities                     |
+| Operator console & digital twin | `app/`, `components/`, `lib/`               | Interactive 3D visualizer, validated radar stream client, Solana explorer, and TypeScript DePIN utilities           |
+| Live telemetry gateway          | `qvet_demo/telemetry/stream_server.py`      | RFC 6455 handshake, 10 Hz privacy-safe snapshots, physical radar state, deterministic replay                        |
 
 ## Perception pipeline
 
@@ -55,6 +56,12 @@ The implementation is split into independent packages so that heavy perception o
 - azimuth and elevation in radians
 - radial Doppler velocity in meters per second
 - radar cross section and signal-to-noise ratio
+
+`TiMmWavePacketDecoder` validates the TI synchronization word, fixed frame header, declared packet length, TLV boundaries, object counts, Cartesian point records, side information, and optional QVET RCS extension before creating a `RadarFrame`. Corrupt or truncated packets are rejected before entering perception. `TiSerialPacketSource` frames an asynchronous UART byte stream, while `TiUdpPacketSource` accepts one complete packet per Ethernet datagram.
+
+`CanRadarDecoder` accepts Linux SocketCAN records from Classical CAN or CAN FD. CAN FD carries a complete target in one frame. Classical CAN uses paired kinematic and quality frames keyed by target ID. The QVET CAN target profile covers range, azimuth, elevation, Doppler velocity, SNR, and RCS; field integrations map the radar vendor's governed DBC into this profile. `SocketCanRadarSource` preserves the Linux 16-byte CAN and 72-byte CAN FD ABI boundaries.
+
+`RadarIngestDriver` stores decoded packets in a fixed-capacity circular deque. It counts sequence gaps reported by the sensor separately from local overwrites caused by a slow consumer. The ingest path performs no polling sleep and supports a 100 Hz producer. `SyntheticRadarFrameSource` supplies seeded heavy-rain clutter at the same 100 Hz boundary when physical transport is absent.
 
 `RadarDbscan` rejects configurable low-SNR, ground-level, and out-of-range returns before deterministic density clustering. `MultiObjectTracker` estimates `[x, y, vx, vy]` with a four-state Kalman filter. It supports constant-velocity and constant-turn-rate prediction and exposes the lifecycle `tentative -> confirmed -> coasted -> deleted`.
 
@@ -162,6 +169,12 @@ Each registered node records bonded collateral, verified-epoch uptime credits, a
 
 The web corridor explorer uses the same account layout and canonical SHA-256 rules. Demo Replay provides deterministic edge payloads for one-click root recomputation. Devnet Live polls confirmed program accounts and their latest transaction signatures without importing signer code into the browser.
 
+## Commissioning preflight and live digital twin
+
+`qvet preflight --field` runs six isolated gates: radar link metadata, volatile optical memory, cabinet GPIO and SDLC loopback, adjacent-node UDP latency, Solana confirmed-slot latency, and MMU conflict rejection. Every gate records measurements plus an explicit evidence mode. The canonical report is signed with Ed25519 and written to `outputs/preflight_report.json`; signature verification fails if any measurement or status changes.
+
+`DigitalTwinStreamServer` uses `asyncio.start_server` to complete an RFC 6455 browser handshake and broadcast compact JSON snapshots at 10 Hz. Each snapshot contains only transformed target coordinates, scalar velocity, active signal phase, and normalized corridor pressure. `RadarTelemetryState` accepts a parsed `RadarFrame`, never a raw packet or camera buffer. The React client validates the schema and every numeric target field before updating either the 3D node scene or city-mesh radar view. A failed local connection transitions visibly to seeded deterministic replay.
+
 For city-scale epochs, `CorridorMerkleTree` sorts node leaves by node ID, hashes each node ID and 32-byte state root with a leaf domain, and hashes child pairs with a distinct parent domain. Odd levels duplicate the final hash. Python and TypeScript implement the same construction and verify inclusion paths against one 32-byte corridor root. The mock Solana ledger records the aggregate root, node count, epoch, confirmed signature, and slot for deterministic offline demonstrations.
 
 ### Proof of Traffic settlement
@@ -180,6 +193,9 @@ A state discrepancy or invalid transition claim makes the affected proof ineligi
 | Conflicting detector-rack phase request         | Reject before changing GPIO or BIU outputs                                           |
 | Solana RPC or network unavailable               | Continue traffic control locally and queue the audit record outside the control loop |
 | Malformed gossip packet                         | Reject before it enters peer state                                                   |
+| Malformed or truncated radar packet             | Reject before it enters the circular perception buffer                               |
+| Radar producer outpaces consumer                | Overwrite the oldest bounded entry and increment local overflow telemetry            |
+| Digital-twin stream unavailable                 | Keep edge operation unchanged and render deterministic browser replay                |
 | Commitment payload changed                      | Local audit returns the mismatched digest name and a nonzero CLI status              |
 
 ## Authoritative references
@@ -192,6 +208,11 @@ A state discrepancy or invalid transition claim makes the affected proof ineligi
 - Solana SPL Token burn semantics: https://solana.com/docs/tokens/basics/burn-tokens
 - Helium burn-and-mint model: https://docs.helium.com/tokens/hnt-token/
 - Hivemapper reward types: https://docs.hivemapper.com/honey-token/earning-honey/reward-types/
+- TI mmWave TLV packet and point-cloud format: https://software-dl.ti.com/ra-processors/esd/MMWAVE-L-SDK/05_04_00_01/exports/api_guide_xwrL64xx/MMWAVE_DEMO.html
+- Linux SocketCAN and CAN FD userspace ABI: https://docs.kernel.org/networking/can.html
+- WebSocket browser API and connection lifecycle: https://developer.mozilla.org/en-US/docs/Web/API/WebSocket/WebSocket
+- Python asynchronous stream server API: https://docs.python.org/3/library/asyncio-stream.html#asyncio.start_server
+- Solana `getSlot` RPC method: https://solana.com/docs/rpc/http/getslot
 
 ## Related documentation
 

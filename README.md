@@ -60,6 +60,10 @@ Selected 60-second epoch state
 | GPIO relay, BIU frame, and MMU cabinet loopback adapter  | Implemented with accelerated 72-hour HIL         |
 | Proof of Traffic reward and slash settlement model       | Implemented with exact atomic-unit accounting    |
 | Municipal license buy-and-burn model                     | Implemented as deterministic economic simulation |
+| TI mmWave TLV and CAN/CAN FD radar packet ingestion      | Implemented and unit tested                      |
+| Bounded 100 Hz radar ring buffer and drop accounting     | Implemented and unit tested                      |
+| Signed six-gate field commissioning report               | Implemented with bench and field evidence modes  |
+| 10 Hz WebSocket digital-twin telemetry gateway           | Implemented with deterministic radar fallback    |
 
 ## Repository layout
 
@@ -68,14 +72,14 @@ app/ and components/                    Next.js Digital Twin & Operator Console 
 lib/solana/                             TypeScript commitment and PDA utilities
 qvet_demo/decision_engine/              Max-pressure, green wave, MARL, SUMO adapter
 qvet_demo/decision_engine/asi/          Four-tier edge, corridor, and macro control
-qvet_demo/perception/radar/             Point clouds, DBSCAN, EKF, synthetic streams
+qvet_demo/perception/radar/             Physical packet drivers, point clouds, DBSCAN, EKF, synthetic streams
 qvet_demo/perception/fusion/            Metadata fusion and volatile-frame boundary
 qvet_demo/network/                      Corridor messages, peer health, UDP gossip
 qvet_demo/network/mesh/                 City graphs, signed gossip, corridor discovery
 qvet_demo/integration/ntcip/            OIDs, SNMP/UDP transport, safety gateway
 qvet_demo/integration/hardware/         GPIO contacts, BIU frames, MMU interlock, HIL
 qvet_demo/simulation/                   SUMO scenarios and runners
-qvet_demo/telemetry/                    Metrics, Solana attestation, Proof of Traffic
+qvet_demo/telemetry/                    Live stream, metrics, Solana attestation, Proof of Traffic
 solana/programs/qvet_protocol/          Anchor on-chain protocol
 tests/                                  Python, Solana client, and browser tests
 ```
@@ -126,11 +130,17 @@ python -m qvet_demo.cli.qvet solana commit-corridor --nodes 16 --artifact output
 python -m qvet_demo.cli.qvet hil run --hours 72 --fail-safe-check
 python -m qvet_demo.cli.qvet calibrate --mounting-height 7.0 --auto-align --output outputs/calibration_profile.json
 python -m qvet_demo.cli.qvet tokenomics simulate --nodes 64 --epochs 1440 --municipal-burn 500
+python -m qvet_demo.cli.qvet preflight --field --simulated-sensor --rpc mock://localnet --output outputs/preflight_report.json
+python -m qvet_demo.cli.qvet stream --port 8765 --scenario 4x4 --simulated-sensor
 ```
 
 `4x4` is a stable CLI alias for the short 4x4 grid scenario. Adaptive mode is the default. Every simulation uses the scenario seed unless an explicit seed is supplied.
 
 The `qvet solana` command also accepts HTTP RPC endpoints and a local Solana CLI keypair path for devnet, testnet, or local validators. Every live transaction is simulated with signature verification before submission. `--mock` persists deterministic confirmed records in `outputs/solana_mock_ledger.json`; `--dry-run` builds the same operation without changing the ledger.
+
+`qvet preflight --field` executes the sensor link, optical zeroization, cabinet loopback, peer gossip, confirmed-slot RPC, and MMU interlock gates. It writes an Ed25519-signed `qvet.field-preflight.v1` artifact. A commissioning-loopback run can pass all functional gates while retaining `fieldReady: false`; hardware evidence from the radar, camera, and live RPC gates is required for field-ready status.
+
+`qvet stream` binds a local WebSocket endpoint and broadcasts transformed radar targets, active phase, and normalized corridor pressure at 10 Hz. Use `--radar-udp-host` and `--radar-udp-port` for a physical TI packet feed. Without an attached sensor, the gateway uses the seeded adverse-weather radar generator at 100 Hz and downsamples its privacy-safe state for the browser stream.
 
 ## Web application
 
@@ -141,6 +151,8 @@ npm run dev
 The browser application is built with Next.js 16.2.10 and React 19.2.7. It remains isolated from Python, OpenCV, SUMO, and controller transports.
 
 The corridor explorer reads the public Solana devnet RPC by default. Set `NEXT_PUBLIC_QVET_SOLANA_RPC_URL` to a browser-accessible RPC endpoint when operating a dedicated devnet gateway. This value is public configuration and must not contain credentials.
+
+The QVET Node and City Mesh visualizers expose a keyboard-operable Live Radar Feed toggle. The browser attempts `ws://localhost:8765`, validates every telemetry field before rendering it, and switches to deterministic replay when the local edge gateway is unavailable. Raw point-cloud packets and camera buffers never cross this interface.
 
 ## Validation
 
@@ -158,7 +170,7 @@ python -m qvet_demo.cli.qvet --help
 python -m qvet_demo.cli.qvet simulate --scenario 4x4 --duration 60
 ```
 
-The Python tests cover pressure math, spillback, progression windows, replay determinism, decentralized policies, radar generation, clustering, tracking, ground-plane calibration, sensor fusion, privacy zeroization, NTCIP safety, cabinet GPIO and BIU loopback, watchdog fallback, corridor message health, Proof of Traffic settlement, CLI compatibility, and Solana hash parity.
+The Python tests cover pressure math, spillback, progression windows, replay determinism, decentralized policies, TI TLV and CAN radar packet decoding, 100 Hz fallback generation, bounded ingest buffering, clustering, tracking, ground-plane calibration, sensor fusion, privacy zeroization, signed commissioning reports, WebSocket framing, NTCIP safety, cabinet GPIO and BIU loopback, watchdog fallback, corridor message health, Proof of Traffic settlement, CLI compatibility, and Solana hash parity.
 
 ## Solana commitment contract
 
