@@ -393,6 +393,13 @@ test.describe("production delivery", () => {
     await expect(cityMesh).toContainText(
       "One city. Autonomous at every intersection.",
     );
+    const meshLiveFeed = cityMesh.getByRole("button", {
+      name: "Live Radar Feed",
+    });
+    await expect(meshLiveFeed).toHaveAttribute("aria-pressed", "false");
+    await meshLiveFeed.click();
+    await expect(meshLiveFeed).toHaveAttribute("aria-pressed", "true");
+    await expect(cityMesh).toContainText(/Live sensor link|Replay fallback/);
     await cityMesh
       .getByRole("button", { name: "City Mesh Network View" })
       .click();
@@ -607,6 +614,14 @@ test.describe("production delivery", () => {
     await expect(experience).toHaveAttribute("data-ready", "true", {
       timeout: 20_000,
     });
+
+    const liveFeed = experience.getByRole("button", {
+      name: "Live Radar Feed",
+    });
+    await expect(liveFeed).toHaveAttribute("aria-pressed", "false");
+    await liveFeed.click();
+    await expect(liveFeed).toHaveAttribute("aria-pressed", "true");
+    await expect(experience).toContainText(/Live sensor link|Replay fallback/);
 
     const reset = page.locator('button[aria-label="Reset QVET Node view"]');
     await reset.click();

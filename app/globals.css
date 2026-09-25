@@ -987,6 +987,35 @@ h3 {
   display: flex;
 }
 
+.node-experience__feed-control {
+  align-items: center;
+  border: 1px solid var(--line);
+}
+
+.node-experience__feed-control button {
+  border-left: 0;
+  color: var(--muted);
+  font-size: 0.6875rem;
+  letter-spacing: 0.045em;
+  text-transform: uppercase;
+}
+
+.node-experience__feed-control button[aria-pressed="true"] {
+  background: var(--white);
+  color: var(--black);
+}
+
+.node-experience__feed-control span {
+  border-left: 1px solid var(--line);
+  color: var(--quiet);
+  font-family: var(--font-technical);
+  font-size: 0.6875rem;
+  letter-spacing: 0.04em;
+  padding: 0.7rem 0.8rem;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
 .node-experience__controls button {
   background: transparent;
   border: 0;
@@ -1571,6 +1600,28 @@ h3 {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
+.city-mesh__live-control {
+  align-items: stretch;
+  border: 1px solid var(--line-light);
+  display: flex;
+  flex-direction: column;
+}
+
+.city-mesh .city-mesh__live-control button {
+  min-height: 2.8rem;
+}
+
+.city-mesh__live-control span {
+  border-top: 1px solid var(--line-light);
+  color: var(--quiet);
+  font-family: var(--font-technical);
+  font-size: 0.6875rem;
+  letter-spacing: 0.04em;
+  padding: 0.45rem 0.7rem;
+  text-align: center;
+  text-transform: uppercase;
+}
+
 .city-mesh button {
   background: transparent;
   border: 0;
@@ -1667,6 +1718,9 @@ h3 {
 .city-mesh__radar .city-mesh__track {
   fill: var(--white);
   stroke: var(--white);
+  transition:
+    cx 100ms linear,
+    cy 100ms linear;
 }
 
 .city-mesh__telemetry {
@@ -2105,6 +2159,10 @@ h3 {
 
   .city-mesh__modes {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .city-mesh__live-control {
+    width: 100%;
   }
 
   .city-mesh__modes button + button {
@@ -4599,6 +4657,15 @@ h3 {
     align-items: flex-start;
     flex-wrap: wrap;
     gap: 1rem;
+  }
+
+  .node-experience__feed-control {
+    order: 3;
+    width: 100%;
+  }
+
+  .node-experience__feed-control button {
+    flex: 1;
   }
 
   .node-experience__controls > p {

@@ -2,6 +2,12 @@
 
 import { useMemo, useState } from "react";
 
+import {
+  radarFeedStatusLabel,
+  type LiveRadarTarget,
+  useLiveRadarFeed,
+} from "@/components/shared/useLiveRadarFeed";
+
 type VisualMode = "single" | "mesh";
 type PressureBand = "nominal" | "building" | "critical";
 
@@ -102,7 +108,11 @@ function MeshDiagram({
   );
 }
 
-function SingleNodeDiagram() {
+function SingleNodeDiagram({
+  targets,
+}: {
+  targets: readonly LiveRadarTarget[];
+}) {
   return (
     <svg
       className="city-mesh__svg city-mesh__svg--single"
@@ -116,9 +126,15 @@ function SingleNodeDiagram() {
         <circle cx="400" cy="210" r="158" />
         <line x1="170" y1="210" x2="630" y2="210" />
         <line x1="400" y1="24" x2="400" y2="396" />
-        <circle className="city-mesh__track" cx="355" cy="118" r="7" />
-        <circle className="city-mesh__track" cx="468" cy="158" r="7" />
-        <circle className="city-mesh__track" cx="326" cy="278" r="7" />
+        {targets.slice(0, 24).map((target) => (
+          <circle
+            className="city-mesh__track"
+            key={target.targetId}
+            cx={400 + target.x * 4.2}
+            cy={210 - target.y * 4.2}
+            r="5"
+          />
+        ))}
         <rect x="368" y="178" width="64" height="64" />
       </g>
     </svg>
@@ -131,10 +147,13 @@ export function CityMeshVisualizer({
   const [mode, setMode] = useState<VisualMode>(compact ? "mesh" : "single");
   const [nodeCount, setNodeCount] = useState<16 | 64>(16);
   const [emergency, setEmergency] = useState(false);
+  const [liveFeedRequested, setLiveFeedRequested] = useState(false);
+  const { snapshot, status: radarFeedStatus } =
+    useLiveRadarFeed(liveFeedRequested);
 
   return (
     <section
-      className={`city-mesh${compact ? "city-mesh--compact" : ""}`}
+      className={compact ? "city-mesh city-mesh--compact" : "city-mesh"}
       aria-labelledby={compact ? undefined : "city-mesh-title"}
       aria-label={compact ? "Authenticated city mesh snapshot" : undefined}
     >
@@ -168,10 +187,22 @@ export function CityMeshVisualizer({
             </button>
           </div>
         )}
+        <div className="city-mesh__live-control">
+          <button
+            type="button"
+            aria-pressed={liveFeedRequested}
+            onClick={() => setLiveFeedRequested((current) => !current)}
+          >
+            Live Radar Feed
+          </button>
+          <span aria-live="polite">
+            {radarFeedStatusLabel(radarFeedStatus)}
+          </span>
+        </div>
       </div>
       <div className="city-mesh__canvas">
         {mode === "single" ? (
-          <SingleNodeDiagram />
+          <SingleNodeDiagram targets={snapshot.targets} />
         ) : (
           <MeshDiagram count={nodeCount} emergency={emergency} />
         )}
@@ -180,10 +211,10 @@ export function CityMeshVisualizer({
             <b>{mode === "single" ? 1 : nodeCount}</b> active nodes
           </span>
           <span>
-            <b>18 ms</b> mesh cycle
+            <b>{snapshot.activeSignalPhase}</b> active phase
           </span>
           <span>
-            <b>Local</b> safety control
+            <b>{Math.round(snapshot.corridorPressure * 100)}%</b> pressure
           </span>
         </div>
       </div>
