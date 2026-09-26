@@ -2,19 +2,25 @@ from __future__ import annotations
 
 import asyncio
 import struct
+import tracemalloc
 import unittest
+from pathlib import Path
 
 from qvet_demo.perception.radar.hardware_driver import (
     CanRadarDecoder,
+    CanCaptureRecord,
     CanRadarFrame,
+    RadarBinaryCaptureDecoder,
     RadarIngestDriver,
     RadarPacketError,
     SyntheticRadarFrameSource,
     TiMmWavePacketDecoder,
+    TiCaptureRecord,
 )
 
 
 MAGIC_WORD = bytes((2, 1, 4, 3, 6, 5, 8, 7))
+RAW_FIXTURE = Path(__file__).parent / "fixtures" / "radar_packets_raw.bin"
 
 
 def build_ti_packet(frame_number: int, *, corrupt_length: bool = False) -> bytes:
@@ -44,6 +50,65 @@ def build_ti_packet(frame_number: int, *, corrupt_length: bool = False) -> bytes
 
 
 class RadarDriverTests(unittest.TestCase):
+    def test_physical_binary_fixture_preserves_exact_ti_and_can_vectors(self) -> None:
+        capture = RadarBinaryCaptureDecoder().decode(RAW_FIXTURE.read_bytes())
+
+        self.assertEqual(len(capture.records), 4)
+        self.assertEqual(len(capture.ti_packets), 1)
+        self.assertEqual(len(capture.can_frames), 3)
+        ti_record = capture.ti_packets[0]
+        self.assertIsInstance(ti_record, TiCaptureRecord)
+        packet = TiMmWavePacketDecoder().decode(ti_record.packet)
+        self.assertEqual(packet.frame_number, 7_201)
+        self.assertEqual(packet.firmware_version, "5.5.0.2")
+        self.assertEqual(len(packet.frame.points), 2)
+        expected_ti = (
+            (18.25, -3.5, 0.75, 7.25, 21.5, 10.25),
+            (42.0, 5.25, 1.2, -2.5, 17.8, 15.5),
+        )
+        for point, expected in zip(packet.frame.points, expected_ti, strict=True):
+            x, y, z = point.cartesian
+            self.assertAlmostEqual(x, expected[0], places=4)
+            self.assertAlmostEqual(y, expected[1], places=4)
+            self.assertAlmostEqual(z, expected[2], places=4)
+            self.assertAlmostEqual(point.radial_velocity_mps, expected[3], places=4)
+            self.assertAlmostEqual(point.snr_db, expected[4], places=4)
+            self.assertAlmostEqual(point.rcs_dbsm, expected[5], places=4)
+
+        can_decoder = CanRadarDecoder()
+        targets = tuple(
+            target
+            for record in capture.can_frames
+            if isinstance(record, CanCaptureRecord)
+            for target in can_decoder.decode(record.frame)
+        )
+        self.assertEqual(tuple(target.target_id for target in targets), (41, 73))
+        self.assertAlmostEqual(targets[0].range_m, 68.4)
+        self.assertAlmostEqual(targets[0].azimuth_deg, -7.25)
+        self.assertAlmostEqual(targets[0].elevation_deg, 1.5)
+        self.assertAlmostEqual(targets[0].radial_velocity_mps, 9.1)
+        self.assertAlmostEqual(targets[0].snr_db, 22.1)
+        self.assertAlmostEqual(targets[1].range_m, 123.4)
+        self.assertAlmostEqual(targets[1].snr_db, 18.4)
+
+    def test_physical_fixture_crc_rejects_corruption_without_memory_growth(self) -> None:
+        payload = RAW_FIXTURE.read_bytes()
+        corrupted = bytearray(payload)
+        corrupted[-1] ^= 0xFF
+        decoder = RadarBinaryCaptureDecoder()
+        with self.assertRaises(RadarPacketError):
+            decoder.decode(bytes(corrupted))
+
+        tracemalloc.start()
+        for _ in range(500):
+            decoder.decode(payload)
+        baseline, _ = tracemalloc.get_traced_memory()
+        for _ in range(500):
+            decoder.decode(payload)
+        current, _ = tracemalloc.get_traced_memory()
+        tracemalloc.stop()
+        self.assertLess(current - baseline, 65_536)
+
     def test_ti_tlv_decoder_extracts_coordinates_velocity_snr_and_rcs(self) -> None:
         decoded = TiMmWavePacketDecoder().decode(build_ti_packet(41))
 

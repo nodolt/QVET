@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import socket
 import struct
+import zlib
 from collections import deque
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
@@ -30,10 +31,137 @@ CAN_KINEMATICS_PREFIX = 0x18FF5000
 CAN_QUALITY_PREFIX = 0x18FF6000
 CAN_FD_TARGET_PREFIX = 0x18FF7000
 CAN_TARGET_MASK = 0xFFFFF000
+RADAR_CAPTURE_MAGIC = b"QVETRDR1"
+RADAR_CAPTURE_HEADER = struct.Struct("<8sHHI")
+RADAR_CAPTURE_RECORD_PREFIX = struct.Struct("<4sBBHQI")
+RADAR_CAPTURE_RECORD_CRC = struct.Struct("<I")
+RADAR_CAPTURE_CAN_ENVELOPE = struct.Struct("<IBB2x")
+RADAR_CAPTURE_VERSION = 1
+RADAR_CAPTURE_MAX_RECORDS = 100_000
+RADAR_CAPTURE_MAX_PAYLOAD = TI_MAX_PACKET_BYTES
+RADAR_CAPTURE_TI_TAG = b"TITL"
+RADAR_CAPTURE_CAN_TAG = b"CAN2"
+RADAR_CAPTURE_CAN_FD_TAG = b"CANF"
 
 
 class RadarPacketError(ValueError):
     """Raised when a physical radar packet fails structural validation."""
+
+
+@dataclass(frozen=True, slots=True)
+class TiCaptureRecord:
+    timestamp_us: int
+    packet: bytes
+
+
+@dataclass(frozen=True, slots=True)
+class CanCaptureRecord:
+    frame: CanRadarFrame
+
+
+RadarCaptureRecord = TiCaptureRecord | CanCaptureRecord
+
+
+@dataclass(frozen=True, slots=True)
+class RadarBinaryCapture:
+    records: tuple[RadarCaptureRecord, ...]
+
+    @property
+    def ti_packets(self) -> tuple[TiCaptureRecord, ...]:
+        return tuple(
+            record for record in self.records if isinstance(record, TiCaptureRecord)
+        )
+
+    @property
+    def can_frames(self) -> tuple[CanCaptureRecord, ...]:
+        return tuple(
+            record for record in self.records if isinstance(record, CanCaptureRecord)
+        )
+
+
+class RadarBinaryCaptureDecoder:
+    """Decode a bounded, CRC-protected stream of TI and SocketCAN records."""
+
+    def decode(self, capture: bytes) -> RadarBinaryCapture:
+        if len(capture) < RADAR_CAPTURE_HEADER.size:
+            raise RadarPacketError("radar capture is shorter than its file header")
+        magic, version, header_size, record_count = RADAR_CAPTURE_HEADER.unpack_from(
+            capture
+        )
+        if magic != RADAR_CAPTURE_MAGIC:
+            raise RadarPacketError("radar capture preamble is invalid")
+        if version != RADAR_CAPTURE_VERSION:
+            raise RadarPacketError("radar capture version is unsupported")
+        if header_size != RADAR_CAPTURE_HEADER.size:
+            raise RadarPacketError("radar capture header size is invalid")
+        if record_count > RADAR_CAPTURE_MAX_RECORDS:
+            raise RadarPacketError("radar capture record count exceeds safety limit")
+
+        records: list[RadarCaptureRecord] = []
+        offset = header_size
+        for _ in range(record_count):
+            prefix_end = offset + RADAR_CAPTURE_RECORD_PREFIX.size
+            crc_end = prefix_end + RADAR_CAPTURE_RECORD_CRC.size
+            if crc_end > len(capture):
+                raise RadarPacketError("radar capture contains a truncated record header")
+            prefix = capture[offset:prefix_end]
+            tag, record_type, flags, reserved, timestamp_us, payload_length = (
+                RADAR_CAPTURE_RECORD_PREFIX.unpack(prefix)
+            )
+            expected_crc = RADAR_CAPTURE_RECORD_CRC.unpack_from(capture, prefix_end)[0]
+            if reserved != 0:
+                raise RadarPacketError("radar capture record reserved bits are set")
+            if payload_length > RADAR_CAPTURE_MAX_PAYLOAD:
+                raise RadarPacketError("radar capture payload exceeds safety limit")
+            payload_end = crc_end + payload_length
+            if payload_end > len(capture):
+                raise RadarPacketError("radar capture contains a truncated record payload")
+            payload = capture[crc_end:payload_end]
+            actual_crc = zlib.crc32(prefix + payload) & 0xFFFFFFFF
+            if actual_crc != expected_crc:
+                raise RadarPacketError("radar capture record CRC does not match")
+            records.append(
+                self._decode_record(tag, record_type, flags, timestamp_us, payload)
+            )
+            offset = payload_end
+        if offset != len(capture):
+            raise RadarPacketError("radar capture contains trailing bytes")
+        return RadarBinaryCapture(tuple(records))
+
+    @staticmethod
+    def _decode_record(
+        tag: bytes,
+        record_type: int,
+        flags: int,
+        timestamp_us: int,
+        payload: bytes,
+    ) -> RadarCaptureRecord:
+        if tag == RADAR_CAPTURE_TI_TAG and record_type == 1:
+            if flags != 0:
+                raise RadarPacketError("TI capture record flags are invalid")
+            TiMmWavePacketDecoder().decode(payload)
+            return TiCaptureRecord(timestamp_us, payload)
+        if tag not in (RADAR_CAPTURE_CAN_TAG, RADAR_CAPTURE_CAN_FD_TAG):
+            raise RadarPacketError("radar capture record tag is unsupported")
+        expected_type = 3 if tag == RADAR_CAPTURE_CAN_FD_TAG else 2
+        expected_fd_flag = 1 if expected_type == 3 else 0
+        if record_type != expected_type or flags != expected_fd_flag:
+            raise RadarPacketError("CAN capture record type and flags disagree")
+        if len(payload) < RADAR_CAPTURE_CAN_ENVELOPE.size:
+            raise RadarPacketError("CAN capture record is truncated")
+        arbitration_id, data_length, envelope_flags = (
+            RADAR_CAPTURE_CAN_ENVELOPE.unpack_from(payload)
+        )
+        data = payload[RADAR_CAPTURE_CAN_ENVELOPE.size :]
+        if envelope_flags != flags or data_length != len(data):
+            raise RadarPacketError("CAN capture envelope length or flags are invalid")
+        frame = CanRadarFrame(
+            arbitration_id=arbitration_id,
+            data=data,
+            timestamp_us=timestamp_us,
+            is_fd=expected_type == 3,
+        )
+        return CanCaptureRecord(frame)
 
 
 @dataclass(frozen=True, slots=True)
