@@ -1,6 +1,4 @@
 {
-  "version": "0.1.0",
-  "name": "qvet_protocol",
   "address": "QVETdeP1N1111111111111111111111111111111111",
   "metadata": {
     "name": "qvet_protocol",
@@ -10,39 +8,11 @@
   },
   "instructions": [
     {
-      "name": "initializeNetwork",
-      "discriminator": [75, 50, 251, 50, 0, 159, 20, 5],
+      "name": "challenge_commitment",
+      "discriminator": [39, 31, 213, 63, 243, 18, 71, 169],
       "accounts": [
         {
           "name": "config",
-          "writable": true,
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  110, 101, 116, 119, 111, 114, 107, 95, 99, 111, 110, 102, 105,
-                  103
-                ]
-              }
-            ]
-          }
-        },
-        { "name": "admin", "writable": true, "signer": true },
-        {
-          "name": "systemProgram",
-          "address": "11111111111111111111111111111111"
-        }
-      ],
-      "args": [{ "name": "operatorAuthority", "type": "pubkey" }]
-    },
-    {
-      "name": "registerNode",
-      "discriminator": [102, 85, 117, 114, 194, 188, 211, 168],
-      "accounts": [
-        {
-          "name": "config",
-          "writable": true,
           "pda": {
             "seeds": [
               {
@@ -56,34 +26,81 @@
           }
         },
         {
-          "name": "nodeAccount",
+          "name": "commitment",
+          "writable": true
+        },
+        {
+          "name": "node_account",
           "writable": true,
           "pda": {
             "seeds": [
-              { "kind": "const", "value": [110, 111, 100, 101] },
-              { "kind": "account", "path": "nodeSigner" }
+              {
+                "kind": "const",
+                "value": [110, 111, 100, 101]
+              },
+              {
+                "kind": "account",
+                "path": "node_account.node_pubkey",
+                "account": "NodeAccount"
+              }
             ]
           }
         },
-        { "name": "nodeSigner", "signer": true },
-        { "name": "authority", "writable": true, "signer": true },
         {
-          "name": "systemProgram",
-          "address": "11111111111111111111111111111111"
+          "name": "vault",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [118, 97, 117, 108, 116]
+              },
+              {
+                "kind": "account",
+                "path": "node_account"
+              }
+            ]
+          }
+        },
+        {
+          "name": "challenger",
+          "signer": true
+        },
+        {
+          "name": "challenger_token_account",
+          "writable": true
+        },
+        {
+          "name": "protocol_reserve",
+          "writable": true
+        },
+        {
+          "name": "stake_mint"
+        },
+        {
+          "name": "challenger_node",
+          "optional": true
+        },
+        {
+          "name": "challenger_commitment",
+          "optional": true
+        },
+        {
+          "name": "token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
         }
       ],
       "args": [
-        { "name": "hardwareIdHash", "type": { "array": ["u8", 32] } },
-        { "name": "jurisdictionId", "type": { "array": ["u8", 16] } },
-        { "name": "intersectionId", "type": { "array": ["u8", 32] } },
-        { "name": "latitudeScaled", "type": "i64" },
-        { "name": "longitudeScaled", "type": "i64" },
-        { "name": "firmwareVersion", "type": "u32" },
-        { "name": "stakeAmount", "type": "u64" }
+        {
+          "name": "conflicting_state_root",
+          "type": {
+            "array": ["u8", 32]
+          }
+        }
       ]
     },
     {
-      "name": "commitCorridorState",
+      "name": "commit_corridor_state",
       "discriminator": [135, 98, 76, 22, 86, 81, 32, 177],
       "accounts": [
         {
@@ -102,12 +119,18 @@
           }
         },
         {
-          "name": "nodeAccount",
+          "name": "node_account",
           "writable": true,
           "pda": {
             "seeds": [
-              { "kind": "const", "value": [110, 111, 100, 101] },
-              { "kind": "account", "path": "nodeSigner" }
+              {
+                "kind": "const",
+                "value": [110, 111, 100, 101]
+              },
+              {
+                "kind": "account",
+                "path": "node_signer"
+              }
             ]
           }
         },
@@ -123,28 +146,263 @@
                   101, 110, 116
                 ]
               },
-              { "kind": "account", "path": "nodeAccount" },
-              { "kind": "arg", "path": "epochIndex" }
+              {
+                "kind": "account",
+                "path": "node_account"
+              },
+              {
+                "kind": "arg",
+                "path": "epoch_index"
+              }
             ]
           }
         },
-        { "name": "nodeSigner", "signer": true },
-        { "name": "authority", "writable": true, "signer": true },
         {
-          "name": "systemProgram",
+          "name": "node_signer",
+          "signer": true
+        },
+        {
+          "name": "authority",
+          "writable": true,
+          "signer": true,
+          "relations": ["node_account"]
+        },
+        {
+          "name": "system_program",
           "address": "11111111111111111111111111111111"
         }
       ],
       "args": [
-        { "name": "epochIndex", "type": "u64" },
-        { "name": "stateRoot", "type": { "array": ["u8", 32] } },
-        { "name": "actionDigest", "type": { "array": ["u8", 32] } },
-        { "name": "telemetryDigest", "type": { "array": ["u8", 32] } },
-        { "name": "decisionRuleCode", "type": "u16" }
+        {
+          "name": "epoch_index",
+          "type": "u64"
+        },
+        {
+          "name": "state_root",
+          "type": {
+            "array": ["u8", 32]
+          }
+        },
+        {
+          "name": "action_digest",
+          "type": {
+            "array": ["u8", 32]
+          }
+        },
+        {
+          "name": "telemetry_digest",
+          "type": {
+            "array": ["u8", 32]
+          }
+        },
+        {
+          "name": "corridor_root",
+          "type": {
+            "array": ["u8", 32]
+          }
+        },
+        {
+          "name": "decision_rule_code",
+          "type": "u16"
+        }
       ]
     },
     {
-      "name": "verifyCorridorAudit",
+      "name": "initialize_network",
+      "discriminator": [75, 50, 251, 50, 0, 159, 20, 5],
+      "accounts": [
+        {
+          "name": "config",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  110, 101, 116, 119, 111, 114, 107, 95, 99, 111, 110, 102, 105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "admin",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "operator_authority",
+          "type": "pubkey"
+        },
+        {
+          "name": "stake_mint",
+          "type": "pubkey"
+        },
+        {
+          "name": "protocol_reserve",
+          "type": "pubkey"
+        }
+      ]
+    },
+    {
+      "name": "register_node",
+      "discriminator": [102, 85, 117, 114, 194, 188, 211, 168],
+      "accounts": [
+        {
+          "name": "config",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  110, 101, 116, 119, 111, 114, 107, 95, 99, 111, 110, 102, 105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "node_account",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [110, 111, 100, 101]
+              },
+              {
+                "kind": "account",
+                "path": "node_signer"
+              }
+            ]
+          }
+        },
+        {
+          "name": "vault",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [118, 97, 117, 108, 116]
+              },
+              {
+                "kind": "account",
+                "path": "node_account"
+              }
+            ]
+          }
+        },
+        {
+          "name": "stake_mint"
+        },
+        {
+          "name": "authority_stake_account",
+          "writable": true
+        },
+        {
+          "name": "node_signer",
+          "signer": true
+        },
+        {
+          "name": "authority",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "hardware_id_hash",
+          "type": {
+            "array": ["u8", 32]
+          }
+        },
+        {
+          "name": "jurisdiction_id",
+          "type": {
+            "array": ["u8", 16]
+          }
+        },
+        {
+          "name": "intersection_id",
+          "type": {
+            "array": ["u8", 32]
+          }
+        },
+        {
+          "name": "latitude_scaled",
+          "type": "i64"
+        },
+        {
+          "name": "longitude_scaled",
+          "type": "i64"
+        },
+        {
+          "name": "firmware_version",
+          "type": "u32"
+        },
+        {
+          "name": "stake_amount",
+          "type": "u64"
+        }
+      ]
+    },
+    {
+      "name": "update_node_status",
+      "discriminator": [89, 45, 26, 252, 193, 158, 117, 24],
+      "accounts": [
+        {
+          "name": "node_account",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [110, 111, 100, 101]
+              },
+              {
+                "kind": "account",
+                "path": "node_signer"
+              }
+            ]
+          }
+        },
+        {
+          "name": "node_signer",
+          "signer": true
+        },
+        {
+          "name": "authority",
+          "signer": true,
+          "relations": ["node_account"]
+        }
+      ],
+      "args": [
+        {
+          "name": "new_status",
+          "type": "u8"
+        }
+      ]
+    },
+    {
+      "name": "verify_corridor_audit",
       "discriminator": [146, 67, 183, 92, 17, 247, 117, 248],
       "accounts": [
         {
@@ -161,65 +419,68 @@
             ]
           }
         },
-        { "name": "commitment", "writable": true },
-        { "name": "nodeAccount", "writable": true },
-        { "name": "operatorAuthority", "signer": true },
-        { "name": "auditor", "signer": true }
-      ],
-      "args": [{ "name": "auditProofHash", "type": { "array": ["u8", 32] } }]
-    },
-    {
-      "name": "challengeCommitment",
-      "discriminator": [39, 31, 213, 63, 243, 18, 71, 169],
-      "accounts": [
         {
-          "name": "config",
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  110, 101, 116, 119, 111, 114, 107, 95, 99, 111, 110, 102, 105,
-                  103
-                ]
-              }
-            ]
-          }
+          "name": "commitment",
+          "writable": true
         },
-        { "name": "commitment", "writable": true },
-        { "name": "nodeAccount", "writable": true },
-        { "name": "challenger", "signer": true },
-        { "name": "slashRecipient", "writable": true },
-        { "name": "challengerNode", "optional": true }
+        {
+          "name": "node_account",
+          "writable": true
+        },
+        {
+          "name": "operator_authority",
+          "signer": true,
+          "relations": ["config"]
+        },
+        {
+          "name": "auditor",
+          "signer": true
+        }
       ],
       "args": [
         {
-          "name": "conflictingStateRoot",
-          "type": { "array": ["u8", 32] }
+          "name": "audit_proof_hash",
+          "type": {
+            "array": ["u8", 32]
+          }
         }
       ]
     },
     {
-      "name": "updateNodeStatus",
-      "discriminator": [89, 45, 26, 252, 193, 158, 117, 24],
+      "name": "verify_corridor_leaf",
+      "discriminator": [189, 46, 208, 143, 118, 225, 215, 246],
       "accounts": [
         {
-          "name": "nodeAccount",
-          "writable": true,
-          "pda": {
-            "seeds": [
-              { "kind": "const", "value": [110, 111, 100, 101] },
-              { "kind": "account", "path": "nodeSigner" }
-            ]
+          "name": "commitment"
+        }
+      ],
+      "args": [
+        {
+          "name": "leaf_hash",
+          "type": {
+            "array": ["u8", 32]
           }
         },
-        { "name": "nodeSigner", "signer": true },
-        { "name": "authority", "signer": true }
-      ],
-      "args": [{ "name": "newStatus", "type": "u8" }]
+        {
+          "name": "proof",
+          "type": {
+            "vec": {
+              "array": ["u8", 32]
+            }
+          }
+        },
+        {
+          "name": "index",
+          "type": "u32"
+        }
+      ]
     }
   ],
   "accounts": [
+    {
+      "name": "CorridorStateCommitment",
+      "discriminator": [11, 61, 216, 52, 98, 164, 157, 225]
+    },
     {
       "name": "NetworkConfig",
       "discriminator": [94, 196, 151, 231, 223, 121, 86, 163]
@@ -227,10 +488,6 @@
     {
       "name": "NodeAccount",
       "discriminator": [125, 166, 18, 146, 195, 127, 86, 220]
-    },
-    {
-      "name": "CorridorStateCommitment",
-      "discriminator": [11, 61, 216, 52, 98, 164, 157, 225]
     }
   ],
   "errors": [
@@ -239,7 +496,11 @@
       "name": "InvalidAuthority",
       "msg": "Supplied authority public key is invalid"
     },
-    { "code": 6001, "name": "ZeroHash", "msg": "Provided hash cannot be zero" },
+    {
+      "code": 6001,
+      "name": "ZeroHash",
+      "msg": "Provided hash cannot be zero"
+    },
     {
       "code": 6002,
       "name": "CounterOverflow",
@@ -292,13 +553,261 @@
     },
     {
       "code": 6012,
-      "name": "InvalidSlashRecipient",
-      "msg": "Slash recipient does not match the network operator authority"
+      "name": "InvalidStakeMint",
+      "msg": "Stake mint does not match the network configuration"
     },
     {
       "code": 6013,
-      "name": "InsufficientAccountLamports",
-      "msg": "Node account does not contain enough lamports for the slash"
+      "name": "InvalidProtocolReserve",
+      "msg": "Protocol reserve does not match the network configuration"
+    },
+    {
+      "code": 6014,
+      "name": "MissingConflictEvidence",
+      "msg": "Adjacent-node challenges require an anchored conflict commitment"
+    },
+    {
+      "code": 6015,
+      "name": "InvalidConflictEvidence",
+      "msg": "Conflict commitment does not verify the challenged epoch and root"
+    },
+    {
+      "code": 6016,
+      "name": "MerkleProofTooLong",
+      "msg": "Corridor Merkle proof exceeds the supported depth"
+    },
+    {
+      "code": 6017,
+      "name": "InvalidMerkleProof",
+      "msg": "Corridor leaf does not belong to the anchored corridor root"
+    }
+  ],
+  "types": [
+    {
+      "name": "CorridorStateCommitment",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "node_account",
+            "type": "pubkey"
+          },
+          {
+            "name": "epoch_index",
+            "type": "u64"
+          },
+          {
+            "name": "timestamp",
+            "type": "i64"
+          },
+          {
+            "name": "slot",
+            "type": "u64"
+          },
+          {
+            "name": "state_root",
+            "type": {
+              "array": ["u8", 32]
+            }
+          },
+          {
+            "name": "action_digest",
+            "type": {
+              "array": ["u8", 32]
+            }
+          },
+          {
+            "name": "telemetry_digest",
+            "type": {
+              "array": ["u8", 32]
+            }
+          },
+          {
+            "name": "corridor_root",
+            "type": {
+              "array": ["u8", 32]
+            }
+          },
+          {
+            "name": "decision_rule_code",
+            "type": "u16"
+          },
+          {
+            "name": "is_verified",
+            "type": "bool"
+          },
+          {
+            "name": "verified_by",
+            "type": "pubkey"
+          },
+          {
+            "name": "verified_at",
+            "type": "i64"
+          },
+          {
+            "name": "challenge_count",
+            "type": "u16"
+          },
+          {
+            "name": "challenged_root",
+            "type": {
+              "array": ["u8", 32]
+            }
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          },
+          {
+            "name": "reserved",
+            "type": {
+              "array": ["u8", 16]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "NetworkConfig",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "admin",
+            "type": "pubkey"
+          },
+          {
+            "name": "operator_authority",
+            "type": "pubkey"
+          },
+          {
+            "name": "stake_mint",
+            "type": "pubkey"
+          },
+          {
+            "name": "protocol_reserve",
+            "type": "pubkey"
+          },
+          {
+            "name": "total_registered_nodes",
+            "type": "u64"
+          },
+          {
+            "name": "total_commitments",
+            "type": "u64"
+          },
+          {
+            "name": "created_at",
+            "type": "i64"
+          },
+          {
+            "name": "version",
+            "type": "u16"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          },
+          {
+            "name": "reserved",
+            "type": {
+              "array": ["u8", 32]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "NodeAccount",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "authority",
+            "type": "pubkey"
+          },
+          {
+            "name": "node_pubkey",
+            "type": "pubkey"
+          },
+          {
+            "name": "hardware_id_hash",
+            "type": {
+              "array": ["u8", 32]
+            }
+          },
+          {
+            "name": "jurisdiction_id",
+            "type": {
+              "array": ["u8", 16]
+            }
+          },
+          {
+            "name": "intersection_id",
+            "type": {
+              "array": ["u8", 32]
+            }
+          },
+          {
+            "name": "latitude_scaled",
+            "type": "i64"
+          },
+          {
+            "name": "longitude_scaled",
+            "type": "i64"
+          },
+          {
+            "name": "firmware_version",
+            "type": "u32"
+          },
+          {
+            "name": "status",
+            "type": "u8"
+          },
+          {
+            "name": "total_epochs_recorded",
+            "type": "u64"
+          },
+          {
+            "name": "last_epoch_timestamp",
+            "type": "i64"
+          },
+          {
+            "name": "registered_at",
+            "type": "i64"
+          },
+          {
+            "name": "stake_amount",
+            "type": "u64"
+          },
+          {
+            "name": "stake_mint",
+            "type": "pubkey"
+          },
+          {
+            "name": "uptime_credits",
+            "type": "u64"
+          },
+          {
+            "name": "slash_count",
+            "type": "u32"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          },
+          {
+            "name": "vault_bump",
+            "type": "u8"
+          },
+          {
+            "name": "reserved",
+            "type": {
+              "array": ["u8", 32]
+            }
+          }
+        ]
+      }
     }
   ]
 }
