@@ -57,6 +57,29 @@ function parentDigest(left: Uint8Array, right: Uint8Array): Uint8Array {
   return computeSha256Digest(concat([NODE_DOMAIN, left, right]));
 }
 
+export function verifyCorridorLeafHash(
+  leafHash: Uint8Array,
+  proof: readonly Uint8Array[],
+  index: number,
+  expectedRoot: Uint8Array,
+): boolean {
+  if (leafHash.length !== 32 || expectedRoot.length !== 32) return false;
+  if (!Number.isSafeInteger(index) || index < 0 || proof.length > 32) {
+    return false;
+  }
+  let digest = leafHash;
+  let cursor = index;
+  for (const sibling of proof) {
+    if (sibling.length !== 32) return false;
+    digest =
+      cursor % 2 === 0
+        ? parentDigest(digest, sibling)
+        : parentDigest(sibling, digest);
+    cursor = Math.floor(cursor / 2);
+  }
+  return toHex(digest) === toHex(expectedRoot);
+}
+
 export class CorridorMerkleTree {
   readonly leaves: readonly CorridorMerkleLeaf[];
   readonly root: Uint8Array;
@@ -106,6 +129,16 @@ export class CorridorMerkleTree {
       index = Math.floor(index / 2);
     }
     return proof;
+  }
+
+  leafHashFor(nodeId: string): Uint8Array {
+    const index = this.leaves.findIndex((leaf) => leaf.nodeId === nodeId);
+    if (index < 0) throw new RangeError(`Merkle leaf not found: ${nodeId}`);
+    return this.levels[0][index].slice();
+  }
+
+  proofHashesFor(nodeId: string): readonly Uint8Array[] {
+    return this.proofFor(nodeId).map((step) => fromHex(step.sibling));
   }
 
   static verifyProof(

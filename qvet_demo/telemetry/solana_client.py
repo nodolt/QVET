@@ -30,8 +30,12 @@ PROGRAM_ID: Final = Pubkey.from_string("QVETdeP1N1111111111111111111111111111111
 NETWORK_CONFIG_SEED: Final = b"network_config"
 NODE_SEED: Final = b"node"
 STATE_COMMITMENT_SEED: Final = b"state_commitment"
+VAULT_SEED: Final = b"vault"
 CONFIRMED_COMMITMENT: Final = "confirmed"
 DEFAULT_STAKE_LAMPORTS: Final = 2_000_000
+TOKEN_PROGRAM_ID: Final = Pubkey.from_string(
+    "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+)
 
 JsonValue: TypeAlias = (
     None | bool | int | float | str | list["JsonValue"] | dict[str, "JsonValue"]
@@ -95,6 +99,27 @@ def derive_commitment_pda(node_account: Pubkey, epoch_index: int) -> Pubkey:
     )[0]
 
 
+def derive_vault_pda(node_account: Pubkey) -> Pubkey:
+    return Pubkey.find_program_address(
+        [VAULT_SEED, bytes(node_account)], PROGRAM_ID
+    )[0]
+
+
+@dataclass(frozen=True, slots=True)
+class SlashDistribution:
+    total: int
+    challenger_bounty: int
+    protocol_reserve: int
+
+
+def split_slash_amount(vault_balance: int) -> SlashDistribution:
+    if vault_balance <= 0:
+        raise ValueError("vault balance must be positive")
+    total = max(vault_balance * 2_000 // 10_000, 1)
+    challenger_bounty = total * 2_000 // 10_000
+    return SlashDistribution(total, challenger_bounty, total - challenger_bounty)
+
+
 @dataclass(frozen=True, slots=True)
 class TransactionReceipt:
     signature: str
@@ -122,6 +147,7 @@ class CorridorCommitmentAccount:
     state_root: str
     action_digest: str
     telemetry_digest: str
+    corridor_root: str
     decision_rule_code: int
     is_verified: bool
     verified_by: str
@@ -133,7 +159,7 @@ class CorridorCommitmentAccount:
 
 def decode_corridor_commitment(data: bytes) -> CorridorCommitmentAccount:
     expected = _anchor_discriminator("account", "CorridorStateCommitment")
-    minimum_size = 238
+    minimum_size = 270
     if len(data) < minimum_size:
         raise ValueError(
             f"commitment account data must be at least {minimum_size} bytes"
@@ -150,13 +176,14 @@ def decode_corridor_commitment(data: bytes) -> CorridorCommitmentAccount:
         state_root=data[64:96].hex(),
         action_digest=data[96:128].hex(),
         telemetry_digest=data[128:160].hex(),
-        decision_rule_code=struct.unpack_from("<H", data, 160)[0],
-        is_verified=bool(data[162]),
-        verified_by=str(Pubkey.from_bytes(data[163:195])),
-        verified_at=struct.unpack_from("<q", data, 195)[0],
-        challenge_count=struct.unpack_from("<H", data, 203)[0],
-        challenged_root=data[205:237].hex(),
-        bump=data[237],
+        corridor_root=data[160:192].hex(),
+        decision_rule_code=struct.unpack_from("<H", data, 192)[0],
+        is_verified=bool(data[194]),
+        verified_by=str(Pubkey.from_bytes(data[195:227])),
+        verified_at=struct.unpack_from("<q", data, 227)[0],
+        challenge_count=struct.unpack_from("<H", data, 235)[0],
+        challenged_root=data[237:269].hex(),
+        bump=data[269],
     )
 
 
@@ -219,6 +246,8 @@ class SolanaProtocolClient:
         latitude_scaled: int = 0,
         longitude_scaled: int = 0,
         firmware_version: int = 1,
+        stake_mint: str | None = None,
+        authority_stake_account: str | None = None,
     ) -> TransactionReceipt:
         if stake_amount <= 0:
             raise ValueError("stake_amount must be greater than zero")
@@ -233,12 +262,20 @@ class SolanaProtocolClient:
                 "nodePubkey": str(node_pubkey),
                 "nodePda": str(node_pda),
                 "stakeAmount": stake_amount,
+                "vaultPda": str(derive_vault_pda(node_pda)),
             }
             return self._mock_register(payload)
 
         keypair = self._load_keypair(keypair_path)
+        if stake_mint is None or authority_stake_account is None:
+            raise ValueError(
+                "--stake-mint and --stake-token-account are required for live registration"
+            )
+        parsed_stake_mint = Pubkey.from_string(stake_mint)
+        parsed_stake_account = Pubkey.from_string(authority_stake_account)
         node_pubkey = keypair.pubkey()
         node_pda = derive_node_pda(node_pubkey)
+        vault_pda = derive_vault_pda(node_pda)
         hardware_id_hash = hashlib.sha256(
             f"{intersection_id}:{node_pubkey}".encode("utf-8")
         ).digest()
@@ -260,8 +297,12 @@ class SolanaProtocolClient:
             [
                 AccountMeta(derive_network_config_pda(), False, True),
                 AccountMeta(node_pda, False, True),
+                AccountMeta(vault_pda, False, True),
+                AccountMeta(parsed_stake_mint, False, False),
+                AccountMeta(parsed_stake_account, False, True),
                 AccountMeta(node_pubkey, True, False),
                 AccountMeta(node_pubkey, True, True),
+                AccountMeta(TOKEN_PROGRAM_ID, False, False),
                 AccountMeta(SYSTEM_PROGRAM_ID, False, False),
             ],
         )
@@ -306,6 +347,9 @@ class SolanaProtocolClient:
                 "stateRoot": cast(str, artifact["stateRoot"]),
                 "actionDigest": cast(str, artifact["actionDigest"]),
                 "telemetryDigest": cast(str, artifact["telemetryDigest"]),
+                "corridorRoot": cast(
+                    str, artifact.get("corridorRoot", artifact["stateRoot"])
+                ),
                 "decisionRuleCode": cast(int, artifact.get("decisionRuleCode", 1)),
             }
             return self._mock_commit(payload)
@@ -324,6 +368,10 @@ class SolanaProtocolClient:
                 _digest32(artifact.get("stateRoot"), "stateRoot"),
                 _digest32(artifact.get("actionDigest"), "actionDigest"),
                 _digest32(artifact.get("telemetryDigest"), "telemetryDigest"),
+                _digest32(
+                    artifact.get("corridorRoot", artifact.get("stateRoot")),
+                    "corridorRoot",
+                ),
                 struct.pack("<H", rule_code),
             )
         )

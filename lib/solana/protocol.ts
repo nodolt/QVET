@@ -6,8 +6,34 @@ import {
   type NodeAccount,
 } from "./types.ts";
 
-const NODE_ACCOUNT_SIZE = 250;
-const COMMITMENT_ACCOUNT_SIZE = 254;
+const NODE_ACCOUNT_SIZE = 283;
+const COMMITMENT_ACCOUNT_SIZE = 286;
+
+const SLASH_BASIS_POINTS = BigInt(2_000);
+const CHALLENGER_BOUNTY_BASIS_POINTS = BigInt(2_000);
+const BASIS_POINTS_DENOMINATOR = BigInt(10_000);
+
+export interface SlashDistribution {
+  total: bigint;
+  challengerBounty: bigint;
+  protocolReserve: bigint;
+}
+
+export function splitSlashAmount(vaultBalance: bigint): SlashDistribution {
+  if (vaultBalance <= BigInt(0)) {
+    throw new RangeError("vault balance must be positive");
+  }
+  const proportional =
+    (vaultBalance * SLASH_BASIS_POINTS) / BASIS_POINTS_DENOMINATOR;
+  const total = proportional > BigInt(0) ? proportional : BigInt(1);
+  const challengerBounty =
+    (total * CHALLENGER_BOUNTY_BASIS_POINTS) / BASIS_POINTS_DENOMINATOR;
+  return {
+    total,
+    challengerBounty,
+    protocolReserve: total - challengerBounty,
+  };
+}
 
 function assertBytes(value: Uint8Array, size: number, field: string): void {
   if (value.length !== size)
@@ -127,9 +153,9 @@ export function decodeNodeAccount(data: Uint8Array): NodeAccount {
   return {
     authority: readPublicKey(data, 8),
     nodePubkey: readPublicKey(data, 40),
-    hardwareIdHash: data.slice(72, 104),
-    jurisdictionId: data.slice(104, 120),
-    intersectionId: data.slice(120, 152),
+    hardwareIdHash: Uint8Array.from(data.slice(72, 104)),
+    jurisdictionId: Uint8Array.from(data.slice(104, 120)),
+    intersectionId: Uint8Array.from(data.slice(120, 152)),
     latitudeScaled: view.getBigInt64(152, true),
     longitudeScaled: view.getBigInt64(160, true),
     firmwareVersion: view.getUint32(168, true),
@@ -138,9 +164,11 @@ export function decodeNodeAccount(data: Uint8Array): NodeAccount {
     lastEpochTimestamp: Number(view.getBigInt64(181, true)),
     registeredAt: Number(view.getBigInt64(189, true)),
     stakeAmount: view.getBigUint64(197, true),
-    uptimeCredits: view.getBigUint64(205, true),
-    slashCount: view.getUint32(213, true),
-    bump: data[217],
+    stakeMint: readPublicKey(data, 205),
+    uptimeCredits: view.getBigUint64(237, true),
+    slashCount: view.getUint32(245, true),
+    bump: data[249],
+    vaultBump: data[250],
   };
 }
 
@@ -165,15 +193,16 @@ export function decodeCorridorStateCommitmentAccount(
     epochIndex: view.getBigUint64(40, true),
     timestamp: Number(view.getBigInt64(48, true)),
     slot: view.getBigUint64(56, true),
-    stateRoot: data.slice(64, 96),
-    actionDigest: data.slice(96, 128),
-    telemetryDigest: data.slice(128, 160),
-    decisionRuleCode: view.getUint16(160, true),
-    isVerified: data[162] !== 0,
-    verifiedBy: readPublicKey(data, 163),
-    verifiedAt: Number(view.getBigInt64(195, true)),
-    challengeCount: view.getUint16(203, true),
-    challengedRoot: data.slice(205, 237),
-    bump: data[237],
+    stateRoot: Uint8Array.from(data.slice(64, 96)),
+    actionDigest: Uint8Array.from(data.slice(96, 128)),
+    telemetryDigest: Uint8Array.from(data.slice(128, 160)),
+    corridorRoot: Uint8Array.from(data.slice(160, 192)),
+    decisionRuleCode: view.getUint16(192, true),
+    isVerified: data[194] !== 0,
+    verifiedBy: readPublicKey(data, 195),
+    verifiedAt: Number(view.getBigInt64(227, true)),
+    challengeCount: view.getUint16(235, true),
+    challengedRoot: Uint8Array.from(data.slice(237, 269)),
+    bump: data[269],
   };
 }

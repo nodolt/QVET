@@ -196,6 +196,29 @@ class CorridorMerkleTree:
         }
 
 
+def verify_corridor_leaf_hash(
+    leaf_hash: bytes,
+    proof: tuple[bytes, ...],
+    index: int,
+    expected_root: bytes,
+) -> bool:
+    """Mirror the on-chain index-based corridor proof verifier."""
+    if len(leaf_hash) != 32 or len(expected_root) != 32:
+        return False
+    if index < 0 or len(proof) > 32 or any(len(sibling) != 32 for sibling in proof):
+        return False
+    digest = leaf_hash
+    cursor = index
+    for sibling in proof:
+        digest = (
+            CorridorMerkleTree._parent(digest, sibling)
+            if cursor % 2 == 0
+            else CorridorMerkleTree._parent(sibling, digest)
+        )
+        cursor //= 2
+    return digest == expected_root
+
+
 def audit_corridor_artifact(path: str | Path) -> AuditResult:
     raw = json.loads(Path(path).read_text(encoding="utf-8"))
     if not isinstance(raw, dict) or not isinstance(raw.get("leaves"), list):
