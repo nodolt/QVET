@@ -37,7 +37,13 @@ const LEDGER_RECORDS: readonly LedgerRecord[] = [
   },
 ];
 
-export function ProofOfTrafficLedger() {
+interface ProofOfTrafficLedgerProps {
+  onSelectChallenge: (nodeId: string) => void;
+}
+
+export function ProofOfTrafficLedger({
+  onSelectChallenge,
+}: ProofOfTrafficLedgerProps) {
   return (
     <div
       className="pot-ledger"
@@ -87,6 +93,14 @@ export function ProofOfTrafficLedger() {
                 data-status={record.challenge === "Clear" ? "clear" : "review"}
               >
                 {record.challenge}
+                {record.challenge === "Review open" ? (
+                  <button
+                    type="button"
+                    onClick={() => onSelectChallenge(record.node)}
+                  >
+                    Select audit
+                  </button>
+                ) : null}
               </dd>
             </div>
           </dl>

@@ -10,6 +10,10 @@ import { verifyStateRoot } from "@/lib/solana/corridor-verification";
 
 import { CityMeshVisualizer } from "./CityMeshVisualizer";
 import { ProofOfTrafficLedger } from "./ProofOfTrafficLedger";
+import {
+  SolanaWalletPanel,
+  type AuditChallengeTarget,
+} from "./SolanaWalletPanel";
 
 type ExplorerMode = "devnet" | "demo";
 type ExplorerView = "epochs" | "proof-of-traffic";
@@ -205,6 +209,8 @@ export function CorridorExplorer() {
   const [devnetEpochs, setDevnetEpochs] = useState<CorridorEpoch[]>([]);
   const [feedStatus, setFeedStatus] = useState("Demo replay loaded");
   const [verification, setVerification] = useState<Record<string, string>>({});
+  const [challengeTarget, setChallengeTarget] =
+    useState<AuditChallengeTarget | null>(null);
 
   useEffect(() => {
     if (mode !== "devnet") return;
@@ -318,6 +324,11 @@ export function CorridorExplorer() {
         </p>
       </div>
 
+      <SolanaWalletPanel
+        challengeTarget={challengeTarget}
+        onClearChallenge={() => setChallengeTarget(null)}
+      />
+
       <div
         className="corridor-explorer__tabs"
         role="tablist"
@@ -413,6 +424,19 @@ export function CorridorExplorer() {
                     <button type="button" onClick={() => void verify(record)}>
                       Verify root
                     </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setChallengeTarget({
+                          commitment: record.id,
+                          nodeAccount: record.nodePda,
+                          epochIndex: record.epochIndex,
+                          source: record.source,
+                        })
+                      }
+                    >
+                      Select for audit
+                    </button>
                     <span role="status">
                       {verification[record.id] ?? "Ready for verification"}
                     </span>
@@ -423,7 +447,21 @@ export function CorridorExplorer() {
           </div>
         </div>
       ) : (
-        <ProofOfTrafficLedger />
+        <ProofOfTrafficLedger
+          onSelectChallenge={(nodeId) => {
+            const flagged =
+              records.find(
+                (record) => record.statePayload?.intersectionId === nodeId,
+              ) ?? records.at(-1);
+            if (!flagged) return;
+            setChallengeTarget({
+              commitment: flagged.id,
+              nodeAccount: flagged.nodePda,
+              epochIndex: flagged.epochIndex,
+              source: flagged.source,
+            });
+          }}
+        />
       )}
     </section>
   );

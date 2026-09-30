@@ -3,7 +3,7 @@ import path from "node:path";
 
 import { chromium } from "@playwright/test";
 
-const viewports = [
+const allViewports = [
   [1440, 900],
   [1280, 800],
   [1024, 768],
@@ -13,6 +13,17 @@ const viewports = [
   [360, 800],
   [320, 800],
 ];
+const selectedWidths = new Set(
+  (process.env.QVET_CAPTURE_WIDTHS ?? "")
+    .split(",")
+    .map((value) => Number.parseInt(value.trim(), 10))
+    .filter(Number.isFinite),
+);
+const viewports =
+  selectedWidths.size > 0
+    ? allViewports.filter(([width]) => selectedWidths.has(width))
+    : allViewports;
+const captureScreenshots = process.env.QVET_CAPTURE_SCREENSHOTS !== "0";
 const origin = process.env.QVET_CAPTURE_ORIGIN ?? "http://127.0.0.1:3000";
 const outputDirectory = path.resolve("test-results/visual-qa");
 
@@ -53,7 +64,10 @@ try {
     });
     page.on("pageerror", (error) => errors.push(error.message));
 
-    await page.goto(origin, { waitUntil: "networkidle" });
+    await page.goto(origin, { waitUntil: "domcontentloaded" });
+    await page
+      .waitForLoadState("networkidle", { timeout: 10_000 })
+      .catch(() => undefined);
     for (const selector of [
       "#commercial-proof",
       "#technology",
@@ -270,19 +284,24 @@ try {
       );
     }
 
-    await page
-      .locator(".corridor-explorer")
-      .screenshot({
-        path: path.join(outputDirectory, `${width}x${height}.jpg`),
-        type: "jpeg",
-        quality: 76,
-        animations: "disabled",
-      })
-      .catch((error) => {
-        console.warn(
-          `${width}x${height}: screenshot skipped (${error.message})`,
-        );
-      });
+    if (captureScreenshots) {
+      await page
+        .locator(".corridor-explorer")
+        .evaluate((element) => element.scrollIntoView({ block: "start" }));
+      await page.waitForTimeout(100);
+      await page
+        .screenshot({
+          path: path.join(outputDirectory, `${width}x${height}.jpg`),
+          type: "jpeg",
+          quality: 76,
+          animations: "disabled",
+        })
+        .catch((error) => {
+          console.warn(
+            `${width}x${height}: screenshot skipped (${error.message})`,
+          );
+        });
+    }
     console.log(`${width}x${height}: ${JSON.stringify(layout)}`);
     await page.close();
   }

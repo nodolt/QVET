@@ -1890,6 +1890,187 @@ h3 {
   text-align: right;
 }
 
+.solana-wallet {
+  border-top: 1px solid var(--line);
+}
+
+.solana-wallet__identity {
+  align-items: center;
+  display: flex;
+  gap: 2rem;
+  justify-content: space-between;
+  padding: 1rem clamp(1.5rem, 2.5vw, 2.25rem);
+}
+
+.solana-wallet__identity h5 {
+  font-size: clamp(1.15rem, 1.8vw, 1.6rem);
+  line-height: 1.15;
+  margin-top: 0.45rem;
+}
+
+.solana-wallet__connected,
+.solana-wallet__connect {
+  align-items: stretch;
+  display: flex;
+  min-width: 0;
+  position: relative;
+}
+
+.solana-wallet__connected > span,
+.solana-wallet__connected > strong {
+  align-items: center;
+  border: 1px solid var(--line-light);
+  display: flex;
+  font-family: var(--font-technical);
+  font-size: 0.6875rem;
+  font-weight: 400;
+  letter-spacing: 0.04em;
+  padding: 0.65rem 0.8rem;
+  text-transform: uppercase;
+}
+
+.solana-wallet__connected > strong {
+  border-left: 0;
+  color: var(--muted);
+}
+
+.solana-wallet button,
+.pot-ledger__row button {
+  background: transparent;
+  border: 1px solid var(--line-light);
+  border-radius: 0;
+  color: var(--white);
+  cursor: pointer;
+  font-family: var(--font-technical);
+  font-size: 0.6875rem;
+  letter-spacing: 0.05em;
+  min-height: 2.75rem;
+  padding: 0.65rem 0.85rem;
+  text-transform: uppercase;
+}
+
+.solana-wallet button:disabled {
+  color: var(--quiet);
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.solana-wallet__connected button {
+  border-left: 0;
+}
+
+.solana-wallet__menu {
+  background: var(--black);
+  border: 1px solid var(--line-light);
+  display: grid;
+  min-width: 13rem;
+  position: absolute;
+  right: 0;
+  top: calc(100% + 0.4rem);
+  z-index: 5;
+}
+
+.solana-wallet__menu button {
+  border: 0;
+  text-align: left;
+}
+
+.solana-wallet__menu button + button,
+.solana-wallet__menu p + button {
+  border-top: 1px solid var(--line-light);
+}
+
+.solana-wallet__menu p {
+  color: var(--quiet);
+  font-size: 0.8rem;
+  line-height: 1.45;
+  margin: 0;
+  padding: 0.8rem;
+}
+
+.solana-wallet__telemetry {
+  border-top: 1px solid var(--line);
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin: 0;
+}
+
+.solana-wallet__telemetry > div {
+  min-width: 0;
+  padding: 0.8rem 1rem;
+}
+
+.solana-wallet__telemetry > div + div {
+  border-left: 1px solid var(--line);
+}
+
+.solana-wallet__telemetry dt,
+.solana-wallet__telemetry dd,
+.solana-wallet__actions span,
+.solana-wallet__status {
+  font-family: var(--font-technical);
+  font-size: 0.6875rem;
+  letter-spacing: 0.04em;
+  line-height: 1.45;
+  text-transform: uppercase;
+}
+
+.solana-wallet__telemetry dt {
+  color: var(--quiet);
+  margin-bottom: 0.3rem;
+}
+
+.solana-wallet__telemetry dd {
+  color: var(--white);
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.solana-wallet__actions {
+  align-items: center;
+  border-top: 1px solid var(--line);
+  display: flex;
+  gap: 0.75rem;
+  padding: 0.8rem clamp(1.5rem, 2.5vw, 2.25rem);
+}
+
+.solana-wallet__actions span {
+  color: var(--quiet);
+  margin-left: auto;
+  text-align: right;
+}
+
+.solana-wallet__review {
+  border-top: 1px solid var(--line);
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: minmax(9rem, 0.6fr) minmax(18rem, 2fr) auto;
+  padding: 1rem clamp(1.5rem, 2.5vw, 2.25rem);
+}
+
+.solana-wallet__review ul {
+  color: var(--muted);
+  font-family: var(--font-technical);
+  font-size: 0.6875rem;
+  line-height: 1.65;
+  list-style: none;
+  margin: 0;
+  overflow-wrap: anywhere;
+  padding: 0;
+}
+
+.solana-wallet__review > div {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.solana-wallet__status {
+  border-top: 1px solid var(--line);
+  color: var(--quiet);
+  margin: 0;
+  padding: 0.7rem clamp(1.5rem, 2.5vw, 2.25rem);
+}
+
 .corridor-explorer__tabs {
   border-top: 1px solid var(--line);
   display: grid;
@@ -2004,6 +2185,13 @@ h3 {
 
 .pot-ledger__row dd[data-status="review"]::before {
   background: var(--pressure-building);
+}
+
+.pot-ledger__row button {
+  display: block;
+  margin-top: 0.55rem;
+  min-height: 2rem;
+  padding: 0.35rem 0.5rem;
 }
 
 .pot-ledger__footnote {
@@ -2216,6 +2404,65 @@ h3 {
     text-align: left;
   }
 
+  .solana-wallet__identity {
+    align-items: stretch;
+    flex-direction: column;
+    padding: 1rem;
+  }
+
+  .solana-wallet__connected,
+  .solana-wallet__connect,
+  .solana-wallet__connect > button {
+    width: 100%;
+  }
+
+  .solana-wallet__connected > span,
+  .solana-wallet__connected > strong,
+  .solana-wallet__connected > button {
+    flex: 1 1 0;
+    justify-content: center;
+  }
+
+  .solana-wallet__menu {
+    left: 0;
+    min-width: 0;
+    right: 0;
+  }
+
+  .solana-wallet__telemetry {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .solana-wallet__telemetry > div:nth-child(3) {
+    border-left: 0;
+    border-top: 1px solid var(--line);
+  }
+
+  .solana-wallet__telemetry > div:nth-child(4) {
+    border-top: 1px solid var(--line);
+  }
+
+  .solana-wallet__actions,
+  .solana-wallet__review {
+    align-items: stretch;
+    display: flex;
+    flex-direction: column;
+    padding: 1rem;
+  }
+
+  .solana-wallet__actions span {
+    margin-left: 0;
+    text-align: left;
+  }
+
+  .solana-wallet__review > div {
+    flex-direction: column;
+  }
+
+  .solana-wallet__status {
+    padding-inline: 1rem;
+  }
+
   .pot-ledger__intro {
     align-items: start;
     grid-template-columns: minmax(0, 1fr);
@@ -2265,6 +2512,24 @@ h3 {
 
   .corridor-epoch__state {
     grid-column: auto;
+  }
+}
+
+@media (max-width: 430px) {
+  .solana-wallet__connected {
+    flex-direction: column;
+  }
+
+  .solana-wallet__connected > span,
+  .solana-wallet__connected > strong,
+  .solana-wallet__connected > button {
+    border: 1px solid var(--line-light);
+    flex-basis: auto;
+  }
+
+  .solana-wallet__connected > strong,
+  .solana-wallet__connected > button {
+    border-top: 0;
   }
 }
 
