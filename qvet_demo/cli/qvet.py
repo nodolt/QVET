@@ -240,11 +240,13 @@ def cmd_solana(args: argparse.Namespace) -> int:
             receipt = client.register_node(
                 intersection_id=args.intersection_id,
                 keypair_path=args.keypair,
-                stake_amount=args.stake_lamports,
+                stake_amount=args.stake_amount,
                 jurisdiction_id=args.jurisdiction_id,
                 latitude_scaled=args.latitude_scaled,
                 longitude_scaled=args.longitude_scaled,
                 firmware_version=args.firmware_version,
+                stake_mint=args.stake_mint,
+                authority_stake_account=args.stake_token_account,
             )
         elif args.solana_command == "commit-epoch":
             receipt = client.commit_epoch(
@@ -797,7 +799,24 @@ def build_parser() -> argparse.ArgumentParser:
     p_register.add_argument("--latitude-scaled", type=int, default=0)
     p_register.add_argument("--longitude-scaled", type=int, default=0)
     p_register.add_argument("--firmware-version", type=int, default=1)
-    p_register.add_argument("--stake-lamports", type=int, default=2_000_000)
+    p_register.add_argument(
+        "--stake-amount",
+        "--stake-lamports",
+        dest="stake_amount",
+        type=int,
+        default=2_000_000,
+        help="Protocol collateral in stake-mint base units",
+    )
+    p_register.add_argument(
+        "--stake-mint",
+        default=None,
+        help="Configured protocol collateral mint (required for live RPC)",
+    )
+    p_register.add_argument(
+        "--stake-token-account",
+        default=None,
+        help="Operator token account funding the vault (required for live RPC)",
+    )
     p_register.set_defaults(handler=cmd_solana)
 
     p_commit = solana_sub.add_parser(

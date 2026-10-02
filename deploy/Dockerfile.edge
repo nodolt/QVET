@@ -1,0 +1,41 @@
+# syntax=docker/dockerfile:1.7
+FROM python:3.12-slim-bookworm AS wheels
+
+ENV PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    PIP_NO_CACHE_DIR=1
+
+WORKDIR /build
+COPY deploy/requirements-edge.txt ./requirements-edge.txt
+RUN python -m pip wheel --wheel-dir /wheels -r requirements-edge.txt
+
+FROM python:3.12-slim-bookworm AS runtime
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    QVET_SENSOR_MODE=simulated \
+    QVET_CAN_INTERFACE=can0
+
+RUN apt-get update \
+    && apt-get install --yes --no-install-recommends \
+       can-utils \
+       libglib2.0-0 \
+       libgl1 \
+       tini \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd --gid 10001 qvet \
+    && useradd --uid 10001 --gid qvet --create-home --shell /usr/sbin/nologin qvet
+
+COPY --from=wheels /wheels /wheels
+COPY deploy/requirements-edge.txt /tmp/requirements-edge.txt
+RUN python -m pip install --no-index --find-links=/wheels -r /tmp/requirements-edge.txt \
+    && rm -rf /wheels /tmp/requirements-edge.txt
+
+WORKDIR /opt/qvet
+COPY --chown=qvet:qvet qvet_demo ./qvet_demo
+RUN mkdir -p /run/qvet /opt/qvet/outputs \
+    && chown -R qvet:qvet /run/qvet /opt/qvet/outputs
+
+USER 10001:10001
+ENTRYPOINT ["/usr/bin/tini", "--"]
+CMD ["python", "-m", "qvet_demo.edge_daemon"]

@@ -1,0 +1,78 @@
+name: qvet-edge-node
+
+x-qvet-runtime: &qvet-runtime
+  build:
+    context: ..
+    dockerfile: deploy/Dockerfile.edge
+  image: qvet-edge-node:local
+  restart: always
+  read_only: true
+  init: true
+  user: "10001:10001"
+  network_mode: host
+  cap_drop:
+    - ALL
+  cap_add:
+    - NET_RAW
+  security_opt:
+    - no-new-privileges:true
+  tmpfs:
+    - /tmp:rw,noexec,nosuid,size=128m,uid=10001,gid=10001
+    - /run/qvet:rw,noexec,nosuid,size=16m,uid=10001,gid=10001
+  volumes:
+    - qvet-output:/opt/qvet/outputs
+    - /run/systemd/notify:/run/systemd/notify
+  environment:
+    NOTIFY_SOCKET: /run/systemd/notify
+    QVET_CAN_INTERFACE: ${QVET_CAN_INTERFACE:-can0}
+    QVET_RADAR_UDP_HOST: ${QVET_RADAR_UDP_HOST:-0.0.0.0}
+    QVET_RADAR_UDP_PORT: ${QVET_RADAR_UDP_PORT:-4098}
+    QVET_SENSOR_MODE: ${QVET_SENSOR_MODE:-simulated}
+    QVET_NODE_ID: ${QVET_NODE_ID:-QVET-NODE-EDGE-001}
+    QVET_CONTROLLER_HOST: ${QVET_CONTROLLER_HOST:-}
+    QVET_CONTROLLER_PORT: ${QVET_CONTROLLER_PORT:-161}
+    QVET_CONTROLLER_COMMUNITY: ${QVET_CONTROLLER_COMMUNITY:-public}
+  devices:
+    - /dev/ttyUSB0:/dev/ttyUSB0
+  device_cgroup_rules:
+    - "c 188:* rmw"
+
+services:
+  qvet-edge-daemon:
+    <<: *qvet-runtime
+    command: ["python", "-m", "qvet_demo.edge_daemon"]
+    healthcheck:
+      test: ["CMD", "python", "-m", "qvet_demo.cli.qvet", "--help"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+  qvet-stream-server:
+    <<: *qvet-runtime
+    command:
+      - python
+      - -m
+      - qvet_demo.cli.qvet
+      - stream
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8765"
+      - --scenario
+      - 4x4
+      - --radar-udp-host
+      - 0.0.0.0
+      - --radar-udp-port
+      - "4098"
+    environment:
+      NOTIFY_SOCKET: ""
+      QVET_CAN_INTERFACE: ${QVET_CAN_INTERFACE:-can0}
+      QVET_SENSOR_MODE: ${QVET_SENSOR_MODE:-simulated}
+    volumes:
+      - qvet-output:/opt/qvet/outputs
+    devices: []
+    device_cgroup_rules: []
+
+volumes:
+  qvet-output:

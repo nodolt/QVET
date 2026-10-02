@@ -224,10 +224,10 @@ class DigitalTwinStreamServer:
                 pass
             self._producer = None
         for writer in tuple(self._clients):
-            writer.close()
             try:
+                writer.close()
                 await writer.wait_closed()
-            except ConnectionError:
+            except OSError:
                 pass
         self._clients.clear()
         if self._server is not None:
@@ -319,10 +319,10 @@ class DigitalTwinStreamServer:
                     pass
         finally:
             self._clients.discard(writer)
-            writer.close()
             try:
+                writer.close()
                 await writer.wait_closed()
-            except ConnectionError:
+            except OSError:
                 pass
 
     @staticmethod

@@ -32,7 +32,7 @@ class CliContractTests(unittest.TestCase):
                 "mock://localnet",
                 "--intersection-id",
                 "QVET-NODE-001",
-                "--stake-lamports",
+                "--stake-amount",
                 "2000000",
                 "--mock",
             ]
@@ -40,7 +40,7 @@ class CliContractTests(unittest.TestCase):
 
         self.assertEqual(args.solana_command, "register-node")
         self.assertEqual(args.intersection_id, "QVET-NODE-001")
-        self.assertEqual(args.stake_lamports, 2_000_000)
+        self.assertEqual(args.stake_amount, 2_000_000)
         self.assertTrue(args.mock)
 
     def test_mesh_command_groups_expose_run_benchmark_and_emergency_modes(self) -> None:
