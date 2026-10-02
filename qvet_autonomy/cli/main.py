@@ -5,7 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import platform
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from qvet_autonomy import __version__
@@ -14,8 +14,19 @@ from qvet_autonomy.behavior.extractor import (
     extract_behavior,
     write_behavior_extraction,
 )
+from qvet_autonomy.freshness.decay import (
+    DEFAULT_HALF_LIFE_SECONDS,
+    freshness_gain,
+)
+from qvet_autonomy.ingest.pipeline import events_to_observation_chunks
+from qvet_autonomy.missions.manager import (
+    generate_mapping_mission,
+    load_mapping_mission,
+    write_mapping_mission,
+)
 from qvet_autonomy.replay.fixture import generate_deterministic_fixture
-from qvet_autonomy.replay.session_reader import SessionReader
+from qvet_autonomy.replay.session_reader import SessionEvent, SessionReader
+from qvet_autonomy.rewards.quoter import quote_reward, write_reward_quote
 from qvet_autonomy.world.tile_builder import (
     build_world_tile,
     world_tile_summary,
@@ -32,6 +43,12 @@ SCHEMA_VERSIONS = (
     "qvet.reward_quote/1",
     "qvet.settlement_receipt/1",
 )
+
+SAMPLE_MISSION_VALID_FROM_NS = 1_800_000_000_000_000_000
+SAMPLE_MISSION_VALID_UNTIL_NS = 1_802_592_000_000_000_000
+SAMPLE_MISSION_CELL = "tile:enu:41.715100:44.827100"
+DEFAULT_MISSION_OUTPUT = "outputs/autonomy/sample_mission.json"
+DEFAULT_REWARD_OUTPUT = "outputs/autonomy/sample_reward_quote.json"
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -76,6 +93,60 @@ def build_parser() -> argparse.ArgumentParser:
     )
     extract_behavior_parser.add_argument(
         "--json", action="store_true", help="Emit event counts as JSON"
+    )
+    dispatch_mission = subcommands.add_parser(
+        "dispatch-mission", help="Create a customer-funded mapping mission"
+    )
+    dispatch_mission.add_argument(
+        "--output", default=DEFAULT_MISSION_OUTPUT, help="Destination mission JSON"
+    )
+    dispatch_mission.add_argument(
+        "--campaign-id", default="campaign-qvet-autonomy-demo"
+    )
+    dispatch_mission.add_argument(
+        "--cell",
+        action="append",
+        dest="cells",
+        help="Target H3 or grid cell; repeat for multiple cells",
+    )
+    dispatch_mission.add_argument(
+        "--valid-from-ns", type=int, default=SAMPLE_MISSION_VALID_FROM_NS
+    )
+    dispatch_mission.add_argument(
+        "--valid-until-ns", type=int, default=SAMPLE_MISSION_VALID_UNTIL_NS
+    )
+    dispatch_mission.add_argument("--minimum-quality", type=float, default=0.8)
+    dispatch_mission.add_argument(
+        "--budget-atomic", type=int, default=50_000_000
+    )
+    dispatch_mission.add_argument(
+        "--max-bounty-atomic", type=int, default=2_500_000
+    )
+    dispatch_mission.add_argument(
+        "--json", action="store_true", help="Emit the mission as JSON"
+    )
+    quote_reward_parser = subcommands.add_parser(
+        "quote-reward", help="Quote a deterministic reward for an MCAP contribution"
+    )
+    quote_reward_parser.add_argument("--input", required=True, help="Source .mcap path")
+    quote_reward_parser.add_argument("--mission", required=True, help="Mission JSON")
+    quote_reward_parser.add_argument(
+        "--output", default=DEFAULT_REWARD_OUTPUT, help="Destination reward quote JSON"
+    )
+    quote_reward_parser.add_argument(
+        "--base-bounty-atomic",
+        type=int,
+        default=None,
+        help="Atomic USDC base bounty; defaults to the mission maximum",
+    )
+    quote_reward_parser.add_argument(
+        "--last-observed-ns",
+        type=int,
+        default=None,
+        help="Prior useful observation time for freshness gain",
+    )
+    quote_reward_parser.add_argument(
+        "--json", action="store_true", help="Emit the quote summary as JSON"
     )
     subcommands.add_parser("missions", help="Phase 5 mapping mission command")
     return parser
@@ -198,6 +269,97 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(f"Profiles: {len(extraction.profiles)}")
             print(f"Output: {output_path}")
         return 0
+    if command == "dispatch-mission":
+        output_path = _string_argument(args, "output")
+        campaign_id = _string_argument(args, "campaign_id")
+        cells = _string_list_argument(args, "cells") or (SAMPLE_MISSION_CELL,)
+        valid_from_ns = _integer_argument(args, "valid_from_ns")
+        valid_until_ns = _integer_argument(args, "valid_until_ns")
+        minimum_quality = _float_argument(args, "minimum_quality")
+        budget_atomic = _integer_argument(args, "budget_atomic")
+        max_bounty_atomic = _integer_argument(args, "max_bounty_atomic")
+        try:
+            mission = generate_mapping_mission(
+                campaign_id=campaign_id,
+                target_cells=cells,
+                valid_from_ns=valid_from_ns,
+                valid_until_ns=valid_until_ns,
+                minimum_quality=minimum_quality,
+                budget_atomic=budget_atomic,
+                max_bounty_atomic=max_bounty_atomic,
+                created_at_ns=max(0, valid_from_ns - 86_400_000_000_000),
+            )
+            write_mapping_mission(mission, output_path)
+        except (OSError, TypeError, ValueError) as exc:
+            parser.error(str(exc))
+        if bool(getattr(args, "json", False)):
+            print(mission.to_json())
+        else:
+            print(f"Mission: {mission.mission_id}")
+            print(f"Campaign: {mission.campaign_id}")
+            print(f"Cells: {len(mission.target_h3_cells)}")
+            print(f"Budget atomic: {mission.budget_atomic}")
+            print(f"Maximum bounty atomic: {mission.max_bounty_atomic}")
+            print(f"Output: {output_path}")
+        return 0
+    if command == "quote-reward":
+        input_path = _string_argument(args, "input")
+        mission_path = _string_argument(args, "mission")
+        output_path = _string_argument(args, "output")
+        try:
+            mission = load_mapping_mission(mission_path)
+            session_events, session_id, chunk_ids = _session_lineage(input_path)
+            tile = build_world_tile(input_path)
+            coverage_score = sum(
+                target == tile.tile_id for target in mission.target_h3_cells
+            ) / len(mission.target_h3_cells)
+            last_observed_ns = _optional_integer_argument(args, "last_observed_ns")
+            if last_observed_ns is None:
+                half_life_ns = int(DEFAULT_HALF_LIFE_SECONDS * 1_000_000_000)
+                last_observed_ns = max(0, mission.valid_from_ns - half_life_ns)
+            current_time_ns = session_events[-1].log_time_ns
+            gain = freshness_gain(current_time_ns, last_observed_ns)
+            freshness_multiplier = round(0.5 + 1.5 * gain, 12)
+            base_bounty = _optional_integer_argument(args, "base_bounty_atomic")
+            quote = quote_reward(
+                mission=mission,
+                session_id=session_id,
+                chunk_ids=chunk_ids,
+                coverage_score=coverage_score,
+                quality_score=tile.confidence,
+                freshness_multiplier=freshness_multiplier,
+                base_bounty_atomic=(
+                    mission.max_bounty_atomic
+                    if base_bounty is None
+                    else base_bounty
+                ),
+                created_at_ns=current_time_ns,
+            )
+            write_reward_quote(quote, output_path)
+        except (OSError, TypeError, ValueError) as exc:
+            parser.error(str(exc))
+        summary = {
+            "reward_quote_id": quote.reward_quote_id,
+            "mission_id": quote.mission_id,
+            "session_id": quote.session_id,
+            "amount_atomic": quote.amount_atomic,
+            "coverage_score": quote.coverage_score,
+            "quality_score": quote.quality_score,
+            "freshness_gain": gain,
+            "freshness_multiplier": quote.freshness_multiplier,
+        }
+        if bool(getattr(args, "json", False)):
+            print(json.dumps(summary, sort_keys=True))
+        else:
+            print(f"Reward quote: {quote.reward_quote_id}")
+            print(f"Mission: {quote.mission_id}")
+            print(f"Session: {quote.session_id}")
+            print(f"Amount atomic: {quote.amount_atomic}")
+            print(f"Coverage score: {quote.coverage_score:.3f}")
+            print(f"Quality score: {quote.quality_score:.3f}")
+            print(f"Freshness gain: {gain:.3f}")
+            print(f"Output: {output_path}")
+        return 0
     phases = {"missions": 5}
     return _stub(command, phases[command])
 
@@ -220,6 +382,57 @@ def _integer_argument(namespace: argparse.Namespace, name: str) -> int:
     value = getattr(namespace, name, None)
     if type(value) is not int:
         raise TypeError(f"{name} must be an integer")
+    return value
+
+
+def _optional_integer_argument(
+    namespace: argparse.Namespace, name: str
+) -> int | None:
+    value = getattr(namespace, name, None)
+    if value is None:
+        return None
+    if type(value) is not int:
+        raise TypeError(f"{name} must be an integer")
+    return value
+
+
+def _string_list_argument(
+    namespace: argparse.Namespace, name: str
+) -> tuple[str, ...]:
+    value = getattr(namespace, name, None)
+    if value is None:
+        return ()
+    if not isinstance(value, list) or any(
+        not isinstance(item, str) or not item for item in value
+    ):
+        raise TypeError(f"{name} must contain non-empty strings")
+    return tuple(value)
+
+
+def _session_lineage(
+    input_path: str,
+) -> tuple[tuple[SessionEvent, ...], str, tuple[str, ...]]:
+    events = tuple(SessionReader(input_path).iter_events())
+    if not events:
+        raise ValueError("reward quoting requires a non-empty session")
+    configs = tuple(event for event in events if event.topic == "/qvet/device_config")
+    if len(configs) != 1:
+        raise ValueError("session must contain exactly one device configuration")
+    config = configs[0].payload
+    session_id = _payload_string(config, "session_id")
+    chunks = events_to_observation_chunks(
+        events,
+        session_id=session_id,
+        sensor_config_hash=_payload_string(config, "sensor_config_hash"),
+        firmware_version=_payload_string(config, "firmware_version"),
+    )
+    return events, session_id, tuple(chunk.chunk_id for chunk in chunks)
+
+
+def _payload_string(payload: Mapping[str, object], key: str) -> str:
+    value = payload.get(key)
+    if not isinstance(value, str) or not value:
+        raise ValueError(f"{key} must be a non-empty string")
     return value
 
 
