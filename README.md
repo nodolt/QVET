@@ -30,40 +30,45 @@ Selected 60-second epoch state
 
 ## Implemented capabilities
 
-| Capability                                               | Status                                           |
-| -------------------------------------------------------- | ------------------------------------------------ |
-| 77 GHz radar point model and clutter filtering           | Implemented                                      |
-| Deterministic DBSCAN radar clustering                    | Implemented and unit tested                      |
-| Four-state CV and CTRV EKF tracking                      | Implemented and unit tested                      |
-| Seeded clear, rain, snow, and fog radar generator        | Implemented and unit tested                      |
-| Camera-radar Hungarian association                       | Implemented and unit tested                      |
-| Volatile pixel-buffer zeroization                        | Implemented and unit tested                      |
-| Coordinated max-pressure with turning ratios             | Implemented and connected to SUMO                |
-| Receiver spillback avoidance above 85 percent storage    | Implemented and unit tested                      |
-| Green-wave progression windows from platoon speed        | Implemented and unit tested                      |
-| Decentralized Q-learning and independent PPO primitives  | Implemented with deterministic evaluation        |
-| UDP peer gossip and local-control degradation            | Implemented and unit tested                      |
-| NTCIP 1202 phase objects and SNMP/UDP controller gateway | Implemented (dual-ring & clearance envelope)     |
-| Minimum green, yellow, red clearance, pedestrian holdoff | Implemented and unit tested                      |
-| 500 ms decision heartbeat watchdog                       | Implemented and unit tested                      |
-| Python and TypeScript Solana commitment parity           | Implemented with shared test vectors             |
-| Solana bonded node and commitment accounts               | Implemented in `solana/programs/qvet_protocol/`  |
-| Epoch verification credits and conflict challenges       | Implemented in the Anchor protocol               |
-| Live RPC submitter and deterministic mock ledger         | Implemented and end-to-end tested                |
-| Browser corridor commitment explorer                     | Implemented with canonical root verification     |
-| City-scale graph and signed mesh gossip                  | Implemented for grid, arterial, irregular roads  |
-| Four-tier hierarchical edge decision pipeline            | Implemented and unit tested                      |
-| Signed emergency route preemption                        | Implemented with replay protection               |
-| Multi-node corridor Merkle accumulator                   | Implemented with Python and TypeScript proofs    |
-| Interactive 16/64-node city mesh console                 | Implemented with reduced-motion behavior         |
-| Ground-plane radar auto-calibration and signed profiles  | Implemented and unit tested                      |
-| GPIO relay, BIU frame, and MMU cabinet loopback adapter  | Implemented with accelerated 72-hour HIL         |
-| Proof of Traffic reward and slash settlement model       | Implemented with exact atomic-unit accounting    |
-| Municipal license buy-and-burn model                     | Implemented as deterministic economic simulation |
-| TI mmWave TLV and CAN/CAN FD radar packet ingestion      | Implemented and unit tested                      |
-| Bounded 100 Hz radar ring buffer and drop accounting     | Implemented and unit tested                      |
-| Signed six-gate field commissioning report               | Implemented with bench and field evidence modes  |
-| 10 Hz WebSocket digital-twin telemetry gateway           | Implemented with deterministic radar fallback    |
+| Capability                                               | Status                                                    |
+| -------------------------------------------------------- | --------------------------------------------------------- |
+| 77 GHz radar point model and clutter filtering           | Implemented                                               |
+| Deterministic DBSCAN radar clustering                    | Implemented and unit tested                               |
+| Four-state CV and CTRV EKF tracking                      | Implemented and unit tested                               |
+| Seeded clear, rain, snow, and fog radar generator        | Implemented and unit tested                               |
+| Camera-radar Hungarian association                       | Implemented and unit tested                               |
+| Volatile pixel-buffer zeroization                        | Implemented and unit tested                               |
+| Coordinated max-pressure with turning ratios             | Implemented and connected to SUMO                         |
+| Receiver spillback avoidance above 85 percent storage    | Implemented and unit tested                               |
+| Green-wave progression windows from platoon speed        | Implemented and unit tested                               |
+| Decentralized Q-learning and independent PPO primitives  | Implemented with deterministic evaluation                 |
+| UDP peer gossip and local-control degradation            | Implemented and unit tested                               |
+| NTCIP 1202 phase objects and SNMP/UDP controller gateway | Implemented (dual-ring & clearance envelope)              |
+| Minimum green, yellow, red clearance, pedestrian holdoff | Implemented and unit tested                               |
+| 500 ms decision heartbeat watchdog                       | Implemented and unit tested                               |
+| Python and TypeScript Solana commitment parity           | Implemented with shared test vectors                      |
+| Solana bonded node and commitment accounts               | Implemented in `solana/programs/qvet_protocol/`           |
+| SPL token vault custody and on-chain collateral movement | Implemented with PDA-owned token accounts                 |
+| On-chain corridor Merkle inclusion verification          | Implemented with domain-separated hashing                 |
+| Epoch verification credits and conflict challenges       | Implemented in the Anchor protocol                        |
+| Live RPC submitter and deterministic mock ledger         | Implemented and end-to-end tested                         |
+| Browser corridor commitment explorer                     | Implemented with canonical root verification              |
+| Browser operator wallet actions                          | Implemented for Phantom, Solflare, and local test burners |
+| City-scale graph and signed mesh gossip                  | Implemented for grid, arterial, irregular roads           |
+| Four-tier hierarchical edge decision pipeline            | Implemented and unit tested                               |
+| Signed emergency route preemption                        | Implemented with replay protection                        |
+| Multi-node corridor Merkle accumulator                   | Implemented with Python and TypeScript proofs             |
+| Interactive 16/64-node city mesh console                 | Implemented with reduced-motion behavior                  |
+| Ground-plane radar auto-calibration and signed profiles  | Implemented and unit tested                               |
+| GPIO relay, BIU frame, and MMU cabinet loopback adapter  | Implemented with accelerated 72-hour HIL                  |
+| Proof of Traffic reward and slash settlement model       | Implemented with exact atomic-unit accounting             |
+| Municipal license buy-and-burn model                     | Implemented as deterministic economic simulation          |
+| TI mmWave TLV and CAN/CAN FD radar packet ingestion      | Implemented and unit tested                               |
+| CRC-protected physical radar binary fixture              | Implemented with exact vector assertions                  |
+| Bounded 100 Hz radar ring buffer and drop accounting     | Implemented and unit tested                               |
+| Signed six-gate field commissioning report               | Implemented with bench and field evidence modes           |
+| 10 Hz WebSocket digital-twin telemetry gateway           | Implemented with deterministic radar fallback             |
+| Industrial edge container and boot stack                 | Implemented for ARM64 and x86_64 Linux hosts              |
 
 ## Repository layout
 
@@ -82,6 +87,7 @@ qvet_demo/simulation/                   SUMO scenarios and runners
 qvet_demo/telemetry/                    Live stream, metrics, Solana attestation, Proof of Traffic
 solana/programs/qvet_protocol/          Anchor on-chain protocol
 tests/                                  Python, Solana client, and browser tests
+deploy/                                 Hardened edge container, Compose, and systemd units
 ```
 
 ## Setup
@@ -150,7 +156,7 @@ npm run dev
 
 The browser application is built with Next.js 16.2.10 and React 19.2.7. It remains isolated from Python, OpenCV, SUMO, and controller transports.
 
-The corridor explorer reads the public Solana devnet RPC by default. Set `NEXT_PUBLIC_QVET_SOLANA_RPC_URL` to a browser-accessible RPC endpoint when operating a dedicated devnet gateway. This value is public configuration and must not contain credentials.
+The corridor explorer reads the public Solana devnet RPC by default. Set `NEXT_PUBLIC_QVET_SOLANA_RPC_URL` to a browser-accessible RPC endpoint when operating a dedicated devnet gateway. Phantom and Solflare are discovered through Wallet Standard. Local burner signers are created only for localhost validators and remain in volatile browser memory. Configure the public mint, token account, reserve, and audited conflict-evidence addresses listed in `.env.example` to enable node registration and audit challenge actions. These values are public account addresses and must never contain keypair material or seed phrases.
 
 The QVET Node and City Mesh visualizers expose a keyboard-operable Live Radar Feed toggle. The browser attempts `ws://localhost:8765`, validates every telemetry field before rendering it, and switches to deterministic replay when the local edge gateway is unavailable. Raw point-cloud packets and camera buffers never cross this interface.
 
@@ -176,9 +182,11 @@ The Python tests cover pressure math, spillback, progression windows, replay det
 
 The governed vectors are in `tests/fixtures/commitment-vectors.json`. Python and TypeScript both serialize compact UTF-8 JSON with recursively sorted object keys, then hash the exact bytes with SHA-256. Raw radar points and raw camera frames are never commitment payloads.
 
-Epoch commitments anchor deterministic state roots, action digests, and performance telemetry on Solana via the `qvet_protocol` Anchor program. Registered nodes bond protocol collateral, verified epochs accrue uptime credits, and authorized municipal operators or active adjacent nodes can challenge a conflicting state root. A valid first challenge slashes 20 percent of tracked collateral and moves the node to `Degraded`; repeated violations or collateral below the minimum move it to `Suspended`.
+Epoch commitments anchor deterministic state roots, action digests, performance telemetry, and a corridor Merkle root on Solana via the `qvet_protocol` Anchor program. Registration transfers SPL collateral into a PDA token account controlled by the node account. Verified epochs accrue uptime credits. Authorized municipal operators or active adjacent nodes can submit governed conflict evidence. A valid first challenge moves 20 percent of tracked collateral from the vault, allocates the configured bounty share to the challenger, transfers the remainder of that slash to protocol reserves, and moves the node to `Degraded`. Repeated violations or collateral below the minimum move it to `Suspended`.
 
 City mesh runs sort node state roots by node identity, domain-separate leaves and parent nodes, and duplicate the final hash at odd tree levels. The resulting 32-byte corridor root represents every participating node while inclusion proofs keep individual node verification logarithmic.
+
+The `verify_corridor_leaf` Anchor instruction recomputes that inclusion path inside the program with a maximum proof depth of 32. Python, TypeScript, and Rust use the same leaf ordering, domain bytes, sibling order, and odd-node duplication rule.
 
 `ProofOfTrafficEngine` deterministically scores verified node work from epoch uptime, adjacent-node reconciled vehicle counts, and progression efficiency. State discrepancies or invalid transition claims apply one 20 percent collateral slash per settlement. Municipal license fees are represented as a fiat or stablecoin buy-and-burn calculation in integer token atomic units. The current CLI and console expose this as a reproducible economic simulation; no live token issuance is performed by the simulator.
 
@@ -199,3 +207,14 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [docs/PILOT_READINESS.md](d
 - Build command: `npm run build`
 
 The operator console and digital twin deployment is independent from the edge node, controller, gossip, and Solana signer runtimes.
+
+## Industrial edge deployment
+
+`deploy/Dockerfile.edge` builds the same non-root Python 3.12 runtime for ARM64 and x86_64 industrial Linux computers. The runtime includes headless OpenCV libraries and SocketCAN utilities. `deploy/docker-compose.yml` starts the radar and cabinet control daemon beside the 10 Hz telemetry stream, drops ambient capabilities, keeps the root filesystem read-only, places volatile buffers on tmpfs, and exposes `can0` through host networking. The serial radar is restricted to `/dev/ttyUSB0` with an explicit device rule.
+
+```bash
+docker compose -f deploy/docker-compose.yml build
+docker compose -f deploy/docker-compose.yml up
+```
+
+Install `deploy/qvet-node.service` at `/etc/systemd/system/qvet-node.service` on the field computer and place the repository at `/opt/qvet`. The edge daemon emits a systemd watchdog heartbeat every 250 ms. On shutdown or a missed process heartbeat, cabinet calls are released to local control before automatic restart.

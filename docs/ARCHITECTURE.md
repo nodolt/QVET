@@ -57,7 +57,7 @@ The implementation is split into independent packages so that heavy perception o
 - radial Doppler velocity in meters per second
 - radar cross section and signal-to-noise ratio
 
-`TiMmWavePacketDecoder` validates the TI synchronization word, fixed frame header, declared packet length, TLV boundaries, object counts, Cartesian point records, side information, and optional QVET RCS extension before creating a `RadarFrame`. Corrupt or truncated packets are rejected before entering perception. `TiSerialPacketSource` frames an asynchronous UART byte stream, while `TiUdpPacketSource` accepts one complete packet per Ethernet datagram.
+`TiMmWavePacketDecoder` validates the TI synchronization word, fixed frame header, declared packet length, TLV boundaries, object counts, Cartesian point records, side information, and optional QVET RCS extension before creating a `RadarFrame`. Corrupt or truncated packets are rejected before entering perception. `TiSerialPacketSource` frames an asynchronous UART byte stream, while `TiUdpPacketSource` accepts one complete packet per Ethernet datagram. `RadarBinaryCaptureDecoder` reads the governed physical fixture container with TI TLV, Classical CAN, and CAN FD sub-block tags, monotonic sensor timestamps, bounded payload lengths, and CRC32 integrity checks.
 
 `CanRadarDecoder` accepts Linux SocketCAN records from Classical CAN or CAN FD. CAN FD carries a complete target in one frame. Classical CAN uses paired kinematic and quality frames keyed by target ID. The QVET CAN target profile covers range, azimuth, elevation, Doppler velocity, SNR, and RCS; field integrations map the radar vendor's governed DBC into this profile. `SocketCanRadarSource` preserves the Linux 16-byte CAN and 72-byte CAN FD ABI boundaries.
 
@@ -165,6 +165,8 @@ python -m qvet_demo.cli.qvet solana commit-epoch --rpc mock://localnet --artifac
 
 Local verification confirms payload-to-digest integrity, which anchors to the Solana DePIN program (`solana/programs/qvet_protocol/`) for on-chain node registration, state commitment recording, and verifiable municipal auditing. The Python client derives protocol PDAs, constructs Anchor instruction bytes, simulates signed live operations before sending, waits for confirmed status, and verifies account ownership plus the Anchor discriminator before decoding on-chain data.
 
+Node registration creates an SPL token vault at `[b"vault", node_account]`, transfers collateral from the operator token account, and records the mint and vault bump in `NodeAccount`. Conflict verification moves the bounded slash through signed token-program CPI calls to the challenger and protocol reserve accounts. Corridor commitments include a 32-byte aggregate root. `verify_corridor_leaf` checks ordered sibling proofs on-chain with the same domain-separated parent hash used by Python and TypeScript.
+
 Each registered node records bonded collateral, verified-epoch uptime credits, and a slash counter. `challenge_commitment` accepts a conflicting 32-byte state root from the municipal operator authority or an active adjacent node. A commitment can be challenged once. The protocol transfers a 20 percent slash to the configured operator authority and moves the target node to `Degraded` or `Suspended` according to its strike count and remaining collateral.
 
 The web corridor explorer uses the same account layout and canonical SHA-256 rules. Demo Replay provides deterministic edge payloads for one-click root recomputation. Devnet Live polls confirmed program accounts and their latest transaction signatures without importing signer code into the browser.
@@ -175,7 +177,11 @@ The web corridor explorer uses the same account layout and canonical SHA-256 rul
 
 `DigitalTwinStreamServer` uses `asyncio.start_server` to complete an RFC 6455 browser handshake and broadcast compact JSON snapshots at 10 Hz. Each snapshot contains only transformed target coordinates, scalar velocity, active signal phase, and normalized corridor pressure. `RadarTelemetryState` accepts a parsed `RadarFrame`, never a raw packet or camera buffer. The React client validates the schema and every numeric target field before updating either the 3D node scene or city-mesh radar view. A failed local connection transitions visibly to seeded deterministic replay.
 
+The browser corridor explorer uses Wallet Standard discovery for Phantom and Solflare. It reads the connected operator balance and derived node account, builds Anchor account metas from public deployment configuration, presents a transaction review, and delegates signing to the wallet. Local burner keys are available only against a localhost validator and never leave volatile browser memory.
+
 For city-scale epochs, `CorridorMerkleTree` sorts node leaves by node ID, hashes each node ID and 32-byte state root with a leaf domain, and hashes child pairs with a distinct parent domain. Odd levels duplicate the final hash. Python and TypeScript implement the same construction and verify inclusion paths against one 32-byte corridor root. The mock Solana ledger records the aggregate root, node count, epoch, confirmed signature, and slot for deterministic offline demonstrations.
+
+`deploy/Dockerfile.edge`, `deploy/docker-compose.yml`, and `deploy/qvet-node.service` define the field runtime boundary. The image runs as UID 10001 on a read-only root filesystem, uses tmpfs for volatile buffers, restricts serial access to `/dev/ttyUSB0`, and accesses `can0` as a Linux network interface. The edge daemon emits systemd readiness and 250 ms watchdog notifications, while its in-process 500 ms cabinet watchdog releases phase calls before restart.
 
 ### Proof of Traffic settlement
 
