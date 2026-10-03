@@ -40,6 +40,7 @@ The implementation is split into independent packages so that heavy perception o
 | Hierarchical intelligence       | `qvet_demo/decision_engine/asi/`            | Hardware reflex, local edge policy, green-wave mesh, macro spillback balancing, signed emergency routes             |
 | Controller integration          | `qvet_demo/integration/ntcip/`              | NTCIP 1202 objects, SNMP/UDP transport, dual-ring phase envelope, clearance timing, watchdog                        |
 | Cabinet hardware I/O            | `qvet_demo/integration/hardware/`           | GPIO detector calls, logical BIU SDLC frames, MMU conflict interlock, accelerated HIL loopback                      |
+| Hardware-software interface     | `docs/HARDWARE_SOFTWARE_INTERFACE.md`       | Canonical multi-radar fusion, IntersectionStateV1, ControlProposalV1, and safety gateway contracts                  |
 | Simulation                      | `qvet_demo/simulation/`                     | Deterministic SUMO scenarios and fixed-time comparison                                                              |
 | Attestation                     | `qvet_demo/telemetry/solana_attestation.py` | Canonical epoch payloads, SHA-256 commitments, local artifact audit                                                 |
 | On-chain protocol               | `solana/programs/qvet_protocol/`            | Node registration, epoch commitment storage, audit verification state                                               |
