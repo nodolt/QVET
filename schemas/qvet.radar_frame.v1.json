@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://qvet.network/schemas/qvet.radar_frame.v1.json",
+  "type": "object",
+  "required": [
+    "schema",
+    "sensor_id",
+    "frame_seq",
+    "sensor_time_ns",
+    "ts_monotonic_ns",
+    "ts_utc_ns",
+    "age_ms",
+    "confidence",
+    "valid",
+    "clock_uncertainty_us",
+    "calibration_id",
+    "points",
+    "packet_loss_since_last",
+    "decoder_errors_since_last",
+    "sensor_health"
+  ],
+  "properties": {
+    "schema": { "const": "qvet.radar_frame/1" },
+    "sensor_id": { "type": "string", "minLength": 1 },
+    "frame_seq": { "type": "integer", "minimum": 0 },
+    "sensor_time_ns": { "type": "integer", "minimum": 0 },
+    "ts_monotonic_ns": { "type": "integer", "minimum": 0 },
+    "ts_utc_ns": { "type": "integer", "minimum": 0 },
+    "age_ms": { "type": "integer", "minimum": 0 },
+    "confidence": { "type": "number", "minimum": 0, "maximum": 1 },
+    "valid": { "type": "boolean" },
+    "clock_uncertainty_us": { "type": "integer", "minimum": 0 },
+    "calibration_id": { "type": "string", "minLength": 1 },
+    "points": { "type": "array", "items": { "type": "object" } },
+    "packet_loss_since_last": { "type": "integer", "minimum": 0 },
+    "decoder_errors_since_last": { "type": "integer", "minimum": 0 },
+    "sensor_health": { "type": "string", "minLength": 1 }
+  },
+  "additionalProperties": false
+}

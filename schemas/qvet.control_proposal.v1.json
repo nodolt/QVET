@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://qvet.network/schemas/qvet.control_proposal.v1.json",
+  "type": "object",
+  "required": [
+    "schema",
+    "node_id",
+    "input_seq",
+    "proposal_seq",
+    "ts_monotonic_ns",
+    "ts_utc_ns",
+    "age_ms",
+    "confidence",
+    "valid",
+    "action",
+    "target_stage_id",
+    "desired_hold_ms",
+    "horizon_ms",
+    "ttl_ms",
+    "policy_version",
+    "reason_code",
+    "expected_effect"
+  ],
+  "properties": {
+    "schema": { "const": "qvet.control_proposal/1" },
+    "node_id": { "type": "string", "minLength": 1 },
+    "input_seq": { "type": "integer", "minimum": 0 },
+    "proposal_seq": { "type": "integer", "minimum": 0 },
+    "ts_monotonic_ns": { "type": "integer", "minimum": 0 },
+    "ts_utc_ns": { "type": "integer", "minimum": 0 },
+    "age_ms": { "type": "integer", "minimum": 0 },
+    "confidence": { "type": "number", "minimum": 0, "maximum": 1 },
+    "valid": { "type": "boolean" },
+    "action": { "enum": ["REQUEST_STAGE", "HOLD_STAGE", "RELEASE_CONTROL"] },
+    "target_stage_id": { "type": ["string", "null"] },
+    "desired_hold_ms": { "type": "integer", "minimum": 0 },
+    "horizon_ms": { "type": "integer", "minimum": 0 },
+    "ttl_ms": { "type": "integer", "minimum": 1 },
+    "policy_version": { "type": "string", "minLength": 1 },
+    "reason_code": { "type": "string", "minLength": 1 },
+    "expected_effect": {
+      "type": ["object", "null"],
+      "additionalProperties": { "type": "number" }
+    }
+  },
+  "additionalProperties": false
+}
