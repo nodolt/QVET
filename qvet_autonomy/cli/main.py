@@ -26,7 +26,15 @@ from qvet_autonomy.missions.manager import (
 )
 from qvet_autonomy.replay.fixture import generate_deterministic_fixture
 from qvet_autonomy.replay.session_reader import SessionEvent, SessionReader
-from qvet_autonomy.rewards.quoter import quote_reward, write_reward_quote
+from qvet_autonomy.rewards.quoter import (
+    load_reward_quote,
+    quote_reward,
+    write_reward_quote,
+)
+from qvet_autonomy.rewards.settlement import (
+    create_mock_settlement_receipt,
+    write_settlement_receipt,
+)
 from qvet_autonomy.world.tile_builder import (
     build_world_tile,
     world_tile_summary,
@@ -49,6 +57,7 @@ SAMPLE_MISSION_VALID_UNTIL_NS = 1_802_592_000_000_000_000
 SAMPLE_MISSION_CELL = "tile:enu:41.715100:44.827100"
 DEFAULT_MISSION_OUTPUT = "outputs/autonomy/sample_mission.json"
 DEFAULT_REWARD_OUTPUT = "outputs/autonomy/sample_reward_quote.json"
+DEFAULT_SETTLEMENT_OUTPUT = "outputs/autonomy/sample_settlement_receipt.json"
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -147,6 +156,25 @@ def build_parser() -> argparse.ArgumentParser:
     )
     quote_reward_parser.add_argument(
         "--json", action="store_true", help="Emit the quote summary as JSON"
+    )
+    settle_reward_parser = subcommands.add_parser(
+        "settle-reward", help="Settle an approved reward quote through Solana"
+    )
+    settle_reward_parser.add_argument("--quote", required=True, help="Reward quote JSON")
+    settle_reward_parser.add_argument(
+        "--keypair", required=True, help="Settlement authority keypair path"
+    )
+    settle_reward_parser.add_argument("--rpc", required=True, help="Solana RPC URL")
+    settle_reward_parser.add_argument(
+        "--mock", action="store_true", help="Use deterministic local settlement"
+    )
+    settle_reward_parser.add_argument(
+        "--output",
+        default=DEFAULT_SETTLEMENT_OUTPUT,
+        help="Destination settlement receipt JSON",
+    )
+    settle_reward_parser.add_argument(
+        "--json", action="store_true", help="Emit the settlement receipt as JSON"
     )
     subcommands.add_parser("missions", help="Phase 5 mapping mission command")
     return parser
@@ -358,6 +386,33 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(f"Coverage score: {quote.coverage_score:.3f}")
             print(f"Quality score: {quote.quality_score:.3f}")
             print(f"Freshness gain: {gain:.3f}")
+            print(f"Output: {output_path}")
+        return 0
+    if command == "settle-reward":
+        quote_path = _string_argument(args, "quote")
+        keypair_path = _string_argument(args, "keypair")
+        rpc_url = _string_argument(args, "rpc")
+        output_path = _string_argument(args, "output")
+        if not bool(getattr(args, "mock", False)):
+            parser.error("settle-reward requires --mock for local deterministic execution")
+        try:
+            quote = load_reward_quote(quote_path)
+            receipt = create_mock_settlement_receipt(
+                quote=quote,
+                keypair_path=keypair_path,
+                rpc_url=rpc_url,
+            )
+            write_settlement_receipt(receipt, output_path)
+        except (OSError, TypeError, ValueError) as exc:
+            parser.error(str(exc))
+        if bool(getattr(args, "json", False)):
+            print(receipt.to_json())
+        else:
+            print(f"Settlement: {receipt.settlement_id}")
+            print(f"Status: {receipt.confirmation_status}")
+            print(f"Amount atomic: {receipt.amount_atomic}")
+            print(f"Transaction signature: {receipt.transaction_signature}")
+            print(f"Slot: {receipt.slot}")
             print(f"Output: {output_path}")
         return 0
     phases = {"missions": 5}

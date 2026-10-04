@@ -7,9 +7,11 @@ resolution = true
 skip-lint = false
 
 [programs.localnet]
+qvet_marketplace = "Fg6PaFpoGXkYsidMpWxTWqkZB6W2BeZ7FEfcYkgMQHg"
 qvet_protocol = "QVETdeP1N1111111111111111111111111111111111"
 
 [programs.devnet]
+qvet_marketplace = "Fg6PaFpoGXkYsidMpWxTWqkZB6W2BeZ7FEfcYkgMQHg"
 qvet_protocol = "QVETdeP1N1111111111111111111111111111111111"
 
 [provider]

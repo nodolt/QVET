@@ -26,6 +26,7 @@ class AutonomyCliTests(unittest.TestCase):
             "extract-behavior",
             "dispatch-mission",
             "quote-reward",
+            "settle-reward",
             "missions",
         ):
             self.assertIn(command, result.stdout)

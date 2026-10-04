@@ -36,7 +36,8 @@
     },
     "submitted_at_ns": { "type": "integer", "minimum": 0 },
     "confirmed_at_ns": { "type": ["integer", "null"], "minimum": 0 },
-    "idempotency_key": { "type": "string", "minLength": 1 }
+    "idempotency_key": { "type": "string", "minLength": 1 },
+    "slot": { "type": ["integer", "null"], "minimum": 0 }
   },
   "additionalProperties": false
 }

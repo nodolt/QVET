@@ -1,0 +1,460 @@
+#![allow(unexpected_cfgs)]
+
+use anchor_lang::prelude::*;
+use anchor_spl::associated_token::AssociatedToken;
+use anchor_spl::token::{self, Mint, Token, TokenAccount, TransferChecked};
+
+declare_id!("Fg6PaFpoGXkYsidMpWxTWqkZB6W2BeZ7FEfcYkgMQHg");
+
+const MAX_IDENTIFIER_BYTES: usize = 32;
+const MAX_FEE_BPS: u16 = 1_000;
+
+#[program]
+pub mod qvet_marketplace {
+    use super::*;
+
+    pub fn initialize_marketplace(ctx: Context<InitializeMarketplace>, fee_bps: u16) -> Result<()> {
+        require!(fee_bps <= MAX_FEE_BPS, MarketplaceError::FeeTooHigh);
+        require_keys_neq!(
+            ctx.accounts.settlement_authority.key(),
+            Pubkey::default(),
+            MarketplaceError::InvalidAuthority
+        );
+        require_keys_neq!(
+            ctx.accounts.treasury.key(),
+            Pubkey::default(),
+            MarketplaceError::InvalidTreasury
+        );
+
+        let config = &mut ctx.accounts.marketplace_config;
+        config.admin = ctx.accounts.admin.key();
+        config.settlement_authority = ctx.accounts.settlement_authority.key();
+        config.allowed_mint = ctx.accounts.allowed_mint.key();
+        config.treasury = ctx.accounts.treasury.key();
+        config.fee_bps = fee_bps;
+        config.is_paused = false;
+        config.bump = ctx.bumps.marketplace_config;
+        Ok(())
+    }
+
+    pub fn create_campaign(
+        ctx: Context<CreateCampaign>,
+        campaign_id: String,
+        budget_atomic: u64,
+        max_bounty_atomic: u64,
+        duration_seconds: i64,
+    ) -> Result<()> {
+        validate_identifier(&campaign_id)?;
+        require!(budget_atomic > 0, MarketplaceError::InvalidAmount);
+        require!(
+            max_bounty_atomic > 0 && max_bounty_atomic <= budget_atomic,
+            MarketplaceError::InvalidBountyCap
+        );
+        require!(duration_seconds > 0, MarketplaceError::InvalidDuration);
+
+        let now = Clock::get()?.unix_timestamp;
+        let expires_at = now
+            .checked_add(duration_seconds)
+            .ok_or(MarketplaceError::ArithmeticOverflow)?;
+
+        token::transfer_checked(
+            CpiContext::new(
+                ctx.accounts.token_program.to_account_info(),
+                TransferChecked {
+                    from: ctx.accounts.sponsor_token_account.to_account_info(),
+                    mint: ctx.accounts.mint.to_account_info(),
+                    to: ctx.accounts.campaign_vault.to_account_info(),
+                    authority: ctx.accounts.sponsor.to_account_info(),
+                },
+            ),
+            budget_atomic,
+            ctx.accounts.mint.decimals,
+        )?;
+
+        let campaign = &mut ctx.accounts.campaign;
+        campaign.sponsor = ctx.accounts.sponsor.key();
+        campaign.campaign_id = campaign_id;
+        campaign.mint = ctx.accounts.mint.key();
+        campaign.vault = ctx.accounts.campaign_vault.key();
+        campaign.budget_atomic = budget_atomic;
+        campaign.remaining_budget_atomic = budget_atomic;
+        campaign.max_bounty_atomic = max_bounty_atomic;
+        campaign.expires_at = expires_at;
+        campaign.status = CampaignStatus::Active;
+        campaign.bump = ctx.bumps.campaign;
+        Ok(())
+    }
+
+    pub fn settle_reward(
+        ctx: Context<SettleReward>,
+        quote_id: String,
+        amount_atomic: u64,
+        expires_at: i64,
+        signature: [u8; 64],
+    ) -> Result<()> {
+        validate_identifier(&quote_id)?;
+        require!(amount_atomic > 0, MarketplaceError::InvalidAmount);
+        require!(
+            signature.iter().any(|byte| *byte != 0),
+            MarketplaceError::InvalidApprovalSignature
+        );
+
+        let now = Clock::get()?.unix_timestamp;
+        let campaign = &ctx.accounts.campaign;
+        require!(
+            campaign.status == CampaignStatus::Active,
+            MarketplaceError::CampaignNotActive
+        );
+        require!(
+            now <= campaign.expires_at,
+            MarketplaceError::CampaignExpired
+        );
+        require!(now <= expires_at, MarketplaceError::QuoteExpired);
+        require!(
+            amount_atomic <= campaign.max_bounty_atomic,
+            MarketplaceError::BountyCapExceeded
+        );
+        require!(
+            amount_atomic <= campaign.remaining_budget_atomic,
+            MarketplaceError::InsufficientCampaignBudget
+        );
+
+        let sponsor = campaign.sponsor;
+        let campaign_id = campaign.campaign_id.clone();
+        let campaign_bump = [campaign.bump];
+        let signer_seeds: &[&[u8]] = &[
+            b"campaign",
+            sponsor.as_ref(),
+            campaign_id.as_bytes(),
+            &campaign_bump,
+        ];
+
+        token::transfer_checked(
+            CpiContext::new_with_signer(
+                ctx.accounts.token_program.to_account_info(),
+                TransferChecked {
+                    from: ctx.accounts.campaign_vault.to_account_info(),
+                    mint: ctx.accounts.mint.to_account_info(),
+                    to: ctx.accounts.contributor_token_account.to_account_info(),
+                    authority: ctx.accounts.campaign.to_account_info(),
+                },
+                &[signer_seeds],
+            ),
+            amount_atomic,
+            ctx.accounts.mint.decimals,
+        )?;
+
+        let campaign = &mut ctx.accounts.campaign;
+        campaign.remaining_budget_atomic = campaign
+            .remaining_budget_atomic
+            .checked_sub(amount_atomic)
+            .ok_or(MarketplaceError::ArithmeticOverflow)?;
+
+        let reward_claim = &mut ctx.accounts.reward_claim;
+        reward_claim.quote_id = quote_id.clone();
+        reward_claim.contributor = ctx.accounts.contributor.key();
+        reward_claim.amount_atomic = amount_atomic;
+        reward_claim.settled_at = now;
+        reward_claim.bump = ctx.bumps.reward_claim;
+
+        emit!(RewardSettled {
+            quote_id,
+            campaign_id,
+            contributor: ctx.accounts.contributor.key(),
+            amount_atomic,
+        });
+        Ok(())
+    }
+
+    pub fn cancel_or_reclaim_campaign(ctx: Context<CancelOrReclaimCampaign>) -> Result<()> {
+        let now = Clock::get()?.unix_timestamp;
+        let campaign = &ctx.accounts.campaign;
+        require!(
+            campaign.status == CampaignStatus::Active,
+            MarketplaceError::CampaignNotActive
+        );
+        require!(
+            now > campaign.expires_at,
+            MarketplaceError::CampaignNotExpired
+        );
+
+        let amount_atomic = campaign.remaining_budget_atomic;
+        let sponsor = campaign.sponsor;
+        let campaign_id = campaign.campaign_id.clone();
+        let campaign_bump = [campaign.bump];
+        let signer_seeds: &[&[u8]] = &[
+            b"campaign",
+            sponsor.as_ref(),
+            campaign_id.as_bytes(),
+            &campaign_bump,
+        ];
+
+        if amount_atomic > 0 {
+            token::transfer_checked(
+                CpiContext::new_with_signer(
+                    ctx.accounts.token_program.to_account_info(),
+                    TransferChecked {
+                        from: ctx.accounts.campaign_vault.to_account_info(),
+                        mint: ctx.accounts.mint.to_account_info(),
+                        to: ctx.accounts.sponsor_token_account.to_account_info(),
+                        authority: ctx.accounts.campaign.to_account_info(),
+                    },
+                    &[signer_seeds],
+                ),
+                amount_atomic,
+                ctx.accounts.mint.decimals,
+            )?;
+        }
+
+        let campaign = &mut ctx.accounts.campaign;
+        campaign.remaining_budget_atomic = 0;
+        campaign.status = CampaignStatus::Reclaimed;
+        Ok(())
+    }
+}
+
+#[derive(Accounts)]
+pub struct InitializeMarketplace<'info> {
+    #[account(
+        init,
+        payer = admin,
+        space = MarketplaceConfig::SPACE,
+        seeds = [b"marketplace_config"],
+        bump
+    )]
+    pub marketplace_config: Account<'info, MarketplaceConfig>,
+    #[account(mut)]
+    pub admin: Signer<'info>,
+    /// CHECK: The address is stored as the only authorized settlement signer.
+    pub settlement_authority: UncheckedAccount<'info>,
+    #[account(constraint = allowed_mint.decimals == 6 @ MarketplaceError::InvalidMintDecimals)]
+    pub allowed_mint: Account<'info, Mint>,
+    /// CHECK: Treasury custody policy is external to this escrow instruction set.
+    pub treasury: UncheckedAccount<'info>,
+    pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
+#[instruction(campaign_id: String)]
+pub struct CreateCampaign<'info> {
+    #[account(
+        seeds = [b"marketplace_config"],
+        bump = marketplace_config.bump,
+        constraint = !marketplace_config.is_paused @ MarketplaceError::MarketplacePaused
+    )]
+    pub marketplace_config: Account<'info, MarketplaceConfig>,
+    #[account(
+        init,
+        payer = sponsor,
+        space = Campaign::SPACE,
+        seeds = [b"campaign", sponsor.key().as_ref(), campaign_id.as_bytes()],
+        bump
+    )]
+    pub campaign: Account<'info, Campaign>,
+    #[account(
+        init,
+        payer = sponsor,
+        associated_token::mint = mint,
+        associated_token::authority = campaign
+    )]
+    pub campaign_vault: Account<'info, TokenAccount>,
+    #[account(address = marketplace_config.allowed_mint @ MarketplaceError::InvalidMint)]
+    pub mint: Account<'info, Mint>,
+    #[account(mut, token::mint = mint, token::authority = sponsor)]
+    pub sponsor_token_account: Account<'info, TokenAccount>,
+    #[account(mut)]
+    pub sponsor: Signer<'info>,
+    pub token_program: Program<'info, Token>,
+    pub associated_token_program: Program<'info, AssociatedToken>,
+    pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
+#[instruction(quote_id: String)]
+pub struct SettleReward<'info> {
+    #[account(
+        seeds = [b"marketplace_config"],
+        bump = marketplace_config.bump,
+        has_one = settlement_authority @ MarketplaceError::UnauthorizedSettlementAuthority,
+        constraint = !marketplace_config.is_paused @ MarketplaceError::MarketplacePaused
+    )]
+    pub marketplace_config: Account<'info, MarketplaceConfig>,
+    #[account(
+        mut,
+        seeds = [b"campaign", campaign.sponsor.as_ref(), campaign.campaign_id.as_bytes()],
+        bump = campaign.bump,
+        has_one = mint @ MarketplaceError::InvalidMint,
+        constraint = campaign.vault == campaign_vault.key() @ MarketplaceError::InvalidVault,
+        constraint = campaign.mint == marketplace_config.allowed_mint @ MarketplaceError::InvalidMint
+    )]
+    pub campaign: Account<'info, Campaign>,
+    #[account(
+        mut,
+        associated_token::mint = mint,
+        associated_token::authority = campaign
+    )]
+    pub campaign_vault: Account<'info, TokenAccount>,
+    pub mint: Account<'info, Mint>,
+    /// CHECK: The token-account authority constraint binds this recipient address.
+    pub contributor: UncheckedAccount<'info>,
+    #[account(mut, token::mint = mint, token::authority = contributor)]
+    pub contributor_token_account: Account<'info, TokenAccount>,
+    #[account(
+        init,
+        payer = settlement_authority,
+        space = RewardClaim::SPACE,
+        seeds = [b"claim", campaign.key().as_ref(), quote_id.as_bytes()],
+        bump
+    )]
+    pub reward_claim: Account<'info, RewardClaim>,
+    #[account(mut)]
+    pub settlement_authority: Signer<'info>,
+    pub token_program: Program<'info, Token>,
+    pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
+pub struct CancelOrReclaimCampaign<'info> {
+    #[account(
+        seeds = [b"marketplace_config"],
+        bump = marketplace_config.bump,
+        constraint = !marketplace_config.is_paused @ MarketplaceError::MarketplacePaused
+    )]
+    pub marketplace_config: Account<'info, MarketplaceConfig>,
+    #[account(
+        mut,
+        seeds = [b"campaign", campaign.sponsor.as_ref(), campaign.campaign_id.as_bytes()],
+        bump = campaign.bump,
+        has_one = sponsor @ MarketplaceError::UnauthorizedSponsor,
+        has_one = mint @ MarketplaceError::InvalidMint,
+        constraint = campaign.vault == campaign_vault.key() @ MarketplaceError::InvalidVault,
+        constraint = campaign.mint == marketplace_config.allowed_mint @ MarketplaceError::InvalidMint
+    )]
+    pub campaign: Account<'info, Campaign>,
+    #[account(
+        mut,
+        associated_token::mint = mint,
+        associated_token::authority = campaign
+    )]
+    pub campaign_vault: Account<'info, TokenAccount>,
+    pub mint: Account<'info, Mint>,
+    #[account(mut, token::mint = mint, token::authority = sponsor)]
+    pub sponsor_token_account: Account<'info, TokenAccount>,
+    #[account(mut)]
+    pub sponsor: Signer<'info>,
+    pub token_program: Program<'info, Token>,
+}
+
+#[account]
+pub struct MarketplaceConfig {
+    pub admin: Pubkey,
+    pub settlement_authority: Pubkey,
+    pub allowed_mint: Pubkey,
+    pub treasury: Pubkey,
+    pub fee_bps: u16,
+    pub is_paused: bool,
+    pub bump: u8,
+}
+
+impl MarketplaceConfig {
+    pub const SPACE: usize = 8 + 32 + 32 + 32 + 32 + 2 + 1 + 1;
+}
+
+#[account]
+pub struct Campaign {
+    pub sponsor: Pubkey,
+    pub mint: Pubkey,
+    pub vault: Pubkey,
+    pub budget_atomic: u64,
+    pub remaining_budget_atomic: u64,
+    pub max_bounty_atomic: u64,
+    pub expires_at: i64,
+    pub status: CampaignStatus,
+    pub bump: u8,
+    pub campaign_id: String,
+}
+
+impl Campaign {
+    pub const SPACE: usize = 8 + 32 + 32 + 32 + 8 + 8 + 8 + 8 + 1 + 1 + 4 + MAX_IDENTIFIER_BYTES;
+}
+
+#[account]
+pub struct RewardClaim {
+    pub contributor: Pubkey,
+    pub amount_atomic: u64,
+    pub settled_at: i64,
+    pub bump: u8,
+    pub quote_id: String,
+}
+
+impl RewardClaim {
+    pub const SPACE: usize = 8 + 32 + 8 + 8 + 1 + 4 + MAX_IDENTIFIER_BYTES;
+}
+
+#[derive(AnchorSerialize, AnchorDeserialize, Clone, Copy, PartialEq, Eq)]
+pub enum CampaignStatus {
+    Active,
+    Reclaimed,
+}
+
+#[event]
+pub struct RewardSettled {
+    pub quote_id: String,
+    pub campaign_id: String,
+    pub contributor: Pubkey,
+    pub amount_atomic: u64,
+}
+
+#[error_code]
+pub enum MarketplaceError {
+    #[msg("Marketplace fee exceeds the configured hard cap")]
+    FeeTooHigh,
+    #[msg("Settlement authority is invalid")]
+    InvalidAuthority,
+    #[msg("Treasury address is invalid")]
+    InvalidTreasury,
+    #[msg("Stablecoin mint must use six decimals")]
+    InvalidMintDecimals,
+    #[msg("Marketplace settlement is paused")]
+    MarketplacePaused,
+    #[msg("Identifier must contain between 1 and 32 UTF-8 bytes")]
+    InvalidIdentifier,
+    #[msg("Atomic token amount must be positive")]
+    InvalidAmount,
+    #[msg("Maximum bounty must be positive and no greater than campaign budget")]
+    InvalidBountyCap,
+    #[msg("Campaign duration must be positive")]
+    InvalidDuration,
+    #[msg("Integer arithmetic overflow")]
+    ArithmeticOverflow,
+    #[msg("Campaign is not active")]
+    CampaignNotActive,
+    #[msg("Campaign has expired")]
+    CampaignExpired,
+    #[msg("Reward quote has expired")]
+    QuoteExpired,
+    #[msg("Reward amount exceeds campaign maximum bounty")]
+    BountyCapExceeded,
+    #[msg("Reward amount exceeds remaining campaign budget")]
+    InsufficientCampaignBudget,
+    #[msg("Settlement approval signature is invalid")]
+    InvalidApprovalSignature,
+    #[msg("Settlement authority did not authorize this reward")]
+    UnauthorizedSettlementAuthority,
+    #[msg("Campaign mint does not match the allowed stablecoin mint")]
+    InvalidMint,
+    #[msg("Campaign vault does not match campaign state")]
+    InvalidVault,
+    #[msg("Only the campaign sponsor may reclaim funds")]
+    UnauthorizedSponsor,
+    #[msg("Campaign has not expired")]
+    CampaignNotExpired,
+}
+
+fn validate_identifier(value: &str) -> Result<()> {
+    require!(
+        !value.is_empty() && value.as_bytes().len() <= MAX_IDENTIFIER_BYTES,
+        MarketplaceError::InvalidIdentifier
+    );
+    Ok(())
+}

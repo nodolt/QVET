@@ -26,6 +26,7 @@ class SettlementReceiptV1(AutonomyContract):
     submitted_at_ns: int
     confirmed_at_ns: int | None
     idempotency_key: str
+    slot: int | None = None
 
     def __post_init__(self) -> None:
         for value, name in (
@@ -54,12 +55,15 @@ class SettlementReceiptV1(AutonomyContract):
             and self.confirmed_at_ns < self.submitted_at_ns
         ):
             raise ValueError("settlement confirmation cannot precede submission")
+        if self.slot is not None:
+            require_non_negative(self.slot, "slot")
 
     @classmethod
     def from_dict(cls, payload: Mapping[str, object]) -> SettlementReceiptV1:
         cls.check_header(payload)
         signature = payload.get("transaction_signature")
         confirmed = payload.get("confirmed_at_ns")
+        slot = payload.get("slot")
         amount = require_atomic(payload["amount_atomic"], "amount_atomic")
         return cls(
             settlement_id=str(payload["settlement_id"]),
@@ -77,4 +81,5 @@ class SettlementReceiptV1(AutonomyContract):
             submitted_at_ns=int(payload["submitted_at_ns"]),
             confirmed_at_ns=None if confirmed is None else int(confirmed),
             idempotency_key=str(payload["idempotency_key"]),
+            slot=None if slot is None else int(slot),
         )
