@@ -4,6 +4,16 @@ import { describe, it } from "node:test";
 import { address } from "@solana/kit";
 
 import {
+  AUTONOMY_CHUNK_IDS,
+  AUTONOMY_SESSION_ID,
+  BEHAVIOR_EVENTS,
+  MAPPING_MISSION,
+  REWARD_QUOTE,
+  SETTLEMENT_RECEIPT,
+  WORLD_TILE,
+} from "../lib/autonomy/demo-data.ts";
+import { formatUsdcAtomic } from "../lib/autonomy/format.ts";
+import {
   findCampaignPda,
   findCampaignVaultPda,
   findMarketplaceConfigPda,
@@ -63,7 +73,7 @@ describe("QVET Autonomy marketplace", () => {
     assert.equal(campaign.remainingBudgetAtomic, BigInt(10_000_000));
   });
 
-  it("settles a contributor reward and transfers escrowed USDC", () => {
+  it("settles a contributor reward and allocates the protocol fee", () => {
     const cluster = fundedCluster();
     const claim = cluster.settleReward({
       settlementAuthority,
@@ -77,7 +87,10 @@ describe("QVET Autonomy marketplace", () => {
     });
 
     assert.equal(claim.amountAtomic, BigInt(2_500_000));
-    assert.equal(cluster.balanceOf(contributor), BigInt(2_500_000));
+    assert.equal(claim.contributorAmountAtomic, BigInt(2_450_000));
+    assert.equal(claim.feeAtomic, BigInt(50_000));
+    assert.equal(cluster.balanceOf(contributor), BigInt(2_450_000));
+    assert.equal(cluster.balanceOf(treasury), BigInt(50_000));
     assert.equal(cluster.vaultBalance("campaign-001"), BigInt(7_500_000));
   });
 
@@ -186,13 +199,66 @@ describe("QVET Autonomy marketplace", () => {
   });
 });
 
+describe("QVET Autonomy web contract fixtures", () => {
+  it("keeps the WorldTile fixture aligned with WorldTileV1", () => {
+    assert.equal(WORLD_TILE.schema, "qvet.world_tile/1");
+    assert.equal(WORLD_TILE.schema_version, 1);
+    assert.equal(WORLD_TILE.coordinate_frame, "local_enu");
+    assert.equal(WORLD_TILE.features.length, 12);
+    assert.deepEqual(WORLD_TILE.input_session_ids, [AUTONOMY_SESSION_ID]);
+    assert.deepEqual(WORLD_TILE.input_chunk_ids, AUTONOMY_CHUNK_IDS);
+    assert.ok(WORLD_TILE.observation_to_ns >= WORLD_TILE.observation_from_ns);
+    for (const feature of WORLD_TILE.features) {
+      assert.equal(feature.schema, "qvet.world_feature/1");
+      assert.equal(feature.coordinate_frame, "local_enu");
+      assert.deepEqual(feature.source_session_ids, [AUTONOMY_SESSION_ID]);
+      assert.deepEqual(feature.source_chunk_ids, AUTONOMY_CHUNK_IDS);
+    }
+  });
+
+  it("preserves BehaviorEventV1 timestamps and privacy-safe lineage", () => {
+    assert.equal(BEHAVIOR_EVENTS.length, 3);
+    for (const event of BEHAVIOR_EVENTS) {
+      assert.equal(event.schema, "qvet.behavior_event/1");
+      assert.equal(event.algorithm_version, "behavior-rules/1.0.0");
+      assert.equal(event.session_id, AUTONOMY_SESSION_ID);
+      assert.deepEqual(event.chunk_ids, AUTONOMY_CHUNK_IDS);
+      assert.ok(event.end_time_ns >= event.start_time_ns);
+      assert.equal(event.position_enu_m.length, 3);
+      assert.equal("driver_id" in event, false);
+      assert.equal("vehicle_vin" in event, false);
+    }
+  });
+
+  it("keeps mission, quote, and receipt money in integer atomic USDC", () => {
+    const atomicAmounts = [
+      MAPPING_MISSION.budget_atomic,
+      MAPPING_MISSION.max_bounty_atomic,
+      REWARD_QUOTE.amount_atomic,
+      SETTLEMENT_RECEIPT.amount_atomic,
+    ];
+    atomicAmounts.forEach((amount) => {
+      assert.equal(Number.isSafeInteger(amount), true);
+      assert.ok(amount >= 0);
+    });
+    assert.equal(MAPPING_MISSION.currency, "USDC");
+    assert.equal(REWARD_QUOTE.currency, "USDC");
+    assert.equal(SETTLEMENT_RECEIPT.campaign_id, MAPPING_MISSION.campaign_id);
+    assert.equal(
+      SETTLEMENT_RECEIPT.idempotency_key,
+      REWARD_QUOTE.reward_quote_id,
+    );
+    assert.equal(formatUsdcAtomic(REWARD_QUOTE.amount_atomic), "2.50");
+  });
+});
+
 function initializedCluster(): MarketplaceMockCluster {
   const cluster = new MarketplaceMockCluster(usdcMint);
   cluster.initialize({
     admin,
     settlementAuthority,
     treasury,
-    feeBps: 100,
+    feeBps: 200,
   });
   return cluster;
 }

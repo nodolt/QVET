@@ -24,8 +24,12 @@ export interface RewardClaimState {
   readonly quoteId: string;
   readonly contributor: Address;
   readonly amountAtomic: bigint;
+  readonly contributorAmountAtomic: bigint;
+  readonly feeAtomic: bigint;
   readonly settledAt: number;
 }
+
+const BASIS_POINT_SCALE = BigInt(10_000);
 
 interface InitializeInput {
   readonly admin: Address;
@@ -173,16 +177,24 @@ export class MarketplaceMockCluster {
       throw new Error("reward claim already exists");
     }
 
+    const feeAtomic =
+      (input.amountAtomic * BigInt(config.feeBps)) / BASIS_POINT_SCALE;
+    const contributorAmountAtomic = input.amountAtomic - feeAtomic;
     this.#transfer(
       vaultKey(input.campaignId),
       input.contributor,
-      input.amountAtomic,
+      contributorAmountAtomic,
     );
+    if (feeAtomic > BigInt(0)) {
+      this.#transfer(vaultKey(input.campaignId), config.treasury, feeAtomic);
+    }
     campaign.remainingBudgetAtomic -= input.amountAtomic;
     const claim: RewardClaimState = {
       quoteId: input.quoteId,
       contributor: input.contributor,
       amountAtomic: input.amountAtomic,
+      contributorAmountAtomic,
+      feeAtomic,
       settledAt: input.now,
     };
     this.#claims.set(key, claim);

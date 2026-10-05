@@ -8,6 +8,7 @@ declare_id!("Fg6PaFpoGXkYsidMpWxTWqkZB6W2BeZ7FEfcYkgMQHg");
 
 const MAX_IDENTIFIER_BYTES: usize = 32;
 const MAX_FEE_BPS: u16 = 1_000;
+const BASIS_POINT_SCALE: u64 = 10_000;
 
 #[program]
 pub mod qvet_marketplace {
@@ -118,6 +119,14 @@ pub mod qvet_marketplace {
             amount_atomic <= campaign.remaining_budget_atomic,
             MarketplaceError::InsufficientCampaignBudget
         );
+        let fee_atomic = amount_atomic
+            .checked_mul(u64::from(ctx.accounts.marketplace_config.fee_bps))
+            .ok_or(MarketplaceError::ArithmeticOverflow)?
+            .checked_div(BASIS_POINT_SCALE)
+            .ok_or(MarketplaceError::ArithmeticOverflow)?;
+        let contributor_amount_atomic = amount_atomic
+            .checked_sub(fee_atomic)
+            .ok_or(MarketplaceError::ArithmeticOverflow)?;
 
         let sponsor = campaign.sponsor;
         let campaign_id = campaign.campaign_id.clone();
@@ -140,9 +149,26 @@ pub mod qvet_marketplace {
                 },
                 &[signer_seeds],
             ),
-            amount_atomic,
+            contributor_amount_atomic,
             ctx.accounts.mint.decimals,
         )?;
+
+        if fee_atomic > 0 {
+            token::transfer_checked(
+                CpiContext::new_with_signer(
+                    ctx.accounts.token_program.to_account_info(),
+                    TransferChecked {
+                        from: ctx.accounts.campaign_vault.to_account_info(),
+                        mint: ctx.accounts.mint.to_account_info(),
+                        to: ctx.accounts.treasury_token_account.to_account_info(),
+                        authority: ctx.accounts.campaign.to_account_info(),
+                    },
+                    &[signer_seeds],
+                ),
+                fee_atomic,
+                ctx.accounts.mint.decimals,
+            )?;
+        }
 
         let campaign = &mut ctx.accounts.campaign;
         campaign.remaining_budget_atomic = campaign
@@ -162,6 +188,8 @@ pub mod qvet_marketplace {
             campaign_id,
             contributor: ctx.accounts.contributor.key(),
             amount_atomic,
+            contributor_amount_atomic,
+            fee_atomic,
         });
         Ok(())
     }
@@ -229,8 +257,8 @@ pub struct InitializeMarketplace<'info> {
     pub settlement_authority: UncheckedAccount<'info>,
     #[account(constraint = allowed_mint.decimals == 6 @ MarketplaceError::InvalidMintDecimals)]
     pub allowed_mint: Account<'info, Mint>,
-    /// CHECK: Treasury custody policy is external to this escrow instruction set.
-    pub treasury: UncheckedAccount<'info>,
+    #[account(token::mint = allowed_mint)]
+    pub treasury: Account<'info, TokenAccount>,
     pub system_program: Program<'info, System>,
 }
 
@@ -299,6 +327,12 @@ pub struct SettleReward<'info> {
     pub contributor: UncheckedAccount<'info>,
     #[account(mut, token::mint = mint, token::authority = contributor)]
     pub contributor_token_account: Account<'info, TokenAccount>,
+    #[account(
+        mut,
+        address = marketplace_config.treasury @ MarketplaceError::InvalidTreasury,
+        token::mint = mint
+    )]
+    pub treasury_token_account: Account<'info, TokenAccount>,
     #[account(
         init,
         payer = settlement_authority,
@@ -403,6 +437,8 @@ pub struct RewardSettled {
     pub campaign_id: String,
     pub contributor: Pubkey,
     pub amount_atomic: u64,
+    pub contributor_amount_atomic: u64,
+    pub fee_atomic: u64,
 }
 
 #[error_code]
