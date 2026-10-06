@@ -33,6 +33,7 @@
 html {
   background: var(--black);
   color-scheme: dark;
+  overflow-x: clip;
   scroll-behavior: smooth;
   scroll-padding-top: 6rem;
 }
@@ -1564,6 +1565,47 @@ h3 {
   font-size: 1rem;
   line-height: 1.55;
   padding: 1rem 1.15rem;
+}
+
+.solana-network-layer__autonomy-link {
+  align-items: center;
+  background: var(--black);
+  border: 1px solid var(--line-light);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  justify-content: space-between;
+  margin-top: 1.5rem;
+  padding: 1.25rem;
+}
+
+.solana-network-layer__autonomy-label {
+  color: var(--pressure-nominal);
+}
+
+.solana-network-layer__autonomy-copy {
+  color: var(--muted);
+  font-size: 0.875rem;
+  margin: 0.25rem 0 0;
+}
+
+.solana-network-layer__autonomy-cta {
+  background: var(--white);
+  border: 1px solid var(--white);
+  border-radius: 4px;
+  color: var(--black);
+  font-family: var(--font-technical);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  min-height: 2.75rem;
+  padding: 0.65rem 1rem;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.solana-network-layer__autonomy-cta:hover {
+  background: var(--pressure-nominal);
+  border-color: var(--pressure-nominal);
 }
 
 .corridor-explorer {
@@ -5480,5 +5522,1312 @@ h3 {
 
   .viewport-depth {
     display: none;
+  }
+}
+
+/* ==========================================================================
+   QVET Autonomy Console Styling (Phase 7)
+   ========================================================================== */
+
+.autonomy-layout {
+  background: var(--black);
+  color: var(--white);
+  min-height: 100vh;
+  position: relative;
+}
+
+.autonomy-content {
+  margin: 0 auto;
+  max-width: var(--content-width);
+  padding: clamp(6rem, 10vw, 8rem) var(--page-gutter) 6rem;
+}
+
+/* Autonomy Navigation */
+.autonomy-nav {
+  backdrop-filter: blur(16px);
+  background: rgba(5, 5, 5, 0.75);
+  border-bottom: 1px solid var(--line);
+  left: 0;
+  position: fixed;
+  right: 0;
+  top: 0;
+  transition:
+    background 0.2s ease,
+    border-color 0.2s ease;
+  z-index: 100;
+}
+
+.autonomy-nav--scrolled {
+  background: rgba(5, 5, 5, 0.95);
+  border-bottom-color: var(--line-light);
+}
+
+.autonomy-nav__inner {
+  align-items: center;
+  display: flex;
+  gap: 1.5rem;
+  justify-content: space-between;
+  margin: 0 auto;
+  max-width: var(--content-width);
+  padding: 0.85rem var(--page-gutter);
+}
+
+.autonomy-nav__brand {
+  align-items: center;
+  display: flex;
+  gap: 0.85rem;
+}
+
+.autonomy-nav__logo {
+  align-items: baseline;
+  display: flex;
+  gap: 0.35rem;
+}
+
+.autonomy-nav__logo-text {
+  font-family: var(--font-display);
+  font-size: 1.25rem;
+  font-weight: 600;
+  letter-spacing: -0.04em;
+}
+
+.autonomy-nav__sub {
+  color: var(--pressure-nominal);
+  font-family: var(--font-technical);
+  font-size: 0.75rem;
+  font-weight: 500;
+  letter-spacing: 0.05em;
+}
+
+.autonomy-nav__badge {
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--line-light);
+  border-radius: 999px;
+  color: var(--muted);
+  font-family: var(--font-technical);
+  font-size: 0.6875rem;
+  padding: 0.2rem 0.55rem;
+}
+
+.autonomy-nav__links {
+  align-items: center;
+  display: flex;
+  gap: 1.25rem;
+  min-width: 0;
+}
+
+.autonomy-nav__link {
+  color: var(--muted);
+  font-family: var(--font-technical);
+  font-size: 0.8125rem;
+  transition: color 0.15s ease;
+}
+
+.autonomy-nav__link:hover,
+.autonomy-nav__link--active {
+  color: var(--white);
+}
+
+.autonomy-nav__switch-btn {
+  background: transparent;
+  border: 1px solid var(--line-light);
+  border-radius: 999px;
+  color: var(--white);
+  font-family: var(--font-technical);
+  font-size: 0.75rem;
+  padding: 0.35rem 0.75rem;
+  transition:
+    background 0.15s ease,
+    border-color 0.15s ease;
+}
+
+.autonomy-nav__switch-btn:hover {
+  background: var(--white);
+  border-color: var(--white);
+  color: var(--black);
+}
+
+/* Autonomy Hero */
+.autonomy-hero {
+  border-bottom: 1px solid var(--line);
+  padding-bottom: clamp(3rem, 5vw, 4.5rem);
+}
+
+.autonomy-hero__inner {
+  display: flex;
+  flex-direction: column;
+  gap: 1.75rem;
+}
+
+.autonomy-hero__eyebrow-row {
+  display: flex;
+  gap: 2rem;
+  justify-content: space-between;
+}
+
+.autonomy-hero__title {
+  font-size: clamp(2.5rem, 5vw, 4.25rem);
+  font-weight: 500;
+  letter-spacing: -0.04em;
+  line-height: 1.05;
+  max-width: 22ch;
+}
+
+.autonomy-hero__lede {
+  color: var(--muted);
+  font-size: clamp(1.125rem, 1.4vw, 1.35rem);
+  line-height: 1.5;
+  max-width: 58ch;
+}
+
+.autonomy-hero__pipeline {
+  align-items: stretch;
+  background: var(--black-raised);
+  border: 1px solid var(--line);
+  display: grid;
+  gap: 1px;
+  grid-template-columns: repeat(4, 1fr);
+  margin-top: 1rem;
+}
+
+.autonomy-hero__pipeline-step {
+  background: var(--black);
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding: 1.5rem;
+}
+
+.autonomy-hero__pipeline-step strong {
+  font-size: 1.1rem;
+}
+
+.autonomy-hero__pipeline-step p {
+  color: var(--muted);
+  font-size: 0.8125rem;
+  line-height: 1.4;
+}
+
+.autonomy-hero__pipeline-divider {
+  display: none;
+}
+
+.autonomy-hero__metrics-grid {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(4, 1fr);
+}
+
+.autonomy-hero__metric {
+  background: var(--black-raised);
+  border: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  padding: 1.25rem;
+}
+
+.autonomy-hero__metric strong {
+  font-size: 1.25rem;
+  letter-spacing: -0.02em;
+}
+
+.autonomy-hero__metric small {
+  color: var(--quiet);
+  font-size: 0.75rem;
+}
+
+/* Panels */
+.autonomy-panel {
+  border-bottom: 1px solid var(--line);
+  padding: clamp(3.5rem, 6vw, 5rem) 0;
+  scroll-margin-top: 6rem;
+}
+
+.autonomy-panel__header {
+  align-items: flex-end;
+  display: flex;
+  gap: 1.5rem;
+  justify-content: space-between;
+  margin-bottom: 1.5rem;
+}
+
+.autonomy-panel__title {
+  font-size: clamp(1.75rem, 3vw, 2.35rem);
+  letter-spacing: -0.035em;
+  line-height: 1.15;
+  margin-top: 0.35rem;
+}
+
+.autonomy-panel__lede {
+  color: var(--muted);
+  font-size: 1.05rem;
+  line-height: 1.55;
+  margin-bottom: 2rem;
+  max-width: 64ch;
+}
+
+/* Shared Controls */
+.autonomy-controls {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+}
+
+.autonomy-btn {
+  background: var(--black-raised);
+  border: 1px solid var(--line-light);
+  border-radius: 4px;
+  color: var(--white);
+  cursor: pointer;
+  font-family: var(--font-technical);
+  font-size: 0.75rem;
+  min-height: 2.75rem;
+  padding: 0.4rem 0.85rem;
+  transition: all 0.15s ease;
+}
+
+.autonomy-btn:hover,
+.autonomy-btn--active {
+  background: var(--white);
+  border-color: var(--white);
+  color: var(--black);
+}
+
+.autonomy-segmented {
+  background: var(--black-raised);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  display: flex;
+  padding: 2px;
+}
+
+.autonomy-segmented__btn {
+  background: transparent;
+  border: 0;
+  border-radius: 2px;
+  color: var(--muted);
+  cursor: pointer;
+  font-family: var(--font-technical);
+  font-size: 0.6875rem;
+  min-height: 2.5rem;
+  padding: 0.3rem 0.6rem;
+  transition: all 0.15s ease;
+}
+
+.autonomy-segmented__btn--active {
+  background: #2a2a2e;
+  color: var(--white);
+}
+
+.autonomy-badge {
+  border-radius: 4px;
+  font-family: var(--font-technical);
+  font-size: 0.6875rem;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  padding: 0.2rem 0.55rem;
+  text-transform: uppercase;
+}
+
+.autonomy-badge--nominal {
+  background: rgba(119, 167, 123, 0.15);
+  border: 1px solid rgba(119, 167, 123, 0.4);
+  color: var(--pressure-nominal);
+}
+
+.autonomy-badge--warning {
+  background: rgba(198, 167, 91, 0.15);
+  border: 1px solid rgba(198, 167, 91, 0.4);
+  color: var(--pressure-building);
+}
+
+.autonomy-badge--critical {
+  background: rgba(195, 107, 98, 0.15);
+  border: 1px solid rgba(195, 107, 98, 0.4);
+  color: var(--pressure-critical);
+}
+
+.autonomy-badge--neutral {
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--line-light);
+  color: var(--muted);
+}
+
+.autonomy-badge--live {
+  background: rgba(190, 242, 100, 0.15);
+  border: 1px solid #bef264;
+  color: #bef264;
+}
+
+.autonomy-status-badge {
+  background: var(--black-raised);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  padding: 0.5rem 0.85rem;
+}
+
+.autonomy-tag {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--line);
+  border-radius: 2px;
+  font-family: var(--font-technical);
+  font-size: 0.6875rem;
+  padding: 0.15rem 0.45rem;
+}
+
+/* Visualizer Grid */
+.autonomy-visualizer-grid {
+  display: grid;
+  gap: 1.5rem;
+  grid-template-columns: 2fr 1fr;
+}
+
+.autonomy-visualizer-canvas-wrap {
+  background: #09090b;
+  border: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  position: relative;
+}
+
+.autonomy-canvas {
+  aspect-ratio: 16 / 10;
+  display: block;
+  width: 100%;
+}
+
+.autonomy-radar-legend {
+  align-items: center;
+  background: rgba(9, 9, 11, 0.92);
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  display: flex;
+  flex-wrap: wrap;
+  font-family: var(--font-technical);
+  font-size: 0.6875rem;
+  gap: 1rem;
+  padding: 0.55rem 1rem;
+}
+
+.autonomy-radar-legend span {
+  align-items: center;
+  display: inline-flex;
+  gap: 0.4rem;
+}
+
+.autonomy-radar-legend__dot {
+  border-radius: 50%;
+  display: inline-block;
+  height: 0.5rem;
+  width: 0.5rem;
+}
+
+.autonomy-radar-legend__dot--approaching {
+  background: #bef264;
+}
+
+.autonomy-radar-legend__dot--receding {
+  background: var(--pressure-building);
+}
+
+.autonomy-scrubber {
+  align-items: center;
+  background: var(--black-raised);
+  border-top: 1px solid var(--line);
+  display: flex;
+  gap: 1rem;
+  padding: 0.75rem 1rem;
+}
+
+.autonomy-range {
+  accent-color: var(--pressure-nominal);
+  cursor: pointer;
+  flex: 1;
+  min-height: 2.75rem;
+}
+
+.autonomy-telemetry-card {
+  background: var(--black-raised);
+  border: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+  padding: 1.5rem;
+}
+
+.autonomy-telemetry-header {
+  align-items: center;
+  border-bottom: 1px solid var(--line);
+  display: flex;
+  justify-content: space-between;
+  padding-bottom: 0.85rem;
+}
+
+.autonomy-telemetry-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1.15rem;
+  margin: 0;
+}
+
+.autonomy-telemetry-list dt {
+  color: var(--quiet);
+  margin-bottom: 0.25rem;
+}
+
+.autonomy-telemetry-list dd {
+  font-size: 0.9375rem;
+  line-height: 1.45;
+}
+
+.autonomy-metric-big {
+  align-items: baseline;
+  display: flex;
+  flex-wrap: wrap;
+  font-size: 1.5rem;
+  font-weight: 500;
+  gap: 0.4rem;
+}
+
+.autonomy-metric-big small {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.autonomy-active-event-alert {
+  background: rgba(195, 107, 98, 0.1);
+  border: 1px solid var(--pressure-critical);
+  border-radius: 4px;
+  padding: 0.85rem;
+}
+
+.autonomy-active-event-alert strong {
+  color: var(--pressure-critical);
+  font-size: 1.1rem;
+}
+
+.autonomy-active-event-alert p {
+  color: var(--muted);
+  font-size: 0.8125rem;
+  margin-top: 0.25rem;
+}
+
+/* WorldTile Inspector */
+.autonomy-tile-overview {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(4, 1fr);
+  margin-bottom: 1.5rem;
+}
+
+.autonomy-tile-stat {
+  background: var(--black-raised);
+  border: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding: 1rem;
+}
+
+.autonomy-contract-note {
+  color: var(--quiet);
+  font-family: var(--font-technical);
+  font-size: 0.75rem;
+  line-height: 1.5;
+  margin: -0.5rem 0 1.5rem;
+}
+
+.autonomy-tile-grid {
+  display: grid;
+  gap: 1.5rem;
+  grid-template-columns: 2fr 1fr;
+}
+
+.autonomy-tile-grid > * {
+  min-width: 0;
+}
+
+.autonomy-features-table-wrap {
+  border: 1px solid var(--line);
+  max-width: 100%;
+  max-height: 480px;
+  min-width: 0;
+  overflow: auto;
+}
+
+.autonomy-table {
+  border-collapse: collapse;
+  font-size: 0.8125rem;
+  min-width: 48rem;
+  text-align: left;
+  width: 100%;
+}
+
+.autonomy-table th {
+  background: var(--black-raised);
+  border-bottom: 1px solid var(--line);
+  color: var(--quiet);
+  font-family: var(--font-technical);
+  font-weight: 400;
+  padding: 0.75rem 1rem;
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}
+
+.autonomy-table td {
+  border-bottom: 1px solid var(--line);
+  padding: 0.75rem 1rem;
+}
+
+.autonomy-table tbody tr {
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.autonomy-table tbody tr:hover {
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.autonomy-row--selected {
+  background: rgba(119, 167, 123, 0.08) !important;
+}
+
+.autonomy-link-btn {
+  background: transparent;
+  border: 0;
+  color: var(--pressure-nominal);
+  cursor: pointer;
+  font-family: var(--font-technical);
+  font-size: 0.75rem;
+  text-decoration: underline;
+}
+
+.autonomy-feature-detail-card {
+  background: var(--black-raised);
+  border: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+  padding: 1.5rem;
+}
+
+.autonomy-feature-title {
+  font-family: var(--font-technical);
+  font-size: 1rem;
+  word-break: break-all;
+}
+
+.autonomy-feature-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.autonomy-feature-meta dt {
+  color: var(--quiet);
+  margin-bottom: 0.2rem;
+}
+
+.autonomy-json-viewer {
+  background: #09090b;
+  border: 1px solid var(--line);
+  max-height: 500px;
+  overflow-y: auto;
+  padding: 1.5rem;
+}
+
+.autonomy-json-viewer pre {
+  color: var(--muted);
+  font-family: var(--font-technical);
+  font-size: 0.75rem;
+  line-height: 1.5;
+  margin: 0;
+  overflow-wrap: normal;
+}
+
+/* Behavior Inspector */
+.autonomy-behavior-cards-grid {
+  display: grid;
+  gap: 1.25rem;
+  grid-template-columns: repeat(3, 1fr);
+  margin-bottom: 2rem;
+}
+
+.autonomy-event-card {
+  color: inherit;
+  background: var(--black-raised);
+  border: 1px solid var(--line);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  font: inherit;
+  padding: 1.5rem;
+  text-align: left;
+  transition:
+    border-color 0.15s ease,
+    background 0.15s ease;
+}
+
+.autonomy-event-card:hover,
+.autonomy-event-card--selected {
+  background: rgba(255, 255, 255, 0.02);
+  border-color: var(--line-light);
+}
+
+.autonomy-event-card__head {
+  align-items: center;
+  display: flex;
+  justify-content: space-between;
+}
+
+.autonomy-event-card__metrics {
+  display: grid;
+  gap: 0.75rem;
+  grid-template-columns: repeat(2, 1fr);
+}
+
+.autonomy-event-card__metrics strong {
+  font-size: 1.15rem;
+}
+
+.autonomy-event-card__footer {
+  border-top: 1px solid var(--line);
+  display: flex;
+  justify-content: space-between;
+  padding-top: 0.75rem;
+}
+
+.autonomy-kinematics-chart-wrap {
+  background: var(--black-raised);
+  border: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  margin-bottom: 2rem;
+  padding: 1.5rem;
+}
+
+.autonomy-chart-header {
+  align-items: center;
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 1.25rem;
+}
+
+.autonomy-chart-legend {
+  display: flex;
+  gap: 1.5rem;
+}
+
+.autonomy-legend-item {
+  align-items: center;
+  color: var(--muted);
+  display: flex;
+  font-family: var(--font-technical);
+  font-size: 0.75rem;
+  gap: 0.45rem;
+}
+
+.autonomy-legend-color {
+  border-radius: 2px;
+  display: inline-block;
+  height: 8px;
+  width: 14px;
+}
+
+.autonomy-legend-color--speed {
+  background: var(--pressure-nominal);
+}
+
+.autonomy-legend-color--accel {
+  background: var(--pressure-critical);
+}
+
+.autonomy-chart-svg-container {
+  width: 100%;
+}
+
+.autonomy-chart-svg {
+  display: block;
+  height: 200px;
+  width: 100%;
+}
+
+.autonomy-profiles-section {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.autonomy-profiles-grid {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(3, 1fr);
+}
+
+.autonomy-profile-card {
+  background: var(--black-raised);
+  border: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 1.25rem;
+}
+
+.autonomy-profile-head {
+  align-items: center;
+  display: flex;
+  justify-content: space-between;
+}
+
+/* Freshness Simulator */
+.autonomy-freshness-simulator {
+  background: var(--black-raised);
+  border: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+  margin-bottom: 2rem;
+  padding: 1.75rem;
+}
+
+.autonomy-simulator-head {
+  align-items: center;
+  display: flex;
+  justify-content: space-between;
+}
+
+.autonomy-sim-value {
+  color: var(--white);
+  font-size: 1.25rem;
+}
+
+.autonomy-sim-readout-grid {
+  display: grid;
+  gap: 1.5rem;
+  grid-template-columns: repeat(3, 1fr);
+}
+
+.autonomy-sim-metric {
+  background: var(--black);
+  border: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding: 1.25rem;
+}
+
+.autonomy-sim-metric strong {
+  font-size: 1.75rem;
+  font-weight: 500;
+}
+
+.autonomy-sim-metric small {
+  color: var(--quiet);
+  font-family: var(--font-technical);
+  font-size: 0.75rem;
+}
+
+.autonomy-cells-grid {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+.autonomy-cell-card {
+  background: var(--black-raised);
+  border: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  min-width: 0;
+  padding: 1rem;
+}
+
+.autonomy-cell-card__head {
+  align-items: flex-start;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.autonomy-cell-card__meter {
+  background: var(--line);
+  border-radius: 999px;
+  height: 6px;
+  overflow: hidden;
+  width: 100%;
+}
+
+.autonomy-cell-card__bar {
+  height: 100%;
+  transition: width 0.3s ease;
+}
+
+.autonomy-cell-card__foot {
+  align-items: center;
+  display: flex;
+  gap: 0.5rem;
+  justify-content: space-between;
+}
+
+.autonomy-cell-card__foot code {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.bg-nominal {
+  background: var(--pressure-nominal);
+}
+
+.bg-warning {
+  background: var(--pressure-building);
+}
+
+.bg-critical {
+  background: var(--pressure-critical);
+}
+
+/* Missions & Rewards */
+.autonomy-missions-grid {
+  display: grid;
+  gap: 1.5rem;
+  grid-template-columns: 1fr 1fr;
+}
+
+.autonomy-mission-card,
+.autonomy-quote-card {
+  background: var(--black-raised);
+  border: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+  padding: 1.75rem;
+}
+
+.autonomy-card-header {
+  align-items: center;
+  border-bottom: 1px solid var(--line);
+  display: flex;
+  justify-content: space-between;
+  padding-bottom: 0.85rem;
+}
+
+.autonomy-mission-title {
+  font-size: 1.35rem;
+  letter-spacing: -0.02em;
+}
+
+.autonomy-mission-desc {
+  color: var(--muted);
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+
+.autonomy-mission-details {
+  display: flex;
+  flex-direction: column;
+  gap: 1.15rem;
+}
+
+.autonomy-mission-details dt {
+  color: var(--quiet);
+  margin-bottom: 0.2rem;
+}
+
+.autonomy-quote-hero {
+  background: var(--black);
+  border: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding: 1.25rem;
+}
+
+.autonomy-quote-amount {
+  color: var(--white);
+  font-size: 2.25rem;
+  font-weight: 500;
+  letter-spacing: -0.03em;
+}
+
+.autonomy-quote-formula {
+  background: rgba(255, 255, 255, 0.02);
+  border: 1px solid var(--line);
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  padding: 1rem;
+}
+
+.autonomy-formula-step {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.autonomy-formula-op {
+  color: var(--quiet);
+  font-family: var(--font-technical);
+  font-size: 1.1rem;
+}
+
+.autonomy-provenance-box {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.autonomy-chunks-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.autonomy-chunk-pill {
+  background: var(--black);
+  border: 1px solid var(--line);
+  color: var(--muted);
+  font-family: var(--font-technical);
+  font-size: 0.6875rem;
+  padding: 0.2rem 0.5rem;
+}
+
+/* Solana Settlement Console */
+.autonomy-pda-grid {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  margin-bottom: 2rem;
+}
+
+.autonomy-pda-card {
+  background: var(--black-raised);
+  border: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding: 1.25rem;
+}
+
+.autonomy-pda-card code {
+  color: var(--white);
+  font-size: 0.75rem;
+  overflow-wrap: anywhere;
+}
+
+.autonomy-settlement-stage {
+  background: var(--black-raised);
+  border: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 2rem;
+  margin-bottom: 2rem;
+  padding: 2rem;
+}
+
+.autonomy-settlement-balances {
+  display: grid;
+  gap: 1.5rem;
+  grid-template-columns: repeat(3, 1fr);
+}
+
+.autonomy-balance-item {
+  background: var(--black);
+  border: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding: 1.25rem;
+}
+
+.autonomy-balance-item strong {
+  font-size: 1.75rem;
+}
+
+.autonomy-balance-item small {
+  color: var(--quiet);
+  font-size: 0.75rem;
+}
+
+.autonomy-settlement-action-area {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.autonomy-settle-btn {
+  background: var(--white);
+  border: 1px solid var(--white);
+  border-radius: 4px;
+  color: var(--black);
+  cursor: pointer;
+  font-family: var(--font-technical);
+  font-size: 0.9375rem;
+  font-weight: 500;
+  min-height: 3rem;
+  padding: 0.9rem 1.75rem;
+  transition: all 0.15s ease;
+  width: 100%;
+}
+
+.autonomy-settle-btn:hover:not(:disabled) {
+  background: #bef264;
+  border-color: #bef264;
+}
+
+.autonomy-settle-btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.4;
+}
+
+.autonomy-alert {
+  border-radius: 4px;
+  font-size: 0.875rem;
+  line-height: 1.5;
+  padding: 1rem;
+}
+
+.autonomy-alert--critical {
+  background: rgba(195, 107, 98, 0.1);
+  border: 1px solid var(--pressure-critical);
+  color: var(--pressure-critical);
+}
+
+.autonomy-alert--nominal {
+  background: rgba(119, 167, 123, 0.1);
+  border: 1px solid var(--pressure-nominal);
+  color: var(--pressure-nominal);
+}
+
+.autonomy-receipt-card {
+  background: var(--black-raised);
+  border: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+  padding: 1.75rem;
+}
+
+.autonomy-receipt-header {
+  align-items: center;
+  border-bottom: 1px solid var(--line);
+  display: flex;
+  justify-content: space-between;
+  padding-bottom: 0.85rem;
+}
+
+.autonomy-receipt-details {
+  display: grid;
+  gap: 1.25rem;
+  grid-template-columns: repeat(3, 1fr);
+}
+
+.autonomy-receipt-details dt {
+  color: var(--quiet);
+  margin-bottom: 0.25rem;
+}
+
+.autonomy-receipt-details dd code {
+  color: var(--white);
+  font-size: 0.75rem;
+  word-break: break-all;
+}
+
+/* Disclaimer Footer */
+.autonomy-disclaimer {
+  border-top: 1px solid var(--line);
+  padding: 4rem var(--page-gutter) 6rem;
+}
+
+.autonomy-disclaimer__inner {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+  margin: 0 auto;
+  max-width: var(--content-width);
+}
+
+.autonomy-disclaimer__badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+}
+
+.autonomy-disclaimer__title {
+  font-size: 1.25rem;
+  letter-spacing: -0.02em;
+}
+
+.autonomy-disclaimer__text {
+  color: var(--muted);
+  font-size: 0.875rem;
+  line-height: 1.6;
+  max-width: 80ch;
+}
+
+.autonomy-disclaimer__foot {
+  align-items: center;
+  border-top: 1px solid var(--line);
+  color: var(--quiet);
+  display: flex;
+  justify-content: space-between;
+  padding-top: 1.5rem;
+}
+
+.autonomy-btn:focus-visible,
+.autonomy-segmented__btn:focus-visible,
+.autonomy-link-btn:focus-visible,
+.autonomy-event-card:focus-visible,
+.autonomy-settle-btn:focus-visible,
+.autonomy-nav__link:focus-visible,
+.autonomy-nav__logo:focus-visible,
+.autonomy-nav__switch-btn:focus-visible,
+.solana-network-layer__autonomy-cta:focus-visible {
+  outline: 2px solid var(--white);
+  outline-offset: 3px;
+}
+
+/* Autonomy Responsive Queries */
+@media (max-width: 1100px) {
+  .autonomy-hero__pipeline {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
+  .autonomy-hero__metrics-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
+  .autonomy-visualizer-grid,
+  .autonomy-tile-grid,
+  .autonomy-missions-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .autonomy-pda-grid,
+  .autonomy-tile-overview,
+  .autonomy-cells-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
+  .autonomy-behavior-cards-grid,
+  .autonomy-profiles-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .autonomy-receipt-details {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .autonomy-quote-formula {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 768px) {
+  .autonomy-content {
+    padding-top: 9.5rem;
+  }
+
+  .autonomy-nav__inner {
+    flex-wrap: wrap;
+    gap: 0.75rem;
+  }
+
+  .autonomy-nav__links {
+    border-top: 1px solid var(--line);
+    gap: 1rem;
+    order: 3;
+    overflow-x: auto;
+    padding-top: 0.65rem;
+    scrollbar-width: thin;
+    width: 100%;
+  }
+
+  .autonomy-nav__link {
+    min-height: 2.25rem;
+    white-space: nowrap;
+  }
+
+  .autonomy-hero__pipeline,
+  .autonomy-hero__metrics-grid,
+  .autonomy-sim-readout-grid,
+  .autonomy-settlement-balances {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .autonomy-panel__header,
+  .autonomy-chart-header {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .autonomy-quote-formula {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .autonomy-disclaimer__foot {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 0.5rem;
+  }
+}
+
+@media (max-width: 600px) {
+  .autonomy-nav__badge {
+    display: none;
+  }
+
+  .autonomy-nav__switch-btn {
+    font-size: 0.6875rem;
+  }
+
+  .autonomy-hero__eyebrow-row,
+  .autonomy-event-card__head,
+  .autonomy-event-card__footer,
+  .autonomy-card-header,
+  .autonomy-receipt-header,
+  .autonomy-simulator-head {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 0.5rem;
+  }
+
+  .autonomy-pda-grid,
+  .autonomy-tile-overview,
+  .autonomy-cells-grid,
+  .autonomy-event-card__metrics,
+  .autonomy-quote-formula {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .autonomy-controls,
+  .autonomy-segmented {
+    width: 100%;
+  }
+
+  .autonomy-controls > .autonomy-btn,
+  .autonomy-segmented__btn {
+    flex: 1;
+  }
+
+  .autonomy-chart-legend {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 0.5rem;
+  }
+
+  .autonomy-settlement-stage,
+  .autonomy-freshness-simulator,
+  .autonomy-mission-card,
+  .autonomy-quote-card,
+  .autonomy-receipt-card {
+    padding: 1.25rem;
   }
 }
