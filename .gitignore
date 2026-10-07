@@ -8,6 +8,7 @@
 # production
 /build
 /solana/target/
+/solana/programs/qvet_marketplace/target/
 
 # local
 .DS_Store
