@@ -99,6 +99,7 @@ export const siteContent = {
     ],
   },
   navigation: [
+    { label: "Autonomy Console", href: "/autonomy" },
     { label: "System", href: "#system-overview" },
     { label: "Quantum Verse", href: "#quantum-verse" },
     { label: "Product status", href: "#product-status" },

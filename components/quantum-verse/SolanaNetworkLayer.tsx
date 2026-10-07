@@ -1,4 +1,5 @@
 import Image from "next/image";
+import Link from "next/link";
 
 import { siteContent } from "@/content/site-content";
 
@@ -72,6 +73,20 @@ export function SolanaNetworkLayer() {
         </div>
 
         <p className="solana-network-layer__note">{networkLayer.note}</p>
+        <div className="solana-network-layer__autonomy-link">
+          <div>
+            <span className="mono-label solana-network-layer__autonomy-label">
+              AUTONOMY PRODUCT TRACK
+            </span>
+            <p className="solana-network-layer__autonomy-copy">
+              Explore 76-81 GHz mobile radar replay, WorldGraph tile
+              reconstruction, and Solana USDC escrow settlement.
+            </p>
+          </div>
+          <Link href="/autonomy" className="solana-network-layer__autonomy-cta">
+            Launch Autonomy Console &rarr;
+          </Link>
+        </div>
         <CorridorExplorer />
       </section>
     </Reveal>
