@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://qvet.network/schemas/autonomy/qvet.mission.v1.json",
+  "type": "object",
+  "required": [
+    "schema",
+    "schema_version",
+    "mission_id",
+    "campaign_id",
+    "target_h3_cells",
+    "valid_from_ns",
+    "valid_until_ns",
+    "minimum_quality",
+    "currency",
+    "budget_atomic",
+    "max_bounty_atomic",
+    "status",
+    "created_at_ns"
+  ],
+  "properties": {
+    "schema": { "const": "qvet.mapping_mission/1" },
+    "schema_version": { "const": 1 },
+    "mission_id": { "type": "string", "minLength": 1 },
+    "campaign_id": { "type": "string", "minLength": 1 },
+    "target_h3_cells": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": { "type": "string" }
+    },
+    "valid_from_ns": { "type": "integer", "minimum": 0 },
+    "valid_until_ns": { "type": "integer", "minimum": 0 },
+    "minimum_quality": { "type": "number", "minimum": 0, "maximum": 1 },
+    "currency": { "const": "USDC" },
+    "budget_atomic": { "type": "integer", "minimum": 0 },
+    "max_bounty_atomic": { "type": "integer", "minimum": 0 },
+    "status": { "enum": ["DRAFT", "OPEN", "PAUSED", "COMPLETED", "CANCELLED"] },
+    "created_at_ns": { "type": "integer", "minimum": 0 }
+  },
+  "additionalProperties": false
+}

@@ -1100,3 +1100,101 @@ test.describe("production delivery", () => {
     expect(failedRequests).toEqual([]);
   });
 });
+
+test.describe("autonomy operator console", () => {
+  for (const viewport of [
+    { width: 1440, height: 900 },
+    { width: 1280, height: 800 },
+    { width: 1024, height: 768 },
+    { width: 768, height: 1024 },
+    { width: 430, height: 932 },
+    { width: 390, height: 844 },
+    { width: 360, height: 800 },
+    { width: 320, height: 800 },
+  ]) {
+    test(`keeps the autonomy console within ${viewport.width}px`, async ({
+      page,
+    }) => {
+      await page.setViewportSize(viewport);
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.goto("/autonomy", { waitUntil: "networkidle" });
+
+      await expect(page.locator("h1")).toHaveCount(1);
+      await expect(page.locator("main#main-content")).toBeVisible();
+      await expect(page.locator(".autonomy-canvas")).toBeVisible();
+      await expect(page.locator(".autonomy-table tbody tr")).toHaveCount(12);
+      await expect(page.locator(".autonomy-nav__links")).toBeVisible();
+
+      const layout = await page.evaluate(() => ({
+        horizontalOverflow:
+          document.documentElement.scrollWidth -
+          document.documentElement.clientWidth,
+        overflowSources: Array.from(document.querySelectorAll("body *"))
+          .map((element) => {
+            const rect = element.getBoundingClientRect();
+            return {
+              name:
+                element.id ||
+                element.classList.item(0) ||
+                element.tagName.toLowerCase(),
+              left: Math.round(rect.left),
+              right: Math.round(rect.right),
+            };
+          })
+          .filter(
+            (element) =>
+              element.left < -1 || element.right > window.innerWidth + 1,
+          )
+          .slice(0, 12),
+      }));
+      expect(
+        layout.horizontalOverflow,
+        JSON.stringify(layout.overflowSources),
+      ).toBeLessThanOrEqual(1);
+
+      const canvasBox = await page.locator(".autonomy-canvas").boundingBox();
+      expect(canvasBox).not.toBeNull();
+      expect(canvasBox?.x ?? -1).toBeGreaterThanOrEqual(0);
+      expect((canvasBox?.x ?? 0) + (canvasBox?.width ?? 0)).toBeLessThanOrEqual(
+        viewport.width + 1,
+      );
+    });
+  }
+
+  test("executes one fee-bearing settlement and rejects replay", async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto("/autonomy");
+    const settlement = page.locator("#settlement");
+    await settlement.scrollIntoViewIfNeeded();
+
+    const settleButton = settlement.getByRole("button", {
+      name: /Run Local Escrow Settlement/,
+    });
+    await expect(settleButton).toBeEnabled();
+    await settleButton.click();
+    await expect(settlement).toContainText("47.50 USDC");
+    await expect(settlement).toContainText("2.45 USDC");
+    await expect(settlement).toContainText("0.05 USDC");
+    await expect(settlement).toContainText("Local settlement confirmed");
+
+    await settlement
+      .getByRole("button", { name: /Attempt Duplicate Claim/ })
+      .click();
+    await expect(settlement.getByRole("alert")).toContainText(
+      "reward claim already exists",
+    );
+  });
+
+  test("keeps behavior selection keyboard operable", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto("/autonomy");
+    const behavior = page.locator("#behavior");
+    await behavior.scrollIntoViewIfNeeded();
+    const accelerate = behavior.getByRole("button", { name: /ACCELERATE/ });
+    await accelerate.focus();
+    await page.keyboard.press("Space");
+    await expect(accelerate).toHaveAttribute("aria-pressed", "true");
+  });
+});

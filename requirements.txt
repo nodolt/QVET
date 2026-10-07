@@ -16,3 +16,4 @@ solders>=0.29,<1
 ultralytics>=8.0
 opencv-python>=4.8
 jsonschema>=4.23,<5
+mcap>=1.1.1

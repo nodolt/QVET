@@ -1,5 +1,6 @@
 [workspace]
-members = ["programs/*"]
+members = ["programs/qvet_protocol"]
+exclude = ["programs/qvet_marketplace"]
 resolver = "2"
 
 [profile.release]

@@ -1,0 +1,115 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://qvet.network/schemas/autonomy/qvet.world_tile.v1.json",
+  "type": "object",
+  "required": [
+    "schema",
+    "schema_version",
+    "version",
+    "tile_id",
+    "parent_version",
+    "produced_at_ns",
+    "observation_from_ns",
+    "observation_to_ns",
+    "coordinate_frame",
+    "features",
+    "freshness_score",
+    "latest_useful_observation_ns",
+    "confidence",
+    "source_count",
+    "pipeline_version",
+    "input_session_ids",
+    "input_chunk_ids"
+  ],
+  "properties": {
+    "schema": { "const": "qvet.world_tile/1" },
+    "schema_version": { "const": 1 },
+    "version": { "type": "integer", "minimum": 1 },
+    "tile_id": { "type": "string", "minLength": 1 },
+    "parent_version": { "type": ["integer", "null"], "minimum": 1 },
+    "produced_at_ns": { "type": "integer", "minimum": 0 },
+    "observation_from_ns": { "type": "integer", "minimum": 0 },
+    "observation_to_ns": { "type": "integer", "minimum": 0 },
+    "coordinate_frame": { "type": "string", "minLength": 1 },
+    "features": {
+      "type": "array",
+      "maxItems": 10000,
+      "items": { "$ref": "#/$defs/feature" }
+    },
+    "freshness_score": { "$ref": "#/$defs/confidence" },
+    "latest_useful_observation_ns": {
+      "type": ["integer", "null"],
+      "minimum": 0
+    },
+    "confidence": { "$ref": "#/$defs/confidence" },
+    "source_count": { "type": "integer", "minimum": 0 },
+    "pipeline_version": { "type": "string", "minLength": 1 },
+    "input_session_ids": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": { "type": "string" }
+    },
+    "input_chunk_ids": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": { "type": "string" }
+    }
+  },
+  "$defs": {
+    "confidence": { "type": "number", "minimum": 0, "maximum": 1 },
+    "feature": {
+      "type": "object",
+      "required": [
+        "schema",
+        "schema_version",
+        "feature_id",
+        "feature_type",
+        "coordinate_frame",
+        "geometry_xyz_m",
+        "first_seen_ns",
+        "last_seen_ns",
+        "observation_count",
+        "confidence",
+        "status",
+        "source_session_ids",
+        "source_chunk_ids"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "schema": { "const": "qvet.world_feature/1" },
+        "schema_version": { "const": 1 },
+        "feature_id": { "type": "string" },
+        "feature_type": { "type": "string" },
+        "coordinate_frame": { "type": "string" },
+        "geometry_xyz_m": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "array",
+            "minItems": 3,
+            "maxItems": 3,
+            "items": { "type": "number" }
+          }
+        },
+        "first_seen_ns": { "type": "integer", "minimum": 0 },
+        "last_seen_ns": { "type": "integer", "minimum": 0 },
+        "observation_count": { "type": "integer", "minimum": 1 },
+        "confidence": { "$ref": "#/$defs/confidence" },
+        "status": { "type": "string" },
+        "source_session_ids": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string" }
+        },
+        "source_chunk_ids": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string" }
+        }
+      }
+    }
+  },
+  "additionalProperties": false
+}

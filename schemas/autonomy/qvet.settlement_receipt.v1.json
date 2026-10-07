@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://qvet.network/schemas/autonomy/qvet.settlement_receipt.v1.json",
+  "type": "object",
+  "required": [
+    "schema",
+    "schema_version",
+    "settlement_id",
+    "contribution_id",
+    "campaign_id",
+    "mission_id",
+    "recipient",
+    "mint",
+    "amount_atomic",
+    "network",
+    "transaction_signature",
+    "confirmation_status",
+    "submitted_at_ns",
+    "confirmed_at_ns",
+    "idempotency_key"
+  ],
+  "properties": {
+    "schema": { "const": "qvet.settlement_receipt/1" },
+    "schema_version": { "const": 1 },
+    "settlement_id": { "type": "string", "minLength": 1 },
+    "contribution_id": { "type": "string", "minLength": 1 },
+    "campaign_id": { "type": "string", "minLength": 1 },
+    "mission_id": { "type": "string", "minLength": 1 },
+    "recipient": { "type": "string", "minLength": 1 },
+    "mint": { "type": "string", "minLength": 1 },
+    "amount_atomic": { "type": "integer", "minimum": 0 },
+    "network": { "type": "string", "minLength": 1 },
+    "transaction_signature": { "type": ["string", "null"] },
+    "confirmation_status": {
+      "enum": ["PENDING", "SUBMITTED", "CONFIRMED", "FAILED"]
+    },
+    "submitted_at_ns": { "type": "integer", "minimum": 0 },
+    "confirmed_at_ns": { "type": ["integer", "null"], "minimum": 0 },
+    "idempotency_key": { "type": "string", "minLength": 1 },
+    "slot": { "type": ["integer", "null"], "minimum": 0 }
+  },
+  "additionalProperties": false
+}

@@ -225,4 +225,4 @@ A state discrepancy or invalid transition claim makes the affected proof ineligi
 
 - [PILOT_READINESS.md](PILOT_READINESS.md)
 - [DEMO_GUIDE.md](DEMO_GUIDE.md)
-- [DEPIN_SPECIFICATION.md](DEPIN_SPECIFICATION.md)
+- [DEPIN_PROTOCOL.md](DEPIN_PROTOCOL.md)

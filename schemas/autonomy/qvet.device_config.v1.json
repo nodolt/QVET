@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://qvet.network/schemas/autonomy/qvet.device_config.v1.json",
+  "type": "object",
+  "required": [
+    "schema",
+    "schema_version",
+    "session_id",
+    "configured_at_ns",
+    "sensor_config_hash",
+    "firmware_version",
+    "capture_profile",
+    "radar_frequency_band_ghz"
+  ],
+  "properties": {
+    "schema": { "const": "qvet.device_config/1" },
+    "schema_version": { "const": 1 },
+    "session_id": { "type": "string", "minLength": 1 },
+    "configured_at_ns": { "type": "integer", "minimum": 0 },
+    "sensor_config_hash": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "firmware_version": { "type": "string", "minLength": 1 },
+    "capture_profile": { "enum": ["NORMAL", "DIAGNOSTIC", "RAW_BENCH"] },
+    "radar_frequency_band_ghz": { "const": "76-81" }
+  },
+  "additionalProperties": false
+}

@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://qvet.network/schemas/autonomy/qvet.imu_sample.v1.json",
+  "type": "object",
+  "required": [
+    "schema",
+    "schema_version",
+    "session_id",
+    "seq",
+    "device_monotonic_ns",
+    "utc_ns",
+    "coordinate_frame",
+    "acceleration_mps2",
+    "acceleration_confidence",
+    "angular_velocity_rps",
+    "angular_velocity_confidence"
+  ],
+  "properties": {
+    "schema": { "const": "qvet.imu_sample/1" },
+    "schema_version": { "const": 1 },
+    "session_id": { "type": "string", "minLength": 1 },
+    "seq": { "type": "integer", "minimum": 0 },
+    "device_monotonic_ns": { "type": "integer", "minimum": 0 },
+    "utc_ns": { "type": ["integer", "null"], "minimum": 0 },
+    "coordinate_frame": { "const": "device_body" },
+    "acceleration_mps2": { "$ref": "#/$defs/optionalVector3" },
+    "acceleration_confidence": { "$ref": "#/$defs/confidence" },
+    "angular_velocity_rps": { "$ref": "#/$defs/optionalVector3" },
+    "angular_velocity_confidence": { "$ref": "#/$defs/confidence" }
+  },
+  "$defs": {
+    "confidence": { "type": "number", "minimum": 0, "maximum": 1 },
+    "optionalVector3": {
+      "oneOf": [
+        { "type": "null" },
+        {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 3,
+          "items": { "type": "number" }
+        }
+      ]
+    }
+  },
+  "additionalProperties": false
+}

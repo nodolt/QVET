@@ -1,0 +1,340 @@
+# QVET Autonomy Implementation Roadmap
+
+Goal: add the autonomy product to the existing QVET repo with minimum regression risk and maximum operator-facing coherence.
+
+## Phase 0: Architecture and Boundary Specification
+
+Deliver:
+
+- autonomy specifications and masterplan;
+- subsystem boundary and invariant definitions;
+- non-breaking repository alignment.
+
+Acceptance:
+
+- unambiguous separation between QVET Traffic and QVET Autonomy;
+- identification and mapping of reusable radar perception modules;
+- Solana architecture defined as economic settlement layer for autonomy;
+- zero regression in existing traffic test suites.
+
+## Phase 1: autonomy package skeleton
+
+Create:
+
+```text
+qvet_autonomy/
+  __init__.py
+  contracts/
+  ingest/
+  perception/
+  localization/
+  world/
+  behavior/
+  freshness/
+  missions/
+  rewards/
+  replay/
+  api/
+  cli/
+```
+
+Also:
+
+```text
+tests/autonomy/
+schemas/autonomy/
+docs/autonomy/
+```
+
+Requirements:
+
+- no traffic-control imports except through explicitly documented reusable radar adapter;
+- no database/network dependency required for unit tests;
+- CLI exposes a clear autonomy namespace.
+
+Suggested CLI:
+
+```text
+python -m qvet_autonomy.cli --help
+```
+
+Acceptance:
+
+- import smoke tests;
+- package boundary tests;
+- current QVET traffic gates still pass.
+
+## Phase 2: replayable mobile observation session
+
+Build a deterministic sample session.
+
+Inputs:
+
+- existing radar synthetic generator or governed radar fixture;
+- deterministic synthetic GNSS/IMU path.
+
+Output:
+
+- `ObservationChunkV1`;
+- MCAP or equivalent canonical replay artifact;
+- session manifest.
+
+Command target:
+
+```text
+python -m qvet_autonomy.cli capture-fixture --output outputs/autonomy/sample_session.mcap
+python -m qvet_autonomy.cli replay --input outputs/autonomy/sample_session.mcap
+```
+
+Acceptance:
+
+- same seed creates same session;
+- chunks ordered and checksummed;
+- replay produces deterministic normalized observations;
+- no traffic phase concepts appear.
+
+## Phase 3: first WorldGraph tile
+
+Implement:
+
+- local ENU frame;
+- pose interpolation;
+- radar track transformation;
+- static/dynamic split baseline;
+- H3 coverage assignment;
+- one `WorldTileV1`;
+- tile freshness.
+
+Do not attempt full radar SLAM yet if the fixture cannot support it.
+
+Command target:
+
+```text
+python -m qvet_autonomy.cli build-world --input ... --output ...
+```
+
+Acceptance:
+
+- deterministic tile artifact;
+- lineage back to capture session;
+- coverage/freshness displayed;
+- visualization can render tracks/features.
+
+## Phase 4: behavior intelligence
+
+Implement a minimal explainable set:
+
+- STOP;
+- ACCELERATE;
+- DECELERATE;
+- TURN.
+
+Then aggregate:
+
+- stop heatmap;
+- turn path;
+- acceleration/deceleration summary.
+
+Only add parking/pickup/pedestrian classifications once input evidence supports them.
+
+Acceptance:
+
+- fixture tests for each event;
+- no contributor identity in customer aggregate;
+- confidence and algorithm version present.
+
+## Phase 5: mission and reward engine
+
+Off-chain:
+
+- campaign model;
+- freshness-driven mission;
+- contribution scoring;
+- deterministic reward quote in integer atomic units.
+
+Suggested baseline:
+
+```text
+reward = base
+       * freshness_gain
+       * customer_demand
+       * quality
+       * scarcity
+```
+
+Implementation may use fixed-point integer factors.
+
+Acceptance:
+
+- same input -> same reward;
+- cap enforced;
+- rejected contributions have reason code;
+- no money float arithmetic.
+
+## Phase 6: Solana marketplace program
+
+Add:
+
+```text
+solana/programs/qvet_marketplace/
+lib/solana/marketplace/
+```
+
+Implement:
+
+- initialize;
+- create campaign;
+- fund;
+- settle reward;
+- cancel;
+- withdraw unspent;
+- settlement receipt PDA.
+
+Use devnet/local test mint for demo.
+
+Acceptance:
+
+- double settlement rejected;
+- wrong mint rejected;
+- over-budget settlement rejected;
+- unauthorized settler rejected;
+- payout amount exact;
+- TypeScript client test;
+- Rust/Anchor test;
+- UI displays signature.
+
+## Phase 7: autonomy web demo
+
+Autonomy route should be visually isolated from traffic console.
+
+Show:
+
+- moving vehicle route;
+- radar observations/tracks;
+- coverage/freshness map;
+- WorldGraph tile;
+- behavior events;
+- mission;
+- reward;
+- Solana settlement.
+
+No claims of real city-scale deployment unless real data exists.
+
+## Phase 8: paid data route
+
+Optional production extension:
+
+- x402 V2 exact USDC-priced WorldGraph endpoint.
+
+Example:
+
+```text
+GET /api/autonomy/v1/world/tiles/{id}
+```
+
+Unauthenticated/unpaid request:
+
+- payment requirement.
+
+Paid request:
+
+- tile response.
+
+Acceptance:
+
+- no V1 x402 headers;
+- max price/spend guard;
+- replay protection;
+- correct mint/network;
+- test facilitator/local flow.
+
+## Phase 9: developer distribution
+
+Add:
+
+- sample SDK usage;
+- OpenAPI;
+- export script;
+- one-command demo;
+- CI matrix;
+- architecture diagram;
+- public sample dataset/fixture if legally safe.
+
+Potential later exports:
+
+- GeoJSON;
+- GeoParquet;
+- OpenDRIVE;
+- NDS.Live;
+- ROS 2 bridge.
+
+## Phase 10: shared core extraction
+
+Only after both product tracks are stable.
+
+Extract truly generic modules from `qvet_demo` into `qvet_core`.
+
+Candidate:
+
+- radar primitives;
+- geometry;
+- time;
+- common typed utilities.
+
+Rules:
+
+- preserve compatibility wrappers;
+- no big-bang move;
+- tests before and after;
+- one subsystem per refactor.
+
+## Pull request size rule
+
+Prefer small vertical PRs.
+
+Bad:
+
+- move entire repo;
+- rewrite every schema;
+- replace Solana stack;
+- add five infrastructure systems;
+- redesign web app;
+  all at once.
+
+Good:
+
+- new contract + fixture + parser + tests;
+- world tile builder + tests;
+- mission reward + tests;
+- marketplace instruction + client + tests.
+
+## CI target
+
+Preserve current gates and add:
+
+```text
+python -m unittest discover -s tests/autonomy -p "test_*.py"
+python -m qvet_autonomy.cli --help
+```
+
+Later:
+
+- schema validation;
+- MCAP replay determinism;
+- marketplace local validator/LiteSVM test;
+- web autonomy smoke test.
+
+## Release completion definition
+
+An operator should be able to verify:
+
+```text
+physical observation
+-> useful world intelligence
+-> explicit customer demand
+-> paid mapping mission
+-> WorldGraph improvement
+-> Solana USDC reward
+```
+
+without reading internal code to understand why each layer exists.
