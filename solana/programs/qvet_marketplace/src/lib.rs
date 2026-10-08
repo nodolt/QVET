@@ -119,11 +119,8 @@ pub mod qvet_marketplace {
             amount_atomic <= campaign.remaining_budget_atomic,
             MarketplaceError::InsufficientCampaignBudget
         );
-        let fee_atomic = amount_atomic
-            .checked_mul(u64::from(ctx.accounts.marketplace_config.fee_bps))
-            .ok_or(MarketplaceError::ArithmeticOverflow)?
-            .checked_div(BASIS_POINT_SCALE)
-            .ok_or(MarketplaceError::ArithmeticOverflow)?;
+        let fee_atomic =
+            calculate_fee_atomic(amount_atomic, ctx.accounts.marketplace_config.fee_bps)?;
         let contributor_amount_atomic = amount_atomic
             .checked_sub(fee_atomic)
             .ok_or(MarketplaceError::ArithmeticOverflow)?;
@@ -493,4 +490,20 @@ fn validate_identifier(value: &str) -> Result<()> {
         MarketplaceError::InvalidIdentifier
     );
     Ok(())
+}
+
+fn calculate_fee_atomic(amount_atomic: u64, fee_bps: u16) -> Result<u64> {
+    let fee_bps_u64 = u64::from(fee_bps);
+    let quotient = amount_atomic / BASIS_POINT_SCALE;
+    let remainder = amount_atomic % BASIS_POINT_SCALE;
+    let whole_fee = quotient
+        .checked_mul(fee_bps_u64)
+        .ok_or(MarketplaceError::ArithmeticOverflow)?;
+    let remainder_fee = remainder
+        .checked_mul(fee_bps_u64)
+        .ok_or(MarketplaceError::ArithmeticOverflow)?
+        / BASIS_POINT_SCALE;
+    whole_fee
+        .checked_add(remainder_fee)
+        .ok_or(MarketplaceError::ArithmeticOverflow.into())
 }
