@@ -27,6 +27,8 @@ class AutonomyCliTests(unittest.TestCase):
             "dispatch-mission",
             "quote-reward",
             "settle-reward",
+            "export-ros",
+            "export-geojson",
             "missions",
         ):
             self.assertIn(command, result.stdout)
@@ -37,7 +39,14 @@ class AutonomyCliTests(unittest.TestCase):
         status = json.loads(result.stdout)
         self.assertEqual(status["product"], "QVET Autonomy")
         self.assertEqual(status["radar_primary_band_ghz"], "76-81")
-        self.assertEqual(status["registered_adapters"], ["qvet_radar_v1"])
+        self.assertEqual(
+            status["registered_adapters"],
+            [
+                "qvet_radar_v1",
+                "ros2_radar_msgs_v1",
+                "geojson_world_tile_v1",
+            ],
+        )
         self.assertEqual(len(status["schema_versions"]), 8)
 
 

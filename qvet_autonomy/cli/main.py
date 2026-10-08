@@ -9,6 +9,12 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from qvet_autonomy import __version__
+from qvet_autonomy.adapters.geojson_export import (
+    load_world_tile,
+    world_tile_to_geojson,
+    write_geojson,
+)
+from qvet_autonomy.adapters.ros_radar import export_mcap_to_ros, write_ros_export
 from qvet_autonomy.behavior.extractor import (
     behavior_event_counts,
     extract_behavior,
@@ -176,6 +182,26 @@ def build_parser() -> argparse.ArgumentParser:
     settle_reward_parser.add_argument(
         "--json", action="store_true", help="Emit the settlement receipt as JSON"
     )
+    export_ros_parser = subcommands.add_parser(
+        "export-ros", help="Export MCAP radar observations as ROS 2 radar_msgs JSON"
+    )
+    export_ros_parser.add_argument("--input", required=True, help="Source .mcap path")
+    export_ros_parser.add_argument("--output", required=True, help="Destination JSON")
+    export_geojson_parser = subcommands.add_parser(
+        "export-geojson", help="Export a WorldTileV1 as WGS84 GeoJSON"
+    )
+    export_geojson_parser.add_argument(
+        "--input-tile", required=True, help="Source WorldTileV1 JSON"
+    )
+    export_geojson_parser.add_argument(
+        "--output", required=True, help="Destination GeoJSON"
+    )
+    export_geojson_parser.add_argument(
+        "--origin-alt-m",
+        type=float,
+        default=0.0,
+        help="WGS84 altitude for the local ENU origin",
+    )
     subcommands.add_parser("missions", help="Phase 5 mapping mission command")
     return parser
 
@@ -210,7 +236,11 @@ def main(argv: Sequence[str] | None = None) -> int:
                     "python": platform.python_version(),
                     "architecture": platform.machine(),
                     "radar_primary_band_ghz": "76-81",
-                    "registered_adapters": ["qvet_radar_v1"],
+                    "registered_adapters": [
+                        "qvet_radar_v1",
+                        "ros2_radar_msgs_v1",
+                        "geojson_world_tile_v1",
+                    ],
                     "schema_versions": list(SCHEMA_VERSIONS),
                 },
                 sort_keys=True,
@@ -414,6 +444,47 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(f"Transaction signature: {receipt.transaction_signature}")
             print(f"Slot: {receipt.slot}")
             print(f"Output: {output_path}")
+        return 0
+    if command == "export-ros":
+        input_path = _string_argument(args, "input")
+        output_path = _string_argument(args, "output")
+        try:
+            payload = export_mcap_to_ros(input_path)
+            write_ros_export(payload, output_path)
+        except (OSError, TypeError, ValueError) as exc:
+            parser.error(str(exc))
+        scans = payload.get("scans")
+        tracks = payload.get("tracks")
+        scan_count = len(scans) if isinstance(scans, list) else 0
+        track_count = 0
+        if isinstance(tracks, list):
+            for message in tracks:
+                if isinstance(message, dict):
+                    message_tracks = message.get("tracks")
+                    if isinstance(message_tracks, list):
+                        track_count += len(message_tracks)
+        print(f"ROS RadarScan messages: {scan_count}")
+        print(f"ROS RadarTrack messages: {track_count}")
+        print(f"Output: {output_path}")
+        return 0
+    if command == "export-geojson":
+        input_path = _string_argument(args, "input_tile")
+        output_path = _string_argument(args, "output")
+        reference_alt_m = _float_argument(args, "origin_alt_m")
+        try:
+            tile = load_world_tile(input_path)
+            payload = world_tile_to_geojson(
+                tile,
+                reference_alt_m=reference_alt_m,
+            )
+            write_geojson(payload, output_path)
+        except (OSError, TypeError, ValueError) as exc:
+            parser.error(str(exc))
+        features = payload.get("features")
+        feature_count = len(features) if isinstance(features, list) else 0
+        print(f"Tile: {tile.tile_id}")
+        print(f"GeoJSON features: {feature_count}")
+        print(f"Output: {output_path}")
         return 0
     phases = {"missions": 5}
     return _stub(command, phases[command])
