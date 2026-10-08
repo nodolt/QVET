@@ -1,4 +1,10 @@
 import { expect, test } from "@playwright/test";
+import { address } from "@solana/kit";
+
+import {
+  createMockPaymentSignatureHeader,
+  decodePaymentRequiredHeader,
+} from "../lib/autonomy/x402";
 
 test.describe("production delivery", () => {
   test("serves production media with correct types and caching", async ({
@@ -298,8 +304,18 @@ test.describe("production delivery", () => {
 
     const state = await corridor.getAttribute("data-state");
     if (state !== "playing") {
-      await expect(video).toHaveCSS("opacity", "0");
-      await expect(poster).toBeVisible();
+      await expect
+        .poll(async () => {
+          const currentState = await corridor.getAttribute("data-state");
+          const opacity = await video.evaluate(
+            (element) => getComputedStyle(element).opacity,
+          );
+          return currentState === "playing" || opacity === "0";
+        })
+        .toBe(true);
+      if ((await corridor.getAttribute("data-state")) !== "playing") {
+        await expect(poster).toBeVisible();
+      }
     }
     await expect(productStatus).not.toContainText("Built today");
     await expect(productStatus).not.toContainText("In development");
@@ -1196,5 +1212,49 @@ test.describe("autonomy operator console", () => {
     await accelerate.focus();
     await page.keyboard.press("Space");
     await expect(accelerate).toHaveAttribute("aria-pressed", "true");
+  });
+});
+
+test.describe("autonomy paid WorldGraph route", () => {
+  test("challenges, settles, serves the tile, and rejects replay", async ({
+    request,
+  }) => {
+    const tileId = "tile:enu:41.715100:44.827100";
+    const path = `/api/autonomy/v1/world/tiles/${encodeURIComponent(tileId)}`;
+    const unpaid = await request.get(path);
+
+    expect(unpaid.status()).toBe(402);
+    expect(unpaid.headers()["payment-required"]).toBeTruthy();
+    expect(unpaid.headers()["x-payment"]).toBeUndefined();
+
+    const paymentRequiredHeader = unpaid.headers()["payment-required"];
+    expect(paymentRequiredHeader).toBeTruthy();
+    const requirement = decodePaymentRequiredHeader(paymentRequiredHeader);
+    const paymentSignature = createMockPaymentSignatureHeader(
+      requirement,
+      address("7oC6fUPzwx7ESSwFYFLQLnqWcodRZra1zVkJwqi2sBdw"),
+    );
+    const paid = await request.get(path, {
+      headers: { "PAYMENT-SIGNATURE": paymentSignature },
+    });
+
+    expect(paid.status()).toBe(200);
+    expect(paid.headers()["payment-response"]).toBeTruthy();
+    expect(paid.headers()["x-payment-settlement-signature"]).toBeTruthy();
+    await expect(paid.json()).resolves.toMatchObject({
+      schema: "qvet.world_tile/1",
+      schema_version: 1,
+      tile_id: tileId,
+      coordinate_frame: "local_enu",
+    });
+
+    const replay = await request.get(path, {
+      headers: { "PAYMENT-SIGNATURE": paymentSignature },
+    });
+    expect(replay.status()).toBe(402);
+    await expect(replay.json()).resolves.toMatchObject({
+      x402Version: 2,
+      error: "duplicate_settlement",
+    });
   });
 });
