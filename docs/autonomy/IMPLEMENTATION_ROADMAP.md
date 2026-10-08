@@ -222,7 +222,7 @@ No claims of real city-scale deployment unless real data exists.
 
 ## Phase 8: paid data route
 
-Optional production extension:
+Optional strong platform addition:
 
 - x402 V2 exact USDC-priced WorldGraph endpoint.
 
@@ -324,9 +324,9 @@ Later:
 - marketplace local validator/LiteSVM test;
 - web autonomy smoke test.
 
-## Release completion definition
+## Milestone completion definition
 
-An operator should be able to verify:
+An evaluator should be able to see:
 
 ```text
 physical observation

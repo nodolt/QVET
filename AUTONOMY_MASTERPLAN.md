@@ -467,7 +467,7 @@ Engineering documentation and interface contracts must distinguish:
 
 Do not claim production AV deployment, automotive certification, full HD-map equivalence, 300 m guaranteed range, city-scale live data, or enterprise customers unless repository evidence supports those claims.
 
-## 18. Production vertical slice
+## 18. End-to-end autonomy vertical slice
 
 The strongest first end-to-end autonomy demo is:
 

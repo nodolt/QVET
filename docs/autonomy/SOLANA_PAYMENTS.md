@@ -126,7 +126,7 @@ Those are off-chain QVET scoring responsibilities.
 
 ### Mission
 
-For the initial release, mission state may remain off-chain.
+For the initial deployment, mission state may remain off-chain.
 
 If placed on-chain:
 
@@ -359,7 +359,7 @@ Later, evaluate Solana's Subscription Delegation Program for:
 - capped recurring data budgets;
 - billing authorization without signing every payment.
 
-This is not required for the first production vertical slice.
+This is not required for the initial vertical slice.
 
 ## 19. Token Extensions
 
@@ -432,7 +432,7 @@ Defense:
 - basis points or fixed-point integers;
 - never floating-point money.
 
-## 21. Solana settlement demonstration
+## 21. Solana demonstration sequence
 
 Minimum compelling flow:
 

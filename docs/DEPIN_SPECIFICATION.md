@@ -1,8 +1,8 @@
-# QVET DePIN Protocol Specification
+# QVET: Decentralized Physical Infrastructure Specification & Protocol Architecture
 
-> **Track**: Infrastructure / DePIN / AI Agents
-> **Project**: QVET (Quantum Verse Edge Transit)
-> **Tagline**: Radar-Powered Edge AI and Solana-Native DePIN for Coordinated City Traffic
+> **Architecture Plane**: Physical AI / DePIN / Edge Intelligence
+> **Project**: QVET
+> **Tagline**: Radar-Powered Physical AI and Solana-Native DePIN for Mobility Infrastructure
 > **Production Platform & Digital Twin**: [https://qvet.ai](https://qvet.ai)
 
 ---
