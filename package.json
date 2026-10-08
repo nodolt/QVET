@@ -14,7 +14,7 @@
     "format:check": "prettier --check .",
     "asset:node-poster": "node scripts/capture-node-poster.mjs",
     "qa:visual": "node scripts/capture-visual-qa.mjs",
-    "test:solana": "node --test tests/solana.test.ts tests/marketplace.test.ts",
+    "test:solana": "node --test tests/solana.test.ts tests/marketplace.test.ts tests/x402.test.ts",
     "test:e2e": "playwright test",
     "test:e2e:chromium": "playwright test --project=chromium"
   },
