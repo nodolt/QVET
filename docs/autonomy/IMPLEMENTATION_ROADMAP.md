@@ -248,6 +248,15 @@ Acceptance:
 - correct mint/network;
 - test facilitator/local flow.
 
+Implemented vertical slice:
+
+- Next.js route at `GET /api/autonomy/v1/world/tiles/{tileId}`;
+- x402 V2 `PAYMENT-REQUIRED`, `PAYMENT-SIGNATURE`, and `PAYMENT-RESPONSE` transport;
+- exact integer atomic USDC pricing with a hard server-side price cap;
+- deterministic local settlement and typed devnet facilitator verification;
+- bounded 120-second signature replay cache;
+- canonical `WorldTileV1` response after confirmed settlement.
+
 ## Phase 9: developer distribution
 
 Add:
@@ -267,6 +276,13 @@ Potential later exports:
 - OpenDRIVE;
 - NDS.Live;
 - ROS 2 bridge.
+
+Implemented distribution adapters:
+
+- MCAP and `ObservationChunkV1` to ROS 2 `radar_msgs/RadarScan` and `RadarTracks` JSON;
+- six-element upper-triangle covariance for position, velocity, acceleration, and size;
+- local ENU `WorldTileV1` to WGS84 GeoJSON FeatureCollection;
+- `qvet-autonomy export-ros` and `qvet-autonomy export-geojson` commands.
 
 ## Phase 10: shared core extraction
 

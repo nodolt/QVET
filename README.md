@@ -82,6 +82,7 @@ qvet_autonomy/missions/                 Customer-funded mapping campaign manager
 qvet_autonomy/rewards/                  Deterministic contributor reward quoting and on-chain settlement
 qvet_autonomy/replay/                   Multimodal MCAP writer, validated reader, and fixture generator
 qvet_autonomy/world/                    Deterministic WorldGraph tile builder and feature aggregation
+qvet_autonomy/adapters/                 ROS 2 radar_msgs and WGS84 GeoJSON distribution adapters
 qvet_autonomy/cli/                      Autonomy environment intelligence CLI dispatcher
 qvet_demo/                              Preserved municipal edge perception, MARL, and NTCIP 1202 gateway
 schemas/autonomy/                       Draft 2020-12 JSON schemas for WorldGraph, behavior, and missions
@@ -110,7 +111,10 @@ deploy/                                 Hardened edge container, Compose, and sy
 | **Deterministic Reward Quoting**    | `qvet_autonomy/rewards/quoter.py`              | Decimal math, max-bounty clamping, chunk lineage tracking                           |
 | **Solana Marketplace Program**      | `solana/programs/qvet_marketplace/`            | Anchor 0.30.1, USDC escrow vaults, replay protection PDAs                           |
 | **TypeScript Client & Tests**       | `lib/solana/marketplace/`                      | Typed PDA derivations, mock-cluster simulation, unit tests                          |
-| **CLI Dispatcher**                  | `qvet_autonomy/cli/main.py`                    | 7 subcommands with human-readable and `--json` modes                                |
+| **x402 V2 Paid WorldGraph Route**   | `app/api/autonomy/v1/world/tiles/[tileId]/`    | Exact atomic USDC challenge, mock/devnet settlement, bounded replay protection      |
+| **ROS 2 Radar Export**              | `qvet_autonomy/adapters/ros_radar.py`          | `RadarScan` and `RadarTracks` JSON with explicit six-element covariance             |
+| **GeoJSON WorldGraph Export**       | `qvet_autonomy/adapters/geojson_export.py`     | Local ENU to WGS84 FeatureCollection conversion with tile lineage                   |
+| **CLI Dispatcher**                  | `qvet_autonomy/cli/main.py`                    | Capture, intelligence, settlement, and distribution commands                        |
 
 ---
 
@@ -155,7 +159,27 @@ python -m qvet_autonomy.cli.main quote-reward --input outputs/autonomy/sample_se
 
 # 7. Settle contributor reward against on-chain Solana marketplace contract
 python -m qvet_autonomy.cli.main settle-reward --quote outputs/autonomy/sample_reward_quote.json --mock --output outputs/autonomy/sample_settlement_receipt.json
+
+# 8. Export replayed radar observations as ROS 2 radar_msgs JSON
+python -m qvet_autonomy.cli export-ros --input outputs/autonomy/sample_session.mcap --output outputs/autonomy/sample_ros_radar.json
+
+# 9. Export the WorldGraph tile as WGS84 GeoJSON
+python -m qvet_autonomy.cli export-geojson --input-tile outputs/autonomy/sample_tile.json --output outputs/autonomy/sample_tile.geojson
 ```
+
+### Paid WorldGraph route
+
+`GET /api/autonomy/v1/world/tiles/{tileId}` uses x402 V2 exact-payment headers. The default deterministic mode advertises a 10,000 atomic unit USDC fixture price and accepts the repository's mock payment payload. Configure a devnet facilitator for transaction verification and settlement:
+
+```text
+QVET_X402_MODE=devnet
+QVET_X402_FACILITATOR_URL=https://facilitator.example
+QVET_X402_RECIPIENT=<merchant-wallet-address>
+QVET_X402_FEE_PAYER=<sponsor-wallet-address>
+QVET_X402_PRICE_ATOMIC=10000
+```
+
+Prices are validated as bounded integer atomic units. The route never accepts legacy x402 V1 payment headers.
 
 ---
 
@@ -164,10 +188,10 @@ python -m qvet_autonomy.cli.main settle-reward --quote outputs/autonomy/sample_r
 Run the full validation suite locally:
 
 ```bash
-# 1. Autonomy & Traffic Python Test Suite (128 tests)
+# 1. Autonomy & Traffic Python Test Suite
 python -m unittest discover -s tests -p "test_*.py"
 
-# 2. Solana TypeScript Marketplace and Protocol Tests (19 tests)
+# 2. Solana TypeScript Marketplace, x402, and Protocol Tests
 npm run test:solana
 
 # 3. Code formatting, linter, and typecheck gates
