@@ -1,0 +1,49 @@
+from __future__ import annotations
+
+import hashlib
+import tempfile
+import unittest
+from pathlib import Path
+
+import h3
+
+from qvet_autonomy.demo.bundle import build_demo_bundle, write_demo_bundle
+from qvet_autonomy.replay.fixture import generate_deterministic_fixture
+
+
+class DemoBundleTests(unittest.TestCase):
+    def test_bundle_runs_complete_pipeline_deterministically(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            session = root / "session.mcap"
+            generate_deterministic_fixture(session, duration_s=10.0, seed=42)
+            first = build_demo_bundle(session)
+            second = build_demo_bundle(session)
+            self.assertEqual(first, second)
+            metadata = first["session_metadata"]
+            self.assertIsInstance(metadata, dict)
+            self.assertEqual(
+                metadata["mcap_sha256"], hashlib.sha256(session.read_bytes()).hexdigest()
+            )
+            target = first["target_h3_cell"]
+            self.assertIsInstance(target, dict)
+            cell = target["index"]
+            self.assertIsInstance(cell, str)
+            self.assertTrue(h3.is_valid_cell(cell))
+            self.assertEqual(h3.get_resolution(cell), 9)
+            self.assertEqual(cell, h3.latlng_to_cell(41.7151, 44.8271, 9))
+            market = first["mission_and_reward"]
+            self.assertIsInstance(market, dict)
+            quote = market["reward_quote"]
+            fees = market["fee_breakdown"]
+            self.assertIsInstance(quote, dict)
+            self.assertIsInstance(fees, dict)
+            self.assertEqual(quote["amount_atomic"], 2_500_000)
+            self.assertEqual(fees["contributor_payout_atomic"], 2_450_000)
+            self.assertEqual(fees["treasury_fee_atomic"], 50_000)
+            output = write_demo_bundle(first, root / "bundle.json")
+            self.assertTrue(output.is_file())
+
+
+if __name__ == "__main__":
+    unittest.main()

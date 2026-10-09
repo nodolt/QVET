@@ -20,6 +20,7 @@ from qvet_autonomy.behavior.extractor import (
     extract_behavior,
     write_behavior_extraction,
 )
+from qvet_autonomy.demo.bundle import build_demo_bundle, write_demo_bundle
 from qvet_autonomy.freshness.decay import (
     DEFAULT_HALF_LIFE_SECONDS,
     freshness_gain,
@@ -192,6 +193,13 @@ def build_parser() -> argparse.ArgumentParser:
     )
     export_geojson_parser.add_argument(
         "--input-tile", required=True, help="Source WorldTileV1 JSON"
+    )
+    demo_bundle_parser = subcommands.add_parser(
+        "demo-bundle", help="Export the canonical end-to-end web demo artifact"
+    )
+    demo_bundle_parser.add_argument("--input", required=True, help="Source .mcap path")
+    demo_bundle_parser.add_argument(
+        "--output", required=True, help="Destination demo bundle JSON"
     )
     export_geojson_parser.add_argument(
         "--output", required=True, help="Destination GeoJSON"
@@ -485,6 +493,32 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"Tile: {tile.tile_id}")
         print(f"GeoJSON features: {feature_count}")
         print(f"Output: {output_path}")
+        return 0
+    if command == "demo-bundle":
+        input_path = _string_argument(args, "input")
+        output_path = _string_argument(args, "output")
+        try:
+            bundle = build_demo_bundle(input_path)
+            write_demo_bundle(bundle, output_path)
+        except (OSError, TypeError, ValueError) as exc:
+            parser.error(str(exc))
+        session = bundle["session_metadata"]
+        target = bundle["target_h3_cell"]
+        reward = bundle["mission_and_reward"]
+        if not isinstance(session, dict) or not isinstance(target, dict) or not isinstance(reward, dict):
+            raise RuntimeError("demo bundle summary fields must be objects")
+        print(
+            json.dumps(
+                {
+                    "output": output_path,
+                    "session_id": session["session_id"],
+                    "mcap_sha256": session["mcap_sha256"],
+                    "target_h3_cell": target["index"],
+                    "bundle_payload_sha256": bundle["bundle_payload_sha256"],
+                },
+                sort_keys=True,
+            )
+        )
         return 0
     phases = {"missions": 5}
     return _stub(command, phases[command])
