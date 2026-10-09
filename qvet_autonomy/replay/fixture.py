@@ -68,6 +68,8 @@ class MotionState:
     acceleration_mps2: float
     yaw_rad: float
     yaw_rate_rps: float
+    east_m: float
+    north_m: float
 
 
 def generate_deterministic_fixture(
@@ -86,8 +88,6 @@ def generate_deterministic_fixture(
     ).hexdigest()
     generator = random.Random(seed)
     adapter = QvetRadarAdapter(sensor_id=RADAR_SENSOR_ID)
-    east_m = 0.0
-    north_m = 0.0
     total_messages = 0
     radar_detections = 0
     output = Path(output_path)
@@ -106,15 +106,7 @@ def generate_deterministic_fixture(
 
         for tick in range(ticks + 1):
             elapsed_s = tick / 100.0
-            progress = elapsed_s / normalized_duration_s
-            motion = _motion_state(progress)
-            if tick > 0:
-                east_m += (
-                    motion.speed_mps * math.sin(motion.yaw_rad) * 0.01
-                )
-                north_m += (
-                    motion.speed_mps * math.cos(motion.yaw_rad) * 0.01
-                )
+            motion = _motion_state(elapsed_s)
             device_time_ns = MONOTONIC_START_NS + tick * 10_000_000
             utc_ns = UTC_START_NS + tick * 10_000_000
 
@@ -125,8 +117,8 @@ def generate_deterministic_fixture(
                     seq=pose_seq,
                     device_time_ns=device_time_ns,
                     utc_ns=utc_ns,
-                    east_m=east_m,
-                    north_m=north_m,
+                    east_m=motion.east_m,
+                    north_m=motion.north_m,
                     motion=motion,
                 )
                 writer.write_pose(pose, log_time_ns=utc_ns)
@@ -140,11 +132,15 @@ def generate_deterministic_fixture(
                 coordinate_frame="device_body",
                 acceleration_mps2=(
                     round(motion.acceleration_mps2, 6),
-                    round(motion.speed_mps * motion.yaw_rate_rps, 6),
+                    round(motion.speed_mps * -motion.yaw_rate_rps, 6),
                     9.80665,
                 ),
                 acceleration_confidence=0.99,
-                angular_velocity_rps=(0.0, 0.0, round(motion.yaw_rate_rps, 6)),
+                angular_velocity_rps=(
+                    0.0,
+                    0.0,
+                    round(-motion.yaw_rate_rps, 6),
+                ),
                 angular_velocity_confidence=0.99,
             )
             writer.write_imu(imu, log_time_ns=utc_ns)
@@ -154,8 +150,8 @@ def generate_deterministic_fixture(
                 radar_seq = tick // 5
                 detections = _radar_detections(
                     generator=generator,
-                    east_m=east_m,
-                    north_m=north_m,
+                    east_m=motion.east_m,
+                    north_m=motion.north_m,
                     motion=motion,
                 )
                 frame = adapter.convert_cartesian(
@@ -217,23 +213,71 @@ def generate_deterministic_fixture(
     )
 
 
-def _motion_state(progress: float) -> MotionState:
-    bounded = min(max(progress, 0.0), 1.0)
-    if bounded < 0.2:
-        return MotionState(60.0 * bounded, 3.0, 0.0, 0.0)
-    if bounded < 0.55:
-        return MotionState(12.0, 0.0, 0.0, 0.0)
-    if bounded < 0.75:
-        deceleration_progress = (bounded - 0.55) / 0.2
-        return MotionState(12.0 * (1.0 - deceleration_progress), -3.0, 0.0, 0.0)
-    if bounded < 0.85:
-        return MotionState(0.0, 0.0, 0.0, 0.0)
-    turn_progress = (bounded - 0.85) / 0.15
+def _motion_state(elapsed_s: float) -> MotionState:
+    """Return the exact state of the canonical ten-second drive profile."""
+
+    if not math.isfinite(elapsed_s):
+        raise ValueError("elapsed_s must be finite")
+    time_s = max(0.0, elapsed_s)
+    if time_s <= 2.0:
+        return MotionState(
+            speed_mps=6.0 * time_s,
+            acceleration_mps2=6.0,
+            yaw_rad=0.0,
+            yaw_rate_rps=0.0,
+            east_m=0.0,
+            north_m=3.0 * time_s * time_s,
+        )
+    if time_s < 5.5:
+        return MotionState(
+            speed_mps=12.0,
+            acceleration_mps2=0.0,
+            yaw_rad=0.0,
+            yaw_rate_rps=0.0,
+            east_m=0.0,
+            north_m=12.0 + 12.0 * (time_s - 2.0),
+        )
+    if time_s <= 7.5:
+        phase_s = time_s - 5.5
+        return MotionState(
+            speed_mps=12.0 - 6.0 * phase_s,
+            acceleration_mps2=-6.0,
+            yaw_rad=0.0,
+            yaw_rate_rps=0.0,
+            east_m=0.0,
+            north_m=54.0 + 12.0 * phase_s - 3.0 * phase_s * phase_s,
+        )
+    if time_s < 8.5:
+        return MotionState(0.0, 0.0, 0.0, 0.0, 0.0, 66.0)
+    if time_s <= 10.0:
+        phase_s = time_s - 8.5
+        acceleration_mps2 = 8.0 / 3.0
+        yaw_rate_rps = math.pi / 3.0
+        yaw_rad = yaw_rate_rps * phase_s
+        east_offset_m = acceleration_mps2 * (
+            -phase_s * math.cos(yaw_rad) / yaw_rate_rps
+            + math.sin(yaw_rad) / (yaw_rate_rps * yaw_rate_rps)
+        )
+        north_offset_m = acceleration_mps2 * (
+            phase_s * math.sin(yaw_rad) / yaw_rate_rps
+            + (math.cos(yaw_rad) - 1.0) / (yaw_rate_rps * yaw_rate_rps)
+        )
+        return MotionState(
+            speed_mps=acceleration_mps2 * phase_s,
+            acceleration_mps2=acceleration_mps2,
+            yaw_rad=yaw_rad,
+            yaw_rate_rps=yaw_rate_rps,
+            east_m=east_offset_m,
+            north_m=66.0 + north_offset_m,
+        )
+    turn_end = _motion_state(10.0)
     return MotionState(
-        speed_mps=4.0 * turn_progress,
-        acceleration_mps2=2.0,
-        yaw_rad=(math.pi / 2.0) * turn_progress,
-        yaw_rate_rps=math.pi / 3.0,
+        speed_mps=4.0,
+        acceleration_mps2=0.0,
+        yaw_rad=math.pi / 2.0,
+        yaw_rate_rps=0.0,
+        east_m=turn_end.east_m + 4.0 * (time_s - 10.0),
+        north_m=turn_end.north_m,
     )
 
 

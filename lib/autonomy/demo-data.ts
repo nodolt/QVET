@@ -1,6 +1,10 @@
 // Generated deterministic autonomy demonstration data
 // Source: 10-second multimodal MCAP session (session-3cd8859c9491127a)
 
+import { latLngToCell } from "h3-js";
+
+export const AUTONOMY_TARGET_H3_CELL = latLngToCell(41.7151, 44.8271, 9);
+
 export type Point3 = readonly [number, number, number];
 
 interface TrajectorySample {
@@ -1484,7 +1488,7 @@ export const WORLD_TILE_BOUNDS = {
 export const WORLD_TILE: WorldTileV1 = {
   schema: "qvet.world_tile/1",
   schema_version: 1,
-  tile_id: "tile:enu:41.715100:44.827100",
+  tile_id: AUTONOMY_TARGET_H3_CELL,
   version: 1,
   parent_version: null,
   produced_at_ns: 1_800_000_010_000_000_000,
@@ -1886,7 +1890,7 @@ export const MAPPING_MISSION: MappingMissionV1 = {
   schema: "qvet.mapping_mission/1",
   schema_version: 1,
   status: "OPEN",
-  target_h3_cells: ["tile:enu:41.715100:44.827100"],
+  target_h3_cells: [AUTONOMY_TARGET_H3_CELL],
   valid_from_ns: 1800000000000000000,
   valid_until_ns: 1802592000000000000,
 };

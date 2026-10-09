@@ -3,6 +3,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import math
 import subprocess
 import sys
 import tempfile
@@ -69,6 +70,32 @@ class McapReplayTests(unittest.TestCase):
                 payload = base64.b64decode(chunk.payload_base64, validate=True)
                 self.assertEqual(hashlib.sha256(payload).hexdigest(), chunk.checksum_sha256)
                 self.assertEqual(chunk.uncompressed_size_bytes, len(payload))
+
+    def test_capture_pose_velocity_is_the_derivative_of_position(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            capture = Path(directory) / "kinematics.mcap"
+            generate_deterministic_fixture(capture, duration_s=10.0, seed=42)
+            pose_events = tuple(
+                event
+                for event in SessionReader(capture).iter_events()
+                if event.topic == "/qvet/gnss"
+            )
+            for index in (10, 30, 60, 80, 90):
+                before = pose_events[index - 1].payload
+                current = pose_events[index].payload
+                after = pose_events[index + 1].payload
+                elapsed_s = (
+                    after["utc_ns"] - before["utc_ns"]
+                ) / 1_000_000_000.0
+                latitude_m = (
+                    after["lat_deg"] - before["lat_deg"]
+                ) * 111_320.0
+                longitude_m = (
+                    after["lon_deg"] - before["lon_deg"]
+                ) * 111_320.0 * math.cos(math.radians(41.7151))
+                velocity = current["velocity_enu_mps"]
+                self.assertAlmostEqual(longitude_m / elapsed_s, velocity[0], delta=0.01)
+                self.assertAlmostEqual(latitude_m / elapsed_s, velocity[1], delta=0.01)
 
     def test_corrupted_capture_raises_descriptive_error(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

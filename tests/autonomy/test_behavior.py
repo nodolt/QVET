@@ -14,7 +14,7 @@ from qvet_autonomy.behavior.classifiers import classify_behavior
 from qvet_autonomy.behavior.extractor import extract_behavior
 from qvet_autonomy.behavior.kinematics import KinematicSample, compute_kinematics
 from qvet_autonomy.localization.pose import InterpolatedPose
-from qvet_autonomy.replay.fixture import generate_deterministic_fixture
+from qvet_autonomy.replay.fixture import _motion_state, generate_deterministic_fixture
 
 
 SCHEMA_PATH = (
@@ -63,6 +63,41 @@ def _samples(
 
 
 class BehaviorKinematicsTests(unittest.TestCase):
+    def test_fixture_motion_derivatives_are_physically_consistent(self) -> None:
+        step_s = 0.0001
+        for time_s in (1.0, 3.0, 6.0, 8.0, 9.0, 10.5):
+            before = _motion_state(time_s - step_s)
+            state = _motion_state(time_s)
+            after = _motion_state(time_s + step_s)
+            speed_derivative = (after.speed_mps - before.speed_mps) / (
+                2.0 * step_s
+            )
+            yaw_derivative = (after.yaw_rad - before.yaw_rad) / (
+                2.0 * step_s
+            )
+            east_velocity = (after.east_m - before.east_m) / (2.0 * step_s)
+            north_velocity = (after.north_m - before.north_m) / (2.0 * step_s)
+
+            self.assertAlmostEqual(
+                speed_derivative,
+                state.acceleration_mps2,
+                places=5,
+            )
+            self.assertAlmostEqual(yaw_derivative, state.yaw_rate_rps, places=5)
+            self.assertAlmostEqual(
+                east_velocity,
+                state.speed_mps * math.sin(state.yaw_rad),
+                places=5,
+            )
+            self.assertAlmostEqual(
+                north_velocity,
+                state.speed_mps * math.cos(state.yaw_rad),
+                places=5,
+            )
+
+        self.assertEqual(_motion_state(1.0).acceleration_mps2, 6.0)
+        self.assertEqual(_motion_state(6.0).acceleration_mps2, -6.0)
+
     def test_kinematics_are_smoothed_and_deterministic(self) -> None:
         poses = tuple(
             _pose(index, float(index * 2), float(index) * 0.1)
