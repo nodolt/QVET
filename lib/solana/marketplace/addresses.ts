@@ -1,20 +1,15 @@
 import {
-  address,
   getAddressEncoder,
   getProgramDerivedAddress,
   type Address,
   type ProgramDerivedAddress,
 } from "@solana/kit";
 
-export const QVET_MARKETPLACE_PROGRAM_ADDRESS = address(
-  "Fg6PaFpoGXkYsidMpWxTWqkZB6W2BeZ7FEfcYkgMQHg",
-);
-export const TOKEN_PROGRAM_ADDRESS = address(
-  "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
-);
-export const ASSOCIATED_TOKEN_PROGRAM_ADDRESS = address(
-  "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL",
-);
+import {
+  ASSOCIATED_TOKEN_PROGRAM_ADDRESS,
+  QVET_MARKETPLACE_PROGRAM_ADDRESS,
+  TOKEN_PROGRAM_ADDRESS,
+} from "./constants.ts";
 
 const textEncoder = new TextEncoder();
 

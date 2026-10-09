@@ -1,5 +1,7 @@
 import type { Address } from "@solana/kit";
 
+import { QVET_MARKETPLACE_PROGRAM_ADDRESS } from "./constants.ts";
+
 export interface MarketplaceConfigState {
   readonly admin: Address;
   readonly settlementAuthority: Address;
@@ -59,6 +61,7 @@ interface SettleRewardInput {
 }
 
 export class MarketplaceMockCluster {
+  readonly programAddress = QVET_MARKETPLACE_PROGRAM_ADDRESS;
   readonly #allowedMint: Address;
   readonly #balances = new Map<string, bigint>();
   readonly #campaigns = new Map<string, CampaignState>();

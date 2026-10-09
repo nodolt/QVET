@@ -4,7 +4,7 @@ export const NETWORK_CONFIG_SEED = Buffer.from("network_config");
 export const NODE_SEED = Buffer.from("node");
 export const STATE_COMMITMENT_SEED = Buffer.from("state_commitment");
 export const VAULT_SEED = Buffer.from("vault");
-export const QVET_PROGRAM_ID = "QVETdeP1N1111111111111111111111111111111111";
+export const QVET_PROGRAM_ID = "7tpuVFvxNC5axdj2SQMF1jXoFbJxS2bAXpoMau3h2usF";
 
 export interface PdaResult {
   pdaSeedDigest: string;

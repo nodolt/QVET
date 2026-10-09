@@ -26,7 +26,7 @@ from qvet_demo.telemetry.solana_attestation import (
     audit_corridor_artifact,
 )
 
-PROGRAM_ID: Final = Pubkey.from_string("QVETdeP1N1111111111111111111111111111111111")
+PROGRAM_ID: Final = Pubkey.from_string("7tpuVFvxNC5axdj2SQMF1jXoFbJxS2bAXpoMau3h2usF")
 NETWORK_CONFIG_SEED: Final = b"network_config"
 NODE_SEED: Final = b"node"
 STATE_COMMITMENT_SEED: Final = b"state_commitment"

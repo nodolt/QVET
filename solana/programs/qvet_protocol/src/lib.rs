@@ -1,8 +1,10 @@
+#![allow(unexpected_cfgs)]
+
 use anchor_lang::prelude::*;
 use anchor_spl::token::{self, Mint, Token, TokenAccount, TransferChecked};
 use solana_sha256_hasher::hashv;
 
-declare_id!("QVETdeP1N1111111111111111111111111111111111");
+declare_id!("7tpuVFvxNC5axdj2SQMF1jXoFbJxS2bAXpoMau3h2usF");
 
 const PROTOCOL_VERSION: u16 = 1;
 const MIN_NODE_STAKE_LAMPORTS: u64 = 1_000_000;
@@ -536,20 +538,20 @@ fn are_adjacent_nodes(candidate: &NodeAccount, target: &NodeAccount) -> bool {
 #[derive(Accounts)]
 pub struct ChallengeCommitment<'info> {
     #[account(seeds = [b"network_config"], bump = config.bump)]
-    pub config: Account<'info, NetworkConfig>,
+    pub config: Box<Account<'info, NetworkConfig>>,
 
     #[account(
         mut,
         constraint = commitment.node_account == node_account.key() @ QvetError::CommitmentNodeMismatch
     )]
-    pub commitment: Account<'info, CorridorStateCommitment>,
+    pub commitment: Box<Account<'info, CorridorStateCommitment>>,
 
     #[account(
         mut,
         seeds = [b"node", node_account.node_pubkey.as_ref()],
         bump = node_account.bump
     )]
-    pub node_account: Account<'info, NodeAccount>,
+    pub node_account: Box<Account<'info, NodeAccount>>,
 
     #[account(
         mut,
@@ -558,7 +560,7 @@ pub struct ChallengeCommitment<'info> {
         token::mint = stake_mint,
         token::authority = node_account
     )]
-    pub vault: Account<'info, TokenAccount>,
+    pub vault: Box<Account<'info, TokenAccount>>,
 
     pub challenger: Signer<'info>,
 
@@ -567,21 +569,21 @@ pub struct ChallengeCommitment<'info> {
         token::mint = stake_mint,
         token::authority = challenger
     )]
-    pub challenger_token_account: Account<'info, TokenAccount>,
+    pub challenger_token_account: Box<Account<'info, TokenAccount>>,
 
     #[account(
         mut,
         address = config.protocol_reserve @ QvetError::InvalidProtocolReserve,
         token::mint = stake_mint
     )]
-    pub protocol_reserve: Account<'info, TokenAccount>,
+    pub protocol_reserve: Box<Account<'info, TokenAccount>>,
 
     #[account(address = config.stake_mint @ QvetError::InvalidStakeMint)]
-    pub stake_mint: Account<'info, Mint>,
+    pub stake_mint: Box<Account<'info, Mint>>,
 
-    pub challenger_node: Option<Account<'info, NodeAccount>>,
+    pub challenger_node: Option<Box<Account<'info, NodeAccount>>>,
 
-    pub challenger_commitment: Option<Account<'info, CorridorStateCommitment>>,
+    pub challenger_commitment: Option<Box<Account<'info, CorridorStateCommitment>>>,
 
     pub token_program: Program<'info, Token>,
 }

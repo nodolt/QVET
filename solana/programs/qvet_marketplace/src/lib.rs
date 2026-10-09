@@ -4,7 +4,7 @@ use anchor_lang::prelude::*;
 use anchor_spl::associated_token::AssociatedToken;
 use anchor_spl::token::{self, Mint, Token, TokenAccount, TransferChecked};
 
-declare_id!("Fg6PaFpoGXkYsidMpWxTWqkZB6W2BeZ7FEfcYkgMQHg");
+declare_id!("E6ehHatZJdKX1HiyEpSDxqcRYpPW8ixH7zCauw4QVmBR");
 
 const MAX_IDENTIFIER_BYTES: usize = 32;
 const MAX_FEE_BPS: u16 = 1_000;
@@ -60,7 +60,7 @@ pub mod qvet_marketplace {
 
         token::transfer_checked(
             CpiContext::new(
-                ctx.accounts.token_program.to_account_info(),
+                ctx.accounts.token_program.key(),
                 TransferChecked {
                     from: ctx.accounts.sponsor_token_account.to_account_info(),
                     mint: ctx.accounts.mint.to_account_info(),
@@ -137,7 +137,7 @@ pub mod qvet_marketplace {
 
         token::transfer_checked(
             CpiContext::new_with_signer(
-                ctx.accounts.token_program.to_account_info(),
+                ctx.accounts.token_program.key(),
                 TransferChecked {
                     from: ctx.accounts.campaign_vault.to_account_info(),
                     mint: ctx.accounts.mint.to_account_info(),
@@ -153,7 +153,7 @@ pub mod qvet_marketplace {
         if fee_atomic > 0 {
             token::transfer_checked(
                 CpiContext::new_with_signer(
-                    ctx.accounts.token_program.to_account_info(),
+                    ctx.accounts.token_program.key(),
                     TransferChecked {
                         from: ctx.accounts.campaign_vault.to_account_info(),
                         mint: ctx.accounts.mint.to_account_info(),
@@ -217,7 +217,7 @@ pub mod qvet_marketplace {
         if amount_atomic > 0 {
             token::transfer_checked(
                 CpiContext::new_with_signer(
-                    ctx.accounts.token_program.to_account_info(),
+                    ctx.accounts.token_program.key(),
                     TransferChecked {
                         from: ctx.accounts.campaign_vault.to_account_info(),
                         mint: ctx.accounts.mint.to_account_info(),

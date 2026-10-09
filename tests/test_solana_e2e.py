@@ -20,7 +20,7 @@ class SolanaEndToEndTests(unittest.TestCase):
         fixture_path = Path(__file__).parent / "fixtures" / "commitment-vectors.json"
         vectors = json.loads(fixture_path.read_text(encoding="utf-8"))
         self.artifact = {
-            "programId": "QVETdeP1N1111111111111111111111111111111111",
+            "programId": "7tpuVFvxNC5axdj2SQMF1jXoFbJxS2bAXpoMau3h2usF",
             "intersectionId": "QVET-NODE-001",
             "epochIndex": 104,
             "decisionRuleCode": 1,

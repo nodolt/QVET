@@ -329,7 +329,7 @@ def build_state_commitment(
     }
     return {
         "network": "Solana",
-        "programId": "QVETdeP1N1111111111111111111111111111111111",
+        "programId": "7tpuVFvxNC5axdj2SQMF1jXoFbJxS2bAXpoMau3h2usF",
         "intersectionId": state.intersection_id,
         "epochIndex": epoch_index,
         "timestampUs": timestamp_us,

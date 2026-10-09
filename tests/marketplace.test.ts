@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { address } from "@solana/kit";
+import { address, generateKeyPairSigner } from "@solana/kit";
 
 import {
   AUTONOMY_CHUNK_IDS,
@@ -19,6 +19,8 @@ import {
   findMarketplaceConfigPda,
   findRewardClaimPda,
   MarketplaceMockCluster,
+  prepareMarketplaceSettlement,
+  QVET_MARKETPLACE_PROGRAM_ADDRESS,
 } from "../lib/solana/marketplace/index.ts";
 
 const admin = address("7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU");
@@ -31,6 +33,15 @@ const treasury = address("Vote111111111111111111111111111111111111111");
 const usdcMint = address("4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU");
 
 describe("QVET Autonomy marketplace", () => {
+  it("uses the dedicated marketplace program identity", () => {
+    const cluster = new MarketplaceMockCluster(usdcMint);
+    assert.equal(
+      QVET_MARKETPLACE_PROGRAM_ADDRESS,
+      "E6ehHatZJdKX1HiyEpSDxqcRYpPW8ixH7zCauw4QVmBR",
+    );
+    assert.equal(cluster.programAddress, QVET_MARKETPLACE_PROGRAM_ADDRESS);
+  });
+
   it("derives stable config, campaign, vault, and reward claim PDAs", async () => {
     const config = await findMarketplaceConfigPda();
     const campaign = await findCampaignPda({
@@ -196,6 +207,34 @@ describe("QVET Autonomy marketplace", () => {
         }),
       /campaign has expired/,
     );
+  });
+
+  it("builds a typed devnet settle_reward instruction", async () => {
+    const signer = await generateKeyPairSigner(false);
+    const prepared = await prepareMarketplaceSettlement({
+      signer,
+      sponsor,
+      campaignId: "campaign-001",
+      mint: usdcMint,
+      contributor,
+      contributorTokenAccount: address(
+        "4Nd1m2qR8MTTqRZvMDoLeS5ar5GZ3JpQfW7hVDfx9HrU",
+      ),
+      treasuryTokenAccount: address(
+        "7XSJm4ZtQF2Fv9XoUqV5Yz2rGkC8eA3pNwL6bH1dT9sM",
+      ),
+      quoteId: "quote-001",
+      amountAtomic: BigInt(2_500_000),
+      expiresAtUnixSeconds: BigInt(1_900_000_000),
+    });
+
+    assert.equal(
+      prepared.instruction.programAddress,
+      QVET_MARKETPLACE_PROGRAM_ADDRESS,
+    );
+    assert.equal(prepared.instruction.accounts?.length, 11);
+    assert.equal(prepared.instruction.data?.length, 101);
+    assert.ok(prepared.summary.includes("Cluster: Solana devnet"));
   });
 });
 
