@@ -47,7 +47,7 @@ Zero Floating-Point Financial Leakage: Integer Atomic Units (6-Decimal USDC)
         │
         ▼
 Solana Marketplace Smart Contract (solana/programs/qvet_marketplace/)
-Anchor 0.30.1 USDC Escrow Vaults, Replay-Protected Claim PDAs, and Payouts
+Anchor 1.2.0 USDC Escrow Vaults, Replay-Protected Claim PDAs, and Payouts
 ```
 
 ---
@@ -86,7 +86,7 @@ qvet_autonomy/adapters/                 ROS 2 radar_msgs and WGS84 GeoJSON distr
 qvet_autonomy/cli/                      Autonomy environment intelligence CLI dispatcher
 qvet_demo/                              Preserved municipal edge perception, MARL, and NTCIP 1202 gateway
 schemas/autonomy/                       Draft 2020-12 JSON schemas for WorldGraph, behavior, and missions
-solana/programs/qvet_marketplace/       Anchor 0.30.1 program for USDC campaign escrow and contributor payouts
+solana/programs/qvet_marketplace/       Anchor 1.2.0 program for USDC campaign escrow and contributor payouts
 solana/programs/qvet_protocol/          Preserved Anchor protocol for municipal corridor state attestation
 tests/autonomy/                         Comprehensive autonomy test suite across all 6 phases
 tests/                                  Python, Solana client, and browser verification tests
@@ -109,7 +109,7 @@ deploy/                                 Hardened edge container, Compose, and sy
 | **Spatial Freshness Decay**         | `qvet_autonomy/freshness/decay.py`             | $F(t) = 2^{-t / T_{\text{half}}}$ ($T_{\text{half}} = 7\text{ days}$), spatial gain |
 | **Mapping Mission Dispatch**        | `qvet_autonomy/missions/manager.py`            | Deterministic `MappingMissionV1`, integer atomic USDC budgeting                     |
 | **Deterministic Reward Quoting**    | `qvet_autonomy/rewards/quoter.py`              | Decimal math, max-bounty clamping, chunk lineage tracking                           |
-| **Solana Marketplace Program**      | `solana/programs/qvet_marketplace/`            | Anchor 0.30.1, USDC escrow vaults, replay protection PDAs                           |
+| **Solana Marketplace Program**      | `solana/programs/qvet_marketplace/`            | Anchor 1.2.0, USDC escrow vaults, replay protection PDAs                            |
 | **TypeScript Client & Tests**       | `lib/solana/marketplace/`                      | Typed PDA derivations, mock-cluster simulation, unit tests                          |
 | **x402 V2 Paid WorldGraph Route**   | `app/api/autonomy/v1/world/tiles/[tileId]/`    | Exact atomic USDC challenge, mock/devnet settlement, bounded replay protection      |
 | **ROS 2 Radar Export**              | `qvet_autonomy/adapters/ros_radar.py`          | `RadarScan` and `RadarTracks` JSON with explicit six-element covariance             |
@@ -165,7 +165,25 @@ python -m qvet_autonomy.cli export-ros --input outputs/autonomy/sample_session.m
 
 # 9. Export the WorldGraph tile as WGS84 GeoJSON
 python -m qvet_autonomy.cli export-geojson --input-tile outputs/autonomy/sample_tile.json --output outputs/autonomy/sample_tile.geojson
+
+# 10. Build the canonical artifact consumed by /autonomy/demo
+python -m qvet_autonomy.cli demo-bundle --input outputs/autonomy/sample_session.mcap --output public/autonomy/demo-bundle.json
 ```
+
+### Devnet marketplace settlement
+
+The unified `/autonomy/demo` screen runs the replay and duplicate-claim flow in deterministic mock mode by default. Devnet mode uses the connected Phantom or Solflare wallet as the settlement authority and fee payer. Configure only public account addresses in the browser build:
+
+```text
+NEXT_PUBLIC_QVET_MARKETPLACE_SPONSOR=<campaign-sponsor-address>
+NEXT_PUBLIC_QVET_MARKETPLACE_MINT=<devnet-usdc-mint>
+NEXT_PUBLIC_QVET_MARKETPLACE_CONTRIBUTOR=<contributor-address>
+NEXT_PUBLIC_QVET_MARKETPLACE_CONTRIBUTOR_TOKEN=<contributor-usdc-token-account>
+NEXT_PUBLIC_QVET_MARKETPLACE_TREASURY_TOKEN=<treasury-usdc-token-account>
+NEXT_PUBLIC_QVET_SOLANA_RPC_URL=https://api.devnet.solana.com
+```
+
+The marketplace program ID is `E6ehHatZJdKX1HiyEpSDxqcRYpPW8ixH7zCauw4QVmBR`. Devnet settlement requires that this program is deployed and the referenced campaign is initialized and funded. Private keys never enter browser configuration.
 
 ### Paid WorldGraph route
 

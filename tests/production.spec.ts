@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { address } from "@solana/kit";
 
+import { AUTONOMY_TARGET_H3_CELL } from "../lib/autonomy/demo-data";
 import {
   createMockPaymentSignatureHeader,
   decodePaymentRequiredHeader,
@@ -1219,7 +1220,7 @@ test.describe("autonomy paid WorldGraph route", () => {
   test("challenges, settles, serves the tile, and rejects replay", async ({
     request,
   }) => {
-    const tileId = "tile:enu:41.715100:44.827100";
+    const tileId = AUTONOMY_TARGET_H3_CELL;
     const path = `/api/autonomy/v1/world/tiles/${encodeURIComponent(tileId)}`;
     const unpaid = await request.get(path);
 
@@ -1256,5 +1257,40 @@ test.describe("autonomy paid WorldGraph route", () => {
       x402Version: 2,
       error: "duplicate_settlement",
     });
+  });
+});
+
+test.describe("autonomy unified demo", () => {
+  for (const width of [1440, 390, 320]) {
+    test(`keeps the operational demo within ${width}px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto("/autonomy/demo");
+      await expect(
+        page.getByRole("heading", { name: "QVET Autonomy operational demo" }),
+      ).toBeAttached();
+      await expect(page.locator("canvas")).toBeVisible();
+      const overflow = await page.evaluate(
+        () => document.documentElement.scrollWidth - window.innerWidth,
+      );
+      expect(overflow).toBeLessThanOrEqual(1);
+    });
+  }
+
+  test("replays the artifact, settles once, and rejects the duplicate claim", async ({
+    page,
+  }) => {
+    await page.goto("/autonomy/demo");
+    await page.getByRole("button", { name: "Fund Mission Escrow" }).click();
+    await page.getByRole("button", { name: "2x" }).click();
+    await page.getByRole("button", { name: "Play" }).click();
+    const settle = page.getByRole("button", { name: "Settle Reward" });
+    await expect(settle).toBeVisible({ timeout: 10_000 });
+    await settle.click();
+    const duplicate = page.getByRole("button", {
+      name: "Attempt Duplicate Claim",
+    });
+    await expect(duplicate).toBeVisible();
+    await duplicate.click();
+    await expect(page.getByText(/Claim rejected:/)).toBeVisible();
   });
 });
