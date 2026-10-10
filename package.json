@@ -16,7 +16,8 @@
     "qa:visual": "node scripts/capture-visual-qa.mjs",
     "test:solana": "node --test tests/solana.test.ts tests/marketplace.test.ts tests/x402.test.ts",
     "test:e2e": "playwright test",
-    "test:e2e:chromium": "playwright test --project=chromium"
+    "test:e2e:chromium": "playwright test --project=chromium",
+    "solana:demo:preflight": "node scripts/solana/settle-devnet-demo.ts"
   },
   "keywords": [
     "qvet",
