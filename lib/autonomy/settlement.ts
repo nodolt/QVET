@@ -51,8 +51,23 @@ export interface AutonomyMarketplaceSession {
   };
 }
 
-export async function createAutonomyMarketplaceSession(): Promise<AutonomyMarketplaceSession> {
+export interface AutonomyMarketplaceSessionOptions {
+  readonly campaignId?: string;
+  readonly budgetAtomic?: bigint;
+  readonly maxBountyAtomic?: bigint;
+  readonly quoteId?: string;
+}
+
+export async function createAutonomyMarketplaceSession(
+  options: AutonomyMarketplaceSessionOptions = {},
+): Promise<AutonomyMarketplaceSession> {
   const cluster = new MarketplaceMockCluster(MOCK_USDC_MINT);
+  const campaignId = options.campaignId ?? MAPPING_MISSION.campaign_id;
+  const budgetAtomic =
+    options.budgetAtomic ?? BigInt(MAPPING_MISSION.budget_atomic);
+  const maxBountyAtomic =
+    options.maxBountyAtomic ?? BigInt(MAPPING_MISSION.max_bounty_atomic);
+  const quoteId = options.quoteId ?? REWARD_QUOTE.reward_quote_id;
 
   const config = cluster.initialize({
     admin: ADMIN_ADDRESS,
@@ -61,13 +76,16 @@ export async function createAutonomyMarketplaceSession(): Promise<AutonomyMarket
     feeBps: MARKETPLACE_FEE_BPS,
   });
 
-  cluster.credit(SPONSOR_ADDRESS, BigInt(100_000_000));
+  cluster.credit(
+    SPONSOR_ADDRESS,
+    budgetAtomic > BigInt(100_000_000) ? budgetAtomic : BigInt(100_000_000),
+  );
 
   const campaign = cluster.createCampaign({
     sponsor: SPONSOR_ADDRESS,
-    campaignId: MAPPING_MISSION.campaign_id,
-    budgetAtomic: BigInt(MAPPING_MISSION.budget_atomic),
-    maxBountyAtomic: BigInt(MAPPING_MISSION.max_bounty_atomic),
+    campaignId,
+    budgetAtomic,
+    maxBountyAtomic,
     now: MARKETPLACE_DEMO_NOW_SECONDS,
     durationSeconds: 86_400 * 30,
   });
@@ -75,7 +93,7 @@ export async function createAutonomyMarketplaceSession(): Promise<AutonomyMarket
   const [configPda] = await findMarketplaceConfigPda();
   const [campaignPda] = await findCampaignPda({
     sponsor: SPONSOR_ADDRESS,
-    campaignId: MAPPING_MISSION.campaign_id,
+    campaignId,
   });
   const [vaultPda] = await findCampaignVaultPda({
     campaign: campaignPda,
@@ -83,7 +101,7 @@ export async function createAutonomyMarketplaceSession(): Promise<AutonomyMarket
   });
   const [claimPda] = await findRewardClaimPda({
     campaign: campaignPda,
-    quoteId: REWARD_QUOTE.reward_quote_id,
+    quoteId,
   });
 
   return {
@@ -124,7 +142,7 @@ export function executeSettlement(
   try {
     const claim = session.cluster.settleReward({
       settlementAuthority: SETTLEMENT_AUTHORITY,
-      campaignId: MAPPING_MISSION.campaign_id,
+      campaignId: session.campaign.campaignId,
       quoteId,
       contributor: CONTRIBUTOR_ADDRESS,
       amountAtomic,
@@ -145,7 +163,7 @@ export function executeSettlement(
       settlement_id: SETTLEMENT_RECEIPT.settlement_id,
       contribution_id: REWARD_QUOTE.contribution_id,
       mission_id: MAPPING_MISSION.mission_id,
-      campaign_id: MAPPING_MISSION.campaign_id,
+      campaign_id: session.campaign.campaignId,
       recipient: CONTRIBUTOR_ADDRESS,
       mint: MOCK_USDC_MINT,
       amount_atomic: amountAsNumber,
@@ -165,7 +183,7 @@ export function executeSettlement(
       protocolFeeAtomic: claim.feeAtomic,
       contributorBalanceAtomic: session.cluster.balanceOf(CONTRIBUTOR_ADDRESS),
       remainingVaultAtomic: session.cluster.vaultBalance(
-        MAPPING_MISSION.campaign_id,
+        session.campaign.campaignId,
       ),
       treasuryBalanceAtomic: session.cluster.balanceOf(TREASURY_ADDRESS),
     };
@@ -178,7 +196,7 @@ export function executeSettlement(
       protocolFeeAtomic: BigInt(0),
       contributorBalanceAtomic: session.cluster.balanceOf(CONTRIBUTOR_ADDRESS),
       remainingVaultAtomic: session.cluster.vaultBalance(
-        MAPPING_MISSION.campaign_id,
+        session.campaign.campaignId,
       ),
       treasuryBalanceAtomic: session.cluster.balanceOf(TREASURY_ADDRESS),
     };

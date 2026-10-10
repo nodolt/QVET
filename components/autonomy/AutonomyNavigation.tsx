@@ -77,6 +77,9 @@ export function AutonomyNavigation() {
         </nav>
 
         <div className="autonomy-nav__actions">
+          <Link href="/autonomy/demo" className="autonomy-nav__switch-btn">
+            Open Live Demo
+          </Link>
           <Link href="/" className="autonomy-nav__switch-btn">
             Switch to Traffic Console
           </Link>
