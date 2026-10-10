@@ -1,6 +1,28 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { cellToBoundary, gridDisk, latLngToCell } from "h3-js";
+
+const TARGET_LATITUDE = 41.7151;
+const TARGET_LONGITUDE = 44.8271;
+const TARGET_RESOLUTION = 9;
+
+function projectBoundary(
+  boundary: readonly [number, number][],
+  bounds: { minLat: number; maxLat: number; minLng: number; maxLng: number },
+): string {
+  return boundary
+    .map(([latitude, longitude]) => {
+      const x =
+        10 +
+        ((longitude - bounds.minLng) / (bounds.maxLng - bounds.minLng)) * 80;
+      const y =
+        90 -
+        ((latitude - bounds.minLat) / (bounds.maxLat - bounds.minLat)) * 80;
+      return `${x.toFixed(2)},${y.toFixed(2)}`;
+    })
+    .join(" ");
+}
 
 export function FreshnessCoverageMap() {
   const [elapsedHours, setElapsedHours] = useState(12);
@@ -11,43 +33,43 @@ export function FreshnessCoverageMap() {
   const freshnessGain = 1.0 - freshnessScore;
   const freshnessMultiplier = 1.0 + 0.5 * freshnessGain;
 
-  // Neighboring mock H3 / ENU grid cells with varying elapsed times
   const gridCells = useMemo(() => {
-    return [
-      {
-        id: "tile:enu:41.7151:44.8271",
-        name: "Corridor Target (Active)",
-        baseHours: elapsedHours,
-      },
-      {
-        id: "tile:enu:41.7160:44.8271",
-        name: "North Arterial Segment",
-        baseHours: elapsedHours + 6,
-      },
-      {
-        id: "tile:enu:41.7142:44.8271",
-        name: "South Approach Ramp",
-        baseHours: Math.max(1, elapsedHours - 8),
-      },
-      {
-        id: "tile:enu:41.7151:44.8290",
-        name: "East Highway Merge",
-        baseHours: elapsedHours + 22,
-      },
-      {
-        id: "tile:enu:41.7151:44.8250",
-        name: "West Commercial Blvd",
-        baseHours: elapsedHours + 40,
-      },
-    ].map((cell) => {
-      const score = Math.exp(-lambda * cell.baseHours);
-      return {
-        ...cell,
-        score,
-        status: score > 0.7 ? "FRESH" : score > 0.35 ? "DEGRADED" : "STALE",
-      };
-    });
+    const target = latLngToCell(
+      TARGET_LATITUDE,
+      TARGET_LONGITUDE,
+      TARGET_RESOLUTION,
+    );
+    return gridDisk(target, 1)
+      .slice(0, 5)
+      .map((id, index) => {
+        const baseHours = Math.max(1, elapsedHours + [0, 6, -8, 22, 40][index]);
+        const names = [
+          "Corridor Target (Active)",
+          "North Arterial Segment",
+          "South Approach Ramp",
+          "East Highway Merge",
+          "West Commercial Boulevard",
+        ];
+        const cell = { id, name: names[index], baseHours };
+        const score = Math.exp(-lambda * cell.baseHours);
+        return {
+          ...cell,
+          boundary: cellToBoundary(id),
+          score,
+          status: score > 0.7 ? "FRESH" : score > 0.35 ? "DEGRADED" : "STALE",
+        };
+      });
   }, [elapsedHours, lambda]);
+
+  const mapBounds = useMemo(() => {
+    const points = gridCells.flatMap((cell) => cell.boundary);
+    return {
+      minLat: Math.min(...points.map(([latitude]) => latitude)),
+      maxLat: Math.max(...points.map(([latitude]) => latitude)),
+      minLng: Math.min(...points.map(([, longitude]) => longitude)),
+      maxLng: Math.max(...points.map(([, longitude]) => longitude)),
+    };
+  }, [gridCells]);
 
   return (
     <section
@@ -76,7 +98,6 @@ export function FreshnessCoverageMap() {
         fleets that refresh stale cells.
       </p>
 
-      {/* Interactive Time Slider */}
       <div className="autonomy-freshness-simulator">
         <div className="autonomy-simulator-head">
           <span className="mono-label">
@@ -132,7 +153,25 @@ export function FreshnessCoverageMap() {
         </div>
       </div>
 
-      {/* Grid Cells Visual Representation */}
+      <figure className="autonomy-h3-map">
+        <svg viewBox="0 0 100 100" role="img" aria-labelledby="h3-map-title">
+          <title id="h3-map-title">
+            Resolution 9 H3 coverage around the active Tbilisi corridor cell
+          </title>
+          {gridCells.map((cell) => (
+            <polygon
+              key={cell.id}
+              points={projectBoundary(cell.boundary, mapBounds)}
+              className={`autonomy-h3-map__cell autonomy-h3-map__cell--${cell.status.toLowerCase()}`}
+            />
+          ))}
+        </svg>
+        <figcaption>
+          Genuine H3 resolution {TARGET_RESOLUTION} boundaries derived from{" "}
+          {TARGET_LATITUDE}, {TARGET_LONGITUDE}
+        </figcaption>
+      </figure>
+
       <div className="autonomy-cells-grid">
         {gridCells.map((cell) => {
           const pct = (cell.score * 100).toFixed(0);
