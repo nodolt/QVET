@@ -6890,12 +6890,13 @@ h3 {
   align-items: center;
   border-bottom: 1px solid #292e36;
   display: grid;
-  gap: 1.25rem;
-  grid-template-columns:
-    minmax(10rem, 1fr) minmax(16rem, 2fr) minmax(12rem, 1fr)
-    auto;
-  height: 4.5rem;
-  padding: 0 1.25rem;
+  gap: 0.75rem;
+  grid-template-areas:
+    "brand session h3 solana"
+    "view view frame frame";
+  grid-template-columns: auto minmax(12rem, 1fr) auto auto;
+  min-height: 7.5rem;
+  padding: 0.5rem 1.25rem;
 }
 
 .autonomy-demo__topbar > div,
@@ -6928,14 +6929,51 @@ h3 {
   color: inherit;
   font-family: var(--font-mono);
   font-size: 0.75rem;
+  grid-area: brand;
   letter-spacing: 0.12em;
   text-decoration: none;
+}
+
+.autonomy-demo__topbar > div:nth-of-type(1) {
+  grid-area: session;
+}
+.autonomy-demo__topbar > div:nth-of-type(2) {
+  grid-area: h3;
+}
+.autonomy-demo__topbar > div:nth-of-type(3) {
+  grid-area: solana;
+}
+
+.autonomy-demo__view-controls,
+.autonomy-demo__frame-controls {
+  align-items: center;
+  display: flex !important;
+  gap: 0.25rem !important;
+}
+.autonomy-demo__view-controls {
+  grid-area: view;
+  justify-self: start;
+}
+.autonomy-demo__frame-controls {
+  grid-area: frame;
+  justify-self: end;
+}
+
+.autonomy-demo__view-controls button,
+.autonomy-demo__frame-controls button {
+  font-family: var(--font-mono);
+  font-size: 0.625rem;
+  letter-spacing: 0.04em;
+  min-height: 2.75rem;
+  padding: 0.45rem 0.55rem;
+  text-transform: uppercase;
+  white-space: nowrap;
 }
 
 .autonomy-demo__workspace {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 21rem;
-  height: calc(100dvh - 6.5rem);
+  height: calc(100dvh - 9.5rem);
 }
 
 .autonomy-demo__stage {
@@ -6959,6 +6997,29 @@ h3 {
   pointer-events: none;
   position: absolute;
   top: 1rem;
+}
+
+.autonomy-demo__meter-scale {
+  bottom: 0.8rem;
+  color: #6f7885;
+  display: flex;
+  font-family: var(--font-mono);
+  font-size: 0.625rem;
+  justify-content: space-between;
+  left: 50%;
+  pointer-events: none;
+  position: absolute;
+  transform: translateX(-50%);
+  width: min(18rem, 45%);
+}
+
+.autonomy-demo__meter-scale::before {
+  border-top: 1px solid #59616c;
+  content: "";
+  left: 0;
+  position: absolute;
+  right: 0;
+  top: -0.3rem;
 }
 
 .autonomy-demo__telemetry {
@@ -7159,9 +7220,19 @@ h3 {
     overflow: visible;
   }
   .autonomy-demo__topbar {
+    grid-template-areas:
+      "brand session"
+      "h3 solana"
+      "view view"
+      "frame frame";
     grid-template-columns: repeat(2, minmax(0, 1fr));
     height: auto;
     padding-block: 0.75rem;
+  }
+  .autonomy-demo__view-controls,
+  .autonomy-demo__frame-controls {
+    flex-wrap: wrap;
+    justify-self: stretch;
   }
   .autonomy-demo__workspace {
     grid-template-columns: minmax(0, 1fr);
@@ -7178,7 +7249,23 @@ h3 {
 
 @media (max-width: 600px) {
   .autonomy-demo__topbar {
+    grid-template-areas:
+      "brand"
+      "session"
+      "h3"
+      "solana"
+      "view"
+      "frame";
     grid-template-columns: minmax(0, 1fr);
+  }
+  .autonomy-demo__view-controls,
+  .autonomy-demo__frame-controls {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .autonomy-demo__view-controls button,
+  .autonomy-demo__frame-controls button {
+    white-space: normal;
   }
   .autonomy-demo__stage {
     min-height: 38rem;

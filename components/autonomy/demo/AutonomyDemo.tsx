@@ -6,7 +6,12 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { DemoMissionRail, type DemoState } from "./DemoMissionRail";
 import { DemoTimeline } from "./DemoTimeline";
 import { DemoViewport } from "./DemoViewport";
-import { parseDemoBundle, type DemoBundle } from "./types";
+import {
+  parseDemoBundle,
+  type DemoBundle,
+  type DemoCoordinateFrame,
+  type DemoViewMode,
+} from "./types";
 
 function nearestSample(bundle: DemoBundle, timeSeconds: number) {
   return bundle.trajectory.reduce((nearest, sample) =>
@@ -24,6 +29,9 @@ export function AutonomyDemo() {
   const [timeSeconds, setTimeSeconds] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [playbackRate, setPlaybackRate] = useState(1);
+  const [viewMode, setViewMode] = useState<DemoViewMode>("bev");
+  const [coordinateFrame, setCoordinateFrame] =
+    useState<DemoCoordinateFrame>("enu");
   const lastFrame = useRef<number | null>(null);
 
   useEffect(() => {
@@ -132,6 +140,53 @@ export function AutonomyDemo() {
           <span>SOLANA</span>
           <strong>DEVNET / MOCK</strong>
         </div>
+        <div
+          className="autonomy-demo__view-controls"
+          role="group"
+          aria-label="Viewport mode"
+        >
+          <button
+            type="button"
+            className={viewMode === "bev" ? "is-active" : undefined}
+            aria-pressed={viewMode === "bev"}
+            onClick={() => setViewMode("bev")}
+          >
+            2D BEV
+          </button>
+          <button
+            type="button"
+            className={viewMode === "perspective" ? "is-active" : undefined}
+            aria-pressed={viewMode === "perspective"}
+            onClick={() => setViewMode("perspective")}
+          >
+            3D Perspective
+          </button>
+        </div>
+        <div
+          className="autonomy-demo__frame-controls"
+          role="group"
+          aria-label="Coordinate frame"
+        >
+          {(
+            [
+              ["sensor", "Sensor frame"],
+              ["body", "Body frame"],
+              ["enu", "Local ENU"],
+              ["worldgraph", "WorldGraph frame"],
+            ] as const
+          ).map(([frame, label]) => (
+            <button
+              key={frame}
+              type="button"
+              className={coordinateFrame === frame ? "is-active" : undefined}
+              aria-label={label}
+              aria-pressed={coordinateFrame === frame}
+              onClick={() => setCoordinateFrame(frame)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
       </header>
 
       <section className="autonomy-demo__workspace">
@@ -142,6 +197,8 @@ export function AutonomyDemo() {
             radarFrames={bundle.radar_frames}
             features={bundle.world_after.features}
             worldUpdated={worldUpdated}
+            viewMode={viewMode}
+            coordinateFrame={coordinateFrame}
           />
           <div className="autonomy-demo__telemetry" aria-live="off">
             <div>

@@ -27,8 +27,12 @@ export interface DemoRadarFrame {
 
 export interface DemoWorldFeature {
   feature_id: string;
+  confidence: number;
   geometry_xyz_m: readonly Vector3[];
 }
+
+export type DemoViewMode = "bev" | "perspective";
+export type DemoCoordinateFrame = "sensor" | "body" | "enu" | "worldgraph";
 
 export interface DemoBehaviorEvent {
   event_type: string;
@@ -261,6 +265,7 @@ function parseFeature(value: unknown): DemoWorldFeature {
   const item = record(value, "world feature");
   return {
     feature_id: stringValue(item.feature_id, "feature_id"),
+    confidence: numberValue(item.confidence, "confidence"),
     geometry_xyz_m: arrayValue(item.geometry_xyz_m, "geometry_xyz_m").map(
       (point) => vector(point, "geometry point"),
     ),

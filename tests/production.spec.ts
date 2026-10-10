@@ -1293,4 +1293,23 @@ test.describe("autonomy unified demo", () => {
     await duplicate.click();
     await expect(page.getByText(/Claim rejected:/)).toBeVisible();
   });
+
+  test("switches between BEV, 3D perspective, and coordinate frames", async ({
+    page,
+  }) => {
+    await page.goto("/autonomy/demo");
+    const viewport = page.getByLabel(
+      "Interactive radar and WorldGraph viewport",
+    );
+    await expect(viewport).toHaveAttribute("data-view-mode", "bev");
+    await page.getByRole("button", { name: "3D Perspective" }).click();
+    await expect(viewport).toHaveAttribute("data-view-mode", "perspective");
+    await page.getByRole("button", { name: "Body frame" }).click();
+    await expect(viewport).toHaveAttribute("data-coordinate-frame", "body");
+    await page.getByRole("button", { name: "WorldGraph frame" }).click();
+    await expect(viewport).toHaveAttribute(
+      "data-coordinate-frame",
+      "worldgraph",
+    );
+  });
 });
