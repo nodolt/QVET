@@ -26,6 +26,7 @@ from qvet_autonomy.freshness.decay import (
     freshness_gain,
 )
 from qvet_autonomy.ingest.pipeline import events_to_observation_chunks
+from qvet_autonomy.ingest.boreas import ingest_boreas_session
 from qvet_autonomy.missions.manager import (
     generate_mapping_mission,
     load_mapping_mission,
@@ -88,6 +89,31 @@ def build_parser() -> argparse.ArgumentParser:
     replay.add_argument("--input", required=True, help="Source .mcap path")
     replay.add_argument(
         "--json", action="store_true", help="Emit the summary as JSON"
+    )
+    ingest_boreas_parser = subcommands.add_parser(
+        "ingest-boreas",
+        help="Convert a Boreas radar and Applanix sequence into QVET MCAP",
+    )
+    ingest_boreas_parser.add_argument(
+        "--input", required=True, help="Boreas sequence directory"
+    )
+    ingest_boreas_parser.add_argument(
+        "--output", required=True, help="Destination .mcap path"
+    )
+    ingest_boreas_parser.add_argument(
+        "--power-threshold",
+        type=float,
+        default=0.35,
+        help="Normalized Navtech power threshold within [0, 1]",
+    )
+    ingest_boreas_parser.add_argument(
+        "--max-detections",
+        type=int,
+        default=4096,
+        help="Maximum retained detections per radar frame",
+    )
+    ingest_boreas_parser.add_argument(
+        "--json", action="store_true", help="Emit ingestion summary as JSON"
     )
     build_world = subcommands.add_parser(
         "build-world", help="Build a deterministic WorldGraph tile from MCAP"
@@ -294,6 +320,42 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(f"Pose samples: {summary.pose_samples}")
             print(f"Health samples: {summary.health_samples}")
             print(f"Byte size: {summary.byte_size}")
+        return 0
+    if command == "ingest-boreas":
+        input_path = _string_argument(args, "input")
+        output_path = _string_argument(args, "output")
+        power_threshold = _float_argument(args, "power_threshold")
+        max_detections = _integer_argument(args, "max_detections")
+        try:
+            result = ingest_boreas_session(
+                input_path,
+                output_path,
+                power_threshold=power_threshold,
+                max_detections_per_frame=max_detections,
+            )
+        except (OSError, TypeError, ValueError) as exc:
+            parser.error(str(exc))
+        summary = {
+            "output": str(result.output_path),
+            "session_id": result.session_id,
+            "source_license": result.source_license,
+            "source_attribution": result.source_attribution,
+            "radar_frames": result.radar_frames,
+            "radar_detections": result.radar_detections,
+            "pose_samples": result.pose_samples,
+            "imu_samples": result.imu_samples,
+        }
+        if bool(getattr(args, "json", False)):
+            print(json.dumps(summary, sort_keys=True))
+        else:
+            print(f"Session: {result.session_id}")
+            print(f"Radar frames: {result.radar_frames}")
+            print(f"Radar detections: {result.radar_detections}")
+            print(f"Pose samples: {result.pose_samples}")
+            print(f"IMU samples: {result.imu_samples}")
+            print(f"License: {result.source_license}")
+            print(f"Attribution: {result.source_attribution}")
+            print(f"Output: {result.output_path}")
         return 0
     if command == "build-world":
         input_path = _string_argument(args, "input")

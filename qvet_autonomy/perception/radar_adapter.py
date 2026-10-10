@@ -15,10 +15,12 @@ class RadarPointSI:
     x_m: float
     y_m: float
     z_m: float
-    radial_velocity_mps: float
-    rcs_dbsm: float
-    snr_db: float
+    radial_velocity_mps: float | None
+    rcs_dbsm: float | None
+    snr_db: float | None
     confidence: float
+    radial_velocity_confidence: float = 1.0
+    power_db: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -49,8 +51,10 @@ class QvetRadarAdapter:
                 y_m=point.cartesian[1],
                 z_m=point.cartesian[2],
                 radial_velocity_mps=point.radial_velocity_mps,
+                radial_velocity_confidence=1.0,
                 rcs_dbsm=point.rcs_dbsm,
                 snr_db=point.snr_db,
+                power_db=None,
                 confidence=1.0,
             )
             for point in frame.points

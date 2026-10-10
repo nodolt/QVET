@@ -50,17 +50,21 @@
         "y_m",
         "z_m",
         "radial_velocity_mps",
+        "radial_velocity_confidence",
         "rcs_dbsm",
         "snr_db",
+        "power_db",
         "confidence"
       ],
       "properties": {
         "x_m": { "type": "number" },
         "y_m": { "type": "number" },
         "z_m": { "type": "number" },
-        "radial_velocity_mps": { "type": "number" },
-        "rcs_dbsm": { "type": "number" },
-        "snr_db": { "type": "number" },
+        "radial_velocity_mps": { "type": ["number", "null"] },
+        "radial_velocity_confidence": { "$ref": "#/$defs/confidence" },
+        "rcs_dbsm": { "type": ["number", "null"] },
+        "snr_db": { "type": ["number", "null"] },
+        "power_db": { "type": ["number", "null"] },
         "confidence": { "$ref": "#/$defs/confidence" }
       },
       "additionalProperties": false

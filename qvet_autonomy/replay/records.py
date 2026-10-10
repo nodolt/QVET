@@ -130,6 +130,10 @@ class DeviceConfigV1(AutonomyContract):
     firmware_version: str
     capture_profile: str
     radar_frequency_band_ghz: str
+    source_dataset: str | None = None
+    source_license: str | None = None
+    source_attribution: str | None = None
+    source_url: str | None = None
 
     def __post_init__(self) -> None:
         require_identifier(self.session_id, "session_id")
@@ -148,3 +152,16 @@ class DeviceConfigV1(AutonomyContract):
             raise ValueError("capture_profile is not supported")
         if self.radar_frequency_band_ghz != "76-81":
             raise ValueError("radar frequency band must be 76-81 GHz")
+        provenance = (
+            self.source_dataset,
+            self.source_license,
+            self.source_attribution,
+            self.source_url,
+        )
+        if any(value is None for value in provenance) and not all(
+            value is None for value in provenance
+        ):
+            raise ValueError("source provenance must be complete or entirely absent")
+        for value in provenance:
+            if value is not None:
+                require_identifier(value, "source provenance")

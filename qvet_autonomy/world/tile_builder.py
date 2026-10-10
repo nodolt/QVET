@@ -69,15 +69,16 @@ def build_world_tile(
         for point in _required_array(radar_frame, "points"):
             if not isinstance(point, dict):
                 raise ValueError("radar point must be a JSON object")
+            radial_velocity = _optional_number(point, "radial_velocity_mps")
+            if radial_velocity is None:
+                continue
             localized = localize_radar_point(
                 point_radar_m=(
                     _required_number(point, "x_m"),
                     _required_number(point, "y_m"),
                     _required_number(point, "z_m"),
                 ),
-                radial_velocity_mps=_required_number(
-                    point, "radial_velocity_mps"
-                ),
+                radial_velocity_mps=radial_velocity,
                 confidence=_required_number(point, "confidence"),
                 pose=pose,
                 pose_position_enu_m=pose_position_enu_m,
@@ -199,6 +200,12 @@ def _required_number(payload: dict[str, JsonValue], key: str) -> float:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise ValueError(f"{key} must be numeric")
     return float(value)
+
+
+def _optional_number(payload: dict[str, JsonValue], key: str) -> float | None:
+    if payload.get(key) is None:
+        return None
+    return _required_number(payload, key)
 
 
 def _tile_confidence(features: tuple[WorldFeatureV1, ...]) -> float:

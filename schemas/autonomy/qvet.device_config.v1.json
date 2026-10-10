@@ -10,7 +10,11 @@
     "sensor_config_hash",
     "firmware_version",
     "capture_profile",
-    "radar_frequency_band_ghz"
+    "radar_frequency_band_ghz",
+    "source_dataset",
+    "source_license",
+    "source_attribution",
+    "source_url"
   ],
   "properties": {
     "schema": { "const": "qvet.device_config/1" },
@@ -23,7 +27,11 @@
     },
     "firmware_version": { "type": "string", "minLength": 1 },
     "capture_profile": { "enum": ["NORMAL", "DIAGNOSTIC", "RAW_BENCH"] },
-    "radar_frequency_band_ghz": { "const": "76-81" }
+    "radar_frequency_band_ghz": { "const": "76-81" },
+    "source_dataset": { "type": ["string", "null"], "minLength": 1 },
+    "source_license": { "type": ["string", "null"], "minLength": 1 },
+    "source_attribution": { "type": ["string", "null"], "minLength": 1 },
+    "source_url": { "type": ["string", "null"], "minLength": 1 }
   },
   "additionalProperties": false
 }

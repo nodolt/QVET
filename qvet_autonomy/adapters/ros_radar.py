@@ -56,9 +56,15 @@ def radar_observation_to_ros(record: RadarObservationRecord) -> RosRadarMessages
                 "azimuth": azimuth_rad,
                 "elevation": elevation_rad,
                 "doppler_velocity": point.radial_velocity_mps,
-                "amplitude": point.rcs_dbsm,
+                "amplitude": (
+                    point.rcs_dbsm
+                    if point.rcs_dbsm is not None
+                    else point.power_db
+                ),
             }
         )
+        if point.radial_velocity_mps is None:
+            continue
         ray = _unit_ray(point, range_m)
         velocity = tuple(
             component * point.radial_velocity_mps for component in ray
@@ -211,9 +217,13 @@ def _radar_point(payload: Mapping[str, object]) -> RadarPointSI:
         x_m=_required_number(payload, "x_m"),
         y_m=_required_number(payload, "y_m"),
         z_m=_required_number(payload, "z_m"),
-        radial_velocity_mps=_required_number(payload, "radial_velocity_mps"),
-        rcs_dbsm=_required_number(payload, "rcs_dbsm"),
-        snr_db=_required_number(payload, "snr_db"),
+        radial_velocity_mps=_optional_number(payload, "radial_velocity_mps"),
+        radial_velocity_confidence=_required_confidence(
+            payload, "radial_velocity_confidence"
+        ),
+        rcs_dbsm=_optional_number(payload, "rcs_dbsm"),
+        snr_db=_optional_number(payload, "snr_db"),
+        power_db=_optional_number(payload, "power_db"),
         confidence=_required_confidence(payload, "confidence"),
     )
 
@@ -273,6 +283,12 @@ def _required_number(payload: Mapping[str, object], key: str) -> float:
     if not math.isfinite(result):
         raise ValueError(f"{key} must be finite")
     return result
+
+
+def _optional_number(payload: Mapping[str, object], key: str) -> float | None:
+    if payload.get(key) is None:
+        return None
+    return _required_number(payload, key)
 
 
 def _required_confidence(payload: Mapping[str, object], key: str) -> float:
