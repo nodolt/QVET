@@ -23,22 +23,22 @@ scenarios:
 
   # 16 signalized intersections  -  default for simulate (GUI + headless).
   # Real-city district (Ingolstadt OSM extract, cropped to 16 signals): organic
-  # curved arterials, irregular blocks, roundabout loops. Roads coloured by
-  # hierarchy on a dark map. Calibrated to ~34% simulated congestion reduction.
+  # curved arterials, irregular blocks, and roundabout loops. Demand uses
+  # stochastic headways and physically calibrated vehicle behavior.
   network_16_benchmark:
-    description: "16-intersection city district  -  website benchmark (Ingolstadt extract)"
+    description: "16-intersection Ingolstadt OSM district  -  stochastic mixed urban traffic"
     net_file: "qvet_demo/config/sumo_assets/city_ingolstadt.net.xml"
     route_file: "qvet_demo/config/sumo_assets/city_ingolstadt.rou.xml"
-    sim_seconds: 90
+    sim_seconds: 180
     delta_time: 5
     min_green: 6
-    adaptive_min_green: 40
-    max_green: 120
-    pressure_min_delta: 0.10
+    adaptive_min_green: 12
+    max_green: 45
+    pressure_min_delta: 0.04
     yellow_time: 3
     seed: 42
     gui_delay_ms: 80
     gui_zoom_factor: 2.05
     gui_delta_time: 4
-    gui_hold_seconds: 90
+    gui_hold_seconds: 120
     presentation: true

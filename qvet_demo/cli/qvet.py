@@ -13,6 +13,8 @@ from qvet_demo.config.settings import REPO_ROOT
 from qvet_demo.telemetry.event_logger import get_logger
 from qvet_demo.telemetry.terminal_init import init_terminal
 
+RECORDING_HOLD_SECONDS = 120
+
 
 def _parse_node_counts(value: str) -> tuple[int, ...]:
     try:
@@ -135,16 +137,34 @@ def cmd_simulate(args: argparse.Namespace) -> int:
         argv.extend(["--log-every", str(args.log_every)])
     if args.gui_hold_seconds is not None:
         argv.extend(["--gui-hold-seconds", str(args.gui_hold_seconds)])
+    elif args.gui and args.recording_mode:
+        argv.extend(["--gui-hold-seconds", str(RECORDING_HOLD_SECONDS)])
 
-    if args.mode == "fixed":
-        from qvet_demo.simulation.run_fixed_time import main as run_main
+    prior_sequence = os.environ.get("QVET_DEMO_SEQUENCE")
+    prior_dashboard = os.environ.get("QVET_NO_DASHBOARD")
+    if args.recording_mode:
+        os.environ["QVET_DEMO_SEQUENCE"] = "1"
+        os.environ["QVET_NO_DASHBOARD"] = "1"
+    try:
+        if args.mode == "fixed":
+            from qvet_demo.simulation.run_fixed_time import main as run_main
 
-        _run_with_argv("qvet simulate", argv, run_main)
-    else:
-        from qvet_demo.simulation.run_qvet_ai import main as run_main
+            _run_with_argv("qvet simulate", argv, run_main)
+        else:
+            from qvet_demo.simulation.run_qvet_ai import main as run_main
 
-        _run_with_argv("qvet simulate", argv, run_main)
+            _run_with_argv("qvet simulate", argv, run_main)
+    finally:
+        _restore_environment("QVET_DEMO_SEQUENCE", prior_sequence)
+        _restore_environment("QVET_NO_DASHBOARD", prior_dashboard)
     return 0
+
+
+def _restore_environment(name: str, prior_value: str | None) -> None:
+    if prior_value is None:
+        os.environ.pop(name, None)
+    else:
+        os.environ[name] = prior_value
 
 
 def cmd_dashboard(_args: argparse.Namespace) -> int:
@@ -725,6 +745,20 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Keep SUMO-GUI open after the run (default: scenario gui_hold_seconds)",
     )
+    p_sim.add_argument(
+        "--recording-mode",
+        action="store_true",
+        help=(
+            "Use a clean GUI capture mode and hold live traffic for "
+            f"{RECORDING_HOLD_SECONDS} seconds"
+        ),
+    )
+    p_sim.add_argument(
+        "--plain",
+        action="store_true",
+        default=argparse.SUPPRESS,
+        help="ASCII-only logs (may appear before or after the command)",
+    )
     p_sim.set_defaults(handler=cmd_simulate)
 
     p_dash = sub.add_parser("dashboard", help="Launch Streamlit comparison dashboard")
@@ -732,6 +766,12 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_rep = sub.add_parser(
         "report", help="Regenerate outputs/demo_report.md from artifacts"
+    )
+    p_rep.add_argument(
+        "--plain",
+        action="store_true",
+        default=argparse.SUPPRESS,
+        help="ASCII-only logs (may appear before or after the command)",
     )
     p_rep.set_defaults(handler=cmd_report)
 

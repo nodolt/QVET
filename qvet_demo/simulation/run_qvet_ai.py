@@ -13,8 +13,10 @@ from qvet_demo.decision_engine.decision_explainer import format_decision_line, f
 from qvet_demo.simulation.scenario_loader import load_scenario, resolve_scenario_id
 from qvet_demo.simulation.gui_presentation import configure_sumo_gui, hold_gui_after_run, pause_for_recording
 from qvet_demo.simulation.sumo_runtime import (
+    FlowCounters,
     close_environment_safely,
     create_environment,
+    enrich_flow_metrics,
     traci_disconnect_hint,
 )
 from qvet_demo.state.state_adapter import from_sumo_observation
@@ -109,7 +111,8 @@ def main() -> None:
     done = {"__all__": False}
     control_step = 0
     num_intersections = 0
-    phase_changes_logged = 0
+    phase_change_requests = 0
+    flow_counters = FlowCounters()
     log_every = 5 if args.gui else max(args.log_every, 1)
 
     try:
@@ -147,6 +150,11 @@ def main() -> None:
                 step_decisions.append((ts_id, decision))
                 decision_lines.append(format_decision_log(ts_id, decision))
 
+            phase_change_requests += sum(
+                decision["current_phase"] != decision["selected_phase"]
+                for _, decision in step_decisions
+            )
+
             try:
                 observations, _, done, info = env.step(actions)
             except Exception as exc:
@@ -154,6 +162,7 @@ def main() -> None:
                 if exc_name == "FatalTraCIError":
                     log.pilot(traci_disconnect_hint())
                 raise
+            enrich_flow_metrics(info, env.sumo, flow_counters)
             tracker.record(info)
             control_step += 1
 
@@ -169,8 +178,6 @@ def main() -> None:
                 )
 
                 for ts_id, decision in step_decisions[:3]:
-                    if decision["current_phase"] != decision["selected_phase"]:
-                        phase_changes_logged += 1
                     traffic_state = from_sumo_observation(
                         ts_id, observations.get(ts_id), env.traffic_signals[ts_id].num_green_phases
                     )
@@ -202,7 +209,7 @@ def main() -> None:
         extra={
             "control_steps": control_step,
             "intersections": num_intersections,
-            "phase_changes_sampled": phase_changes_logged,
+            "phase_change_requests": phase_change_requests,
         },
     )
     save_summary_csv(args.output, summary)

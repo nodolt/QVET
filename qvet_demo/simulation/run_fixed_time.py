@@ -12,8 +12,10 @@ from qvet_demo.decision_engine.fixed_time_controller import step_action
 from qvet_demo.simulation.scenario_loader import load_scenario, resolve_scenario_id
 from qvet_demo.simulation.gui_presentation import configure_sumo_gui, hold_gui_after_run, pause_for_recording
 from qvet_demo.simulation.sumo_runtime import (
+    FlowCounters,
     close_environment_safely,
     create_environment,
+    enrich_flow_metrics,
     traci_disconnect_hint,
 )
 from qvet_demo.telemetry.artifacts import ensure_output_dir
@@ -97,6 +99,7 @@ def main() -> None:
     done = {"__all__": False}
     control_step = 0
     num_intersections = 0
+    flow_counters = FlowCounters()
     log_every = 5 if args.gui else max(args.log_every, 1)
 
     try:
@@ -123,6 +126,7 @@ def main() -> None:
                 if exc_name == "FatalTraCIError":
                     log.pilot(traci_disconnect_hint())
                 raise
+            enrich_flow_metrics(info, env.sumo, flow_counters)
             tracker.record(info)
             control_step += 1
 

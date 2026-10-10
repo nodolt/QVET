@@ -1,23 +1,35 @@
-"""Regenerate demand for the Ingolstadt presentation network.
+"""Regenerate deterministic, presentation-grade Ingolstadt traffic demand.
 
-Higher density (lower --period) keeps traffic visible when the camera is
-zoomed out to the full district. Re-run after net changes; then verify the
-~34% benchmark blend with two 90s headless sims.
+The three demand periods model an urban build-up, peak, and recovery. Binomial
+arrivals avoid artificial fixed headways while preserving seed reproducibility.
+All vehicles enter on their best available lane at their desired speed.
 
 Run: python qvet_demo/config/sumo_assets/build_routes.py
 """
 
 from __future__ import annotations
 
+import re
 import subprocess
 import sys
 from pathlib import Path
 
 ASSETS = Path(__file__).resolve().parent
 REPO = ASSETS.parents[2]
-PERIOD = 0.08  # dense demand for zoomed-out GUI (~1600 veh / 130s)
-END = 600  # keep spawning during extended GUI hold
+PERIODS_SECONDS = (0.55, 0.32, 0.45)
+END_SECONDS = 1200
+BINOMIAL_TRIALS = 8
+MIN_TRIP_DISTANCE_M = 120
+MAX_TRIP_DISTANCE_M = 1800
 SEED = 42
+
+
+def _normalize_generated_xml(path: Path) -> None:
+    """Remove machine paths and generator timestamps from committed fixtures."""
+
+    text = path.read_text(encoding="utf-8")
+    normalized = re.sub(r"\n?<!--.*?-->\n?", "\n", text, flags=re.DOTALL)
+    path.write_text(normalized, encoding="utf-8", newline="\n")
 
 
 def _sumo_home() -> Path:
@@ -52,23 +64,39 @@ def main() -> None:
         "-r",
         str(routes),
         "--trip-attributes",
-        'type="cars"',
+        'type="cars" departLane="best" departSpeed="max"',
         "--fringe-factor",
-        "15",
+        "4",
         "--allow-fringe",
+        "--length",
+        "--lanes",
+        "--speed-exponent",
+        "1.0",
+        "--random-factor",
+        "1.3",
         "--min-distance",
-        "400",
+        str(MIN_TRIP_DISTANCE_M),
+        "--max-distance",
+        str(MAX_TRIP_DISTANCE_M),
+        "--remove-loops",
         "--end",
-        str(END),
+        str(END_SECONDS),
         "--period",
-        str(PERIOD),
+        *(str(period) for period in PERIODS_SECONDS),
+        "--binomial",
+        str(BINOMIAL_TRIALS),
         "--seed",
         str(SEED),
     ]
     print(" ".join(cmd))
     subprocess.run(cmd, cwd=str(REPO), check=True)
+    _normalize_generated_xml(trips)
+    _normalize_generated_xml(routes)
     count = routes.read_text(encoding="utf-8").count("<vehicle ")
-    print(f"wrote {routes} ({count} vehicles, period={PERIOD}, end={END}s)")
+    print(
+        f"wrote {routes} ({count} vehicles, periods={PERIODS_SECONDS}, "
+        f"end={END_SECONDS}s)"
+    )
 
 
 if __name__ == "__main__":

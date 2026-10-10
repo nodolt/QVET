@@ -1,29 +1,70 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Vehicle types for the QVET city-grid benchmark.
-     A colour distribution so traffic reads as many distinct cars on camera. -->
+<!-- Deterministic urban fleet for the Ingolstadt OSM presentation network. -->
 <additional xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
     xsi:noNamespaceSchemaLocation="http://sumo.dlr.de/xsd/additional_file.xsd">
     <vTypeDistribution id="cars">
         <vType id="car_white" vClass="passenger" guiShape="passenger/sedan"
-            length="4.6" width="1.9" minGap="2.2" accel="2.6" decel="4.5"
-            sigma="0.5" maxSpeed="16.7" color="235,238,242" probability="0.28"/>
+            length="4.6" width="1.9" minGap="2.3" accel="2.3" decel="4.5"
+            emergencyDecel="7.5" apparentDecel="4.5" tau="1.0" sigma="0.35"
+            carFollowModel="Krauss" laneChangeModel="LC2013" lcStrategic="1.0"
+            lcCooperative="0.7" lcSpeedGain="0.8" lcKeepRight="0.6"
+            maxSpeed="18.0" speedFactor="normc(1.0,0.06,0.85,1.15)"
+            color="235,238,242" probability="0.25"/>
         <vType id="car_silver" vClass="passenger" guiShape="passenger/hatchback"
-            length="4.3" width="1.85" minGap="2.2" accel="2.6" decel="4.5"
-            sigma="0.5" maxSpeed="16.7" color="176,182,190" probability="0.20"/>
+            length="4.3" width="1.85" minGap="2.2" accel="2.4" decel="4.5"
+            emergencyDecel="7.5" apparentDecel="4.5" tau="1.0" sigma="0.38"
+            carFollowModel="Krauss" laneChangeModel="LC2013" lcStrategic="1.0"
+            lcCooperative="0.7" lcSpeedGain="0.8" lcKeepRight="0.6"
+            maxSpeed="18.0" speedFactor="normc(1.0,0.06,0.85,1.15)"
+            color="176,182,190" probability="0.18"/>
         <vType id="car_black" vClass="passenger" guiShape="passenger/sedan"
-            length="4.8" width="1.95" minGap="2.3" accel="2.5" decel="4.5"
-            sigma="0.5" maxSpeed="16.7" color="35,38,44" probability="0.16"/>
+            length="4.8" width="1.95" minGap="2.4" accel="2.2" decel="4.5"
+            emergencyDecel="7.5" apparentDecel="4.5" tau="1.1" sigma="0.32"
+            carFollowModel="Krauss" laneChangeModel="LC2013" lcStrategic="1.0"
+            lcCooperative="0.75" lcSpeedGain="0.7" lcKeepRight="0.7"
+            maxSpeed="18.0" speedFactor="normc(0.98,0.05,0.85,1.12)"
+            color="35,38,44" probability="0.14"/>
         <vType id="car_red" vClass="passenger" guiShape="passenger/hatchback"
-            length="4.3" width="1.85" minGap="2.2" accel="2.7" decel="4.5"
-            sigma="0.5" maxSpeed="16.7" color="196,60,52" probability="0.12"/>
+            length="4.3" width="1.85" minGap="2.1" accel="2.7" decel="4.7"
+            emergencyDecel="7.8" apparentDecel="4.7" tau="0.95" sigma="0.42"
+            carFollowModel="Krauss" laneChangeModel="LC2013" lcStrategic="1.0"
+            lcCooperative="0.65" lcSpeedGain="0.9" lcKeepRight="0.55"
+            maxSpeed="19.0" speedFactor="normc(1.03,0.07,0.88,1.18)"
+            color="196,60,52" probability="0.10"/>
         <vType id="car_blue" vClass="passenger" guiShape="passenger/sedan"
-            length="4.6" width="1.9" minGap="2.2" accel="2.6" decel="4.5"
-            sigma="0.5" maxSpeed="16.7" color="46,96,168" probability="0.12"/>
-        <vType id="taxi_suv" vClass="passenger" guiShape="passenger/van"
-            length="5.1" width="2.0" minGap="2.4" accel="2.4" decel="4.5"
-            sigma="0.5" maxSpeed="16.7" color="222,176,60" probability="0.08"/>
+            length="4.6" width="1.9" minGap="2.2" accel="2.4" decel="4.5"
+            emergencyDecel="7.5" apparentDecel="4.5" tau="1.0" sigma="0.36"
+            carFollowModel="Krauss" laneChangeModel="LC2013" lcStrategic="1.0"
+            lcCooperative="0.7" lcSpeedGain="0.8" lcKeepRight="0.6"
+            maxSpeed="18.0" speedFactor="normc(1.0,0.06,0.85,1.15)"
+            color="46,96,168" probability="0.10"/>
+        <vType id="taxi_suv" vClass="taxi" guiShape="passenger/van"
+            length="5.1" width="2.0" minGap="2.4" accel="2.2" decel="4.4"
+            emergencyDecel="7.2" apparentDecel="4.4" tau="1.05" sigma="0.3"
+            carFollowModel="Krauss" laneChangeModel="LC2013" lcStrategic="1.1"
+            lcCooperative="0.8" lcSpeedGain="0.8" lcKeepRight="0.65"
+            maxSpeed="18.0" speedFactor="normc(1.0,0.05,0.88,1.12)"
+            color="222,176,60" probability="0.08"/>
         <vType id="van_delivery" vClass="delivery" guiShape="delivery"
-            length="6.5" width="2.2" minGap="2.6" accel="2.0" decel="4.0"
-            sigma="0.5" maxSpeed="15.0" color="120,126,134" probability="0.04"/>
+            length="6.5" width="2.2" minGap="2.8" accel="1.8" decel="4.0"
+            emergencyDecel="6.5" apparentDecel="4.0" tau="1.2" sigma="0.3"
+            carFollowModel="Krauss" laneChangeModel="LC2013" lcStrategic="1.0"
+            lcCooperative="0.85" lcSpeedGain="0.5" lcKeepRight="0.9"
+            maxSpeed="15.0" speedFactor="normc(0.95,0.04,0.82,1.05)"
+            color="120,126,134" probability="0.08"/>
+        <vType id="city_bus" vClass="bus" guiShape="bus/city"
+            length="12.0" width="2.5" minGap="3.0" accel="1.3" decel="3.2"
+            emergencyDecel="5.5" apparentDecel="3.2" tau="1.4" sigma="0.2"
+            carFollowModel="Krauss" laneChangeModel="LC2013" lcStrategic="1.2"
+            lcCooperative="1.0" lcSpeedGain="0.3" lcKeepRight="1.0"
+            maxSpeed="13.9" speedFactor="normc(0.92,0.03,0.82,1.0)"
+            color="60,146,106" probability="0.04"/>
+        <vType id="motorcycle" vClass="motorcycle" guiShape="motorcycle"
+            length="2.2" width="0.8" minGap="1.3" accel="3.2" decel="5.0"
+            emergencyDecel="8.5" apparentDecel="5.0" tau="0.9" sigma="0.45"
+            carFollowModel="Krauss" laneChangeModel="LC2013" lcStrategic="1.0"
+            lcCooperative="0.5" lcSpeedGain="1.0" lcKeepRight="0.4"
+            maxSpeed="19.4" speedFactor="normc(1.03,0.08,0.88,1.2)"
+            color="90,178,218" probability="0.03"/>
     </vTypeDistribution>
 </additional>

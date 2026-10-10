@@ -5,13 +5,50 @@ from __future__ import annotations
 import os
 import shutil
 import sys
+from dataclasses import dataclass
 from pathlib import Path
+from typing import Any, Protocol
 
 from qvet_demo.config.settings import DEFAULT_NET_FILE, DEFAULT_ROUTE_FILE, SUMO_ASSETS_DIR, VENDOR_SUMO_RL
 
 # Backward compatibility
 OUTPUT_DIR = Path(__file__).resolve().parents[2] / "outputs"
 REPO_ROOT = Path(__file__).resolve().parents[2]
+
+
+class _SimulationDomain(Protocol):
+    def getArrivedNumber(self) -> int: ...
+
+    def getDepartedNumber(self) -> int: ...
+
+
+class _VehicleDomain(Protocol):
+    def getIDCount(self) -> int: ...
+
+
+class SumoFlowApi(Protocol):
+    simulation: _SimulationDomain
+    vehicle: _VehicleDomain
+
+
+@dataclass(slots=True)
+class FlowCounters:
+    """Cumulative vehicle flow collected directly from TraCI."""
+
+    arrived: int = 0
+    departed: int = 0
+
+
+def enrich_flow_metrics(
+    info: dict[str, Any], sumo: SumoFlowApi, counters: FlowCounters
+) -> None:
+    """Add exact route-flow counters missing from the SUMO-RL info payload."""
+
+    counters.arrived += int(sumo.simulation.getArrivedNumber())
+    counters.departed += int(sumo.simulation.getDepartedNumber())
+    info["system_total_arrived"] = counters.arrived
+    info["system_total_departed"] = counters.departed
+    info["system_active_vehicles"] = int(sumo.vehicle.getIDCount())
 
 
 def ensure_vendor_sumo_rl_importable() -> None:
