@@ -15,8 +15,9 @@ export interface DemoRadarPoint {
   range_m: number;
   azimuth_rad: number;
   elevation_rad: number;
-  doppler_velocity_mps: number;
-  snr_db: number;
+  doppler_velocity_mps: number | null;
+  snr_db: number | null;
+  power_db: number | null;
   position_radar_m: Vector3;
 }
 
@@ -33,7 +34,7 @@ export interface DemoWorldFeature {
 
 export type DemoViewMode = "bev" | "perspective";
 export type DemoCoordinateFrame = "sensor" | "body" | "enu" | "worldgraph";
-
+export type DemoSystemMode = "replay" | "campaign";
 export interface DemoBehaviorEvent {
   event_type: string;
   start_time_ns: number;
@@ -47,6 +48,14 @@ export interface DemoBundle {
     mcap_sha256: string;
     observation_from_ns: number;
     observation_to_ns: number;
+    duration_s: number;
+    total_messages: number;
+    radar_detections: number;
+    source_dataset: string | null;
+    source_license: string | null;
+    source_attribution: string | null;
+    source_url: string | null;
+    pose_source: string | null;
   };
   trajectory: readonly DemoTrajectorySample[];
   radar_frames: readonly DemoRadarFrame[];
@@ -106,6 +115,16 @@ function stringValue(value: unknown, field: string): string {
   return value;
 }
 
+function nullableStringValue(value: unknown, field: string): string | null {
+  if (value === null || value === undefined) return null;
+  return stringValue(value, field);
+}
+
+function nullableNumberValue(value: unknown, field: string): number | null {
+  if (value === null || value === undefined) return null;
+  return numberValue(value, field);
+}
+
 function arrayValue(value: unknown, field: string): readonly unknown[] {
   if (!Array.isArray(value)) throw new TypeError(`${field} must be an array`);
   return value;
@@ -148,6 +167,26 @@ export function parseDemoBundle(value: unknown): DemoBundle {
         session.observation_to_ns,
         "observation_to_ns",
       ),
+      duration_s: numberValue(session.duration_s, "duration_s"),
+      total_messages: numberValue(session.total_messages, "total_messages"),
+      radar_detections: numberValue(
+        session.radar_detections,
+        "radar_detections",
+      ),
+      source_dataset: nullableStringValue(
+        session.source_dataset,
+        "source_dataset",
+      ),
+      source_license: nullableStringValue(
+        session.source_license,
+        "source_license",
+      ),
+      source_attribution: nullableStringValue(
+        session.source_attribution,
+        "source_attribution",
+      ),
+      source_url: nullableStringValue(session.source_url, "source_url"),
+      pose_source: nullableStringValue(session.pose_source, "pose_source"),
     },
     trajectory: arrayValue(root.trajectory, "trajectory").map(parseTrajectory),
     radar_frames: arrayValue(root.radar_frames, "radar_frames").map(
@@ -250,11 +289,12 @@ function parseRadarFrame(value: unknown): DemoRadarFrame {
         range_m: numberValue(point.range_m, "range_m"),
         azimuth_rad: numberValue(point.azimuth_rad, "azimuth_rad"),
         elevation_rad: numberValue(point.elevation_rad, "elevation_rad"),
-        doppler_velocity_mps: numberValue(
+        doppler_velocity_mps: nullableNumberValue(
           point.doppler_velocity_mps,
           "doppler_velocity_mps",
         ),
-        snr_db: numberValue(point.snr_db, "snr_db"),
+        snr_db: nullableNumberValue(point.snr_db, "snr_db"),
+        power_db: nullableNumberValue(point.power_db, "power_db"),
         position_radar_m: vector(point.position_radar_m, "position_radar_m"),
       };
     }),

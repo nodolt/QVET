@@ -44,6 +44,11 @@ class DemoBundleTests(unittest.TestCase):
             output = write_demo_bundle(first, root / "bundle.json")
             self.assertTrue(output.is_file())
 
+    def test_demo_bundle_excludes_optional_boreas_artifacts(self) -> None:
+        public_root = Path(__file__).resolve().parents[2] / "public" / "autonomy"
+        self.assertFalse((public_root / "boreas-demo-bundle.json").exists())
+        self.assertFalse((public_root / "boreas-ros-radar.json").exists())
+
 
 if __name__ == "__main__":
     unittest.main()

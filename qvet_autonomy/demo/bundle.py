@@ -114,6 +114,19 @@ def build_demo_bundle(input_path: str | Path) -> dict[str, JsonValue]:
         latest_useful_observation_ns=baseline_observed_ns,
     )
     counts = Counter(event.topic for event in events)
+    first_pose = next(
+        (event for event in events if event.topic == "/qvet/gnss"),
+        None,
+    )
+    radar_detection_count = sum(
+        len(raw_points)
+        for event in events
+        if event.topic == "/qvet/radar"
+        for frame in (event.payload.get("radar_frame"),)
+        if isinstance(frame, dict)
+        for raw_points in (frame.get("points"),)
+        if isinstance(raw_points, list)
+    )
     bundle: dict[str, JsonValue] = {
         "schema": "qvet.autonomy_demo_bundle/1",
         "schema_version": 1,
@@ -124,8 +137,19 @@ def build_demo_bundle(input_path: str | Path) -> dict[str, JsonValue]:
             "duration_s": (end_ns - start_ns) / 1_000_000_000,
             "observation_from_ns": start_ns,
             "observation_to_ns": end_ns,
+            "total_messages": len(events),
+            "radar_detections": radar_detection_count,
             "message_counts": dict(sorted(counts.items())),
             "observation_chunk_ids": [chunk.chunk_id for chunk in chunks],
+            "source_dataset": config.payload.get("source_dataset"),
+            "source_license": config.payload.get("source_license"),
+            "source_attribution": config.payload.get("source_attribution"),
+            "source_url": config.payload.get("source_url"),
+            "pose_source": (
+                first_pose.payload.get("source")
+                if first_pose is not None
+                else None
+            ),
         },
         "trajectory": _trajectory(events, start_ns),
         "radar_frames": _radar_frames(events, start_ns),
@@ -254,8 +278,11 @@ def _radar_frames(
                     "range_m": math.sqrt(x_m * x_m + y_m * y_m + z_m * z_m),
                     "azimuth_rad": math.atan2(x_m, y_m),
                     "elevation_rad": math.atan2(z_m, math.hypot(x_m, y_m)),
-                    "doppler_velocity_mps": _number(raw_point, "radial_velocity_mps"),
-                    "snr_db": _number(raw_point, "snr_db"),
+                    "doppler_velocity_mps": _optional_number(
+                        raw_point, "radial_velocity_mps"
+                    ),
+                    "snr_db": _optional_number(raw_point, "snr_db"),
+                    "power_db": _optional_number(raw_point, "power_db"),
                     "position_radar_m": [x_m, y_m, z_m],
                 }
             )
@@ -290,6 +317,12 @@ def _number(payload: dict[str, JsonValue], key: str) -> float:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise ValueError(f"{key} must be numeric")
     return float(value)
+
+
+def _optional_number(payload: dict[str, JsonValue], key: str) -> float | None:
+    if payload.get(key) is None:
+        return None
+    return _number(payload, key)
 
 
 def _number_array(payload: dict[str, JsonValue], key: str) -> list[float]:
