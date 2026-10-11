@@ -2,19 +2,62 @@ from __future__ import annotations
 
 import subprocess
 import sys
+import os
 import unittest
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
 from qvet_demo.cli.qvet import RECORDING_HOLD_SECONDS, build_parser
 from qvet_demo.simulation.scenario_loader import load_scenario
-from qvet_demo.simulation.sumo_runtime import FlowCounters, enrich_flow_metrics
+from qvet_demo.simulation.sumo_runtime import (
+    FlowCounters,
+    _sumo_cli_path,
+    build_additional_sumo_cmd,
+    enrich_flow_metrics,
+)
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
 
 class SimulationRunnerTests(unittest.TestCase):
+    def test_sumo_auxiliary_paths_survive_package_directory_spaces(self) -> None:
+        package_root = Path("/Applications/QVET Demo/QVET-Demo")
+        asset = package_root / "qvet_demo" / "config" / "gui-settings.xml"
+
+        token = _sumo_cli_path(asset, working_directory=package_root)
+
+        self.assertEqual(token, "qvet_demo/config/gui-settings.xml")
+        self.assertNotIn(" ", token)
+
+    def test_gui_command_contains_no_quote_fragments(self) -> None:
+        command = build_additional_sumo_cmd(
+            use_gui=True,
+            presentation=True,
+            gui_delay_ms=65,
+        )
+
+        self.assertIsNotNone(command)
+        self.assertNotIn('"', command or "")
+        self.assertIn("--gui-settings-file", command or "")
+        self.assertIn("--additional-files", command or "")
+
+    def test_gui_command_resolves_relative_to_package_root_with_spaces(self) -> None:
+        previous = Path.cwd()
+        try:
+            os.chdir(REPO_ROOT)
+            command = build_additional_sumo_cmd(
+                use_gui=True,
+                presentation=True,
+                gui_delay_ms=65,
+            )
+        finally:
+            os.chdir(previous)
+
+        self.assertIsNotNone(command)
+        self.assertNotIn(str(REPO_ROOT), command or "")
+        self.assertNotIn('"', command or "")
+
     def test_traci_flow_counters_track_real_departures_and_arrivals(self) -> None:
         class SimulationDomain:
             def __init__(self) -> None:

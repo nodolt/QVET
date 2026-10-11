@@ -175,11 +175,21 @@ def _quiet_sumo_for_recording() -> bool:
     return os.environ.get("QVET_DEMO_SEQUENCE", "").strip() in ("1", "true", "yes")
 
 
-def _quote_path(path: Path) -> str:
-    text = path.as_posix()
-    if " " in text:
-        return f'"{text}"'
-    return text
+def _sumo_cli_path(path: Path, *, working_directory: Path | None = None) -> str:
+    """Return one whitespace-safe token for SUMO-RL's plain string splitter."""
+
+    base = (working_directory or Path.cwd()).resolve()
+    resolved = path.resolve()
+    try:
+        relative = resolved.relative_to(base).as_posix()
+    except ValueError:
+        relative = resolved.as_posix()
+    if any(character.isspace() for character in relative):
+        raise ValueError(
+            "SUMO auxiliary paths must be inside the current working directory "
+            "when that path contains spaces"
+        )
+    return relative
 
 
 def close_stale_traci_connections() -> None:
@@ -225,14 +235,15 @@ def build_additional_sumo_cmd(
         blocks_file = SUMO_ASSETS_DIR / "blocks.add.xml"
         if use_gui:
             parts.append(f"--delay {max(gui_delay_ms, 0)}")
-            error_log = ensure_writable_tempdir() / "sumo-gui-errors.log"
-            parts.append(f"--error-log {_quote_path(error_log)}")
+            error_log = REPO_ROOT / ".tmp" / "sumo-gui-errors.log"
+            error_log.parent.mkdir(parents=True, exist_ok=True)
+            parts.append(f"--error-log {_sumo_cli_path(error_log)}")
         if use_gui and gui_file.exists():
-            parts.append(f"--gui-settings-file {_quote_path(gui_file)}")
+            parts.append(f"--gui-settings-file {_sumo_cli_path(gui_file)}")
         # Vehicle types are embedded in the route file; blocks are the cosmetic
         # city-block overlay and only matter for the GUI.
         if blocks_file.exists():
-            parts.append(f"--additional-files {_quote_path(blocks_file)}")
+            parts.append(f"--additional-files {_sumo_cli_path(blocks_file)}")
         parts.extend(
             [
                 "--lanechange.overtake-right",
@@ -260,6 +271,10 @@ def create_environment(
     max_green: int = 50,
     gui_delay_ms: int = 50,
 ):
+    # SUMO-RL tokenizes additional_sumo_cmd as a plain string. Running from the
+    # package root keeps every auxiliary file token relative and safe when the
+    # extracted demo folder itself contains spaces on macOS or Windows.
+    os.chdir(REPO_ROOT)
     ensure_sumo_home()
     ensure_vendor_sumo_rl_importable()
     ensure_writable_tempdir()
