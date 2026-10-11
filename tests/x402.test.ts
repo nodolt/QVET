@@ -4,6 +4,10 @@ import { describe, it } from "node:test";
 import { address } from "@solana/kit";
 
 import {
+  createBrowserMockPaymentHeader,
+  decodeBrowserPaymentRequirement,
+} from "../lib/autonomy/x402-browser.ts";
+import {
   createMockPaymentSignatureHeader,
   createPaymentRequired,
   encodeX402Header,
@@ -75,6 +79,28 @@ describe("QVET x402 V2 WorldGraph payment gate", () => {
         error instanceof X402PaymentError &&
         error.code === "duplicate_settlement",
     );
+  });
+
+  it("settles the browser machine-consumer payment header", async () => {
+    const config = getX402Config({ QVET_X402_MODE: "mock" });
+    const challenge = createPaymentRequired(RESOURCE_URL, TILE_ID, config);
+    const browserRequirement = decodeBrowserPaymentRequirement(
+      encodeX402Header(challenge),
+    );
+    const paymentHeader = await createBrowserMockPaymentHeader(
+      browserRequirement,
+      PAYER,
+    );
+    const settlement = await verifyAndSettleX402Payment(
+      paymentHeader,
+      challenge,
+      config,
+      { replayCache: new SignatureReplayCache(), nowMs: 1_000 },
+    );
+
+    assert.equal(settlement.success, true);
+    assert.equal(settlement.amount, "10000");
+    assert.equal(settlement.payer, PAYER);
   });
 
   it("rejects payment payloads created for a different atomic price", async () => {
