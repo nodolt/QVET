@@ -229,6 +229,10 @@ npm run dev
 
 The browser application is built with Next.js 16.2.10 and React 19.2.7. It provides an interactive 3D WebGL digital twin, corridor state explorer, and real-time telemetry streaming interface.
 
+The operator-facing autonomy cockpit is `/autonomy/demo`. It switches between a driver-facing Tbilisi MapLibre city view and a system-proof replay with authentic H3 freshness polygons, coverage campaign planning, x402 WorldGraph access, and Solana USDC settlement.
+
+Runnable Windows and macOS packages are published as GitHub Release assets attached to a tagged source revision. Installers and ZIP archives are not stored in Git history. Each release manifest records the exact source commit, tree SHA, and tag that produced the build.
+
 ---
 
 ## 8. License & Commercial Information
