@@ -13,11 +13,13 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "asset:node-poster": "node scripts/capture-node-poster.mjs",
+    "data:tbilisi-roads": "node scripts/generate-tbilisi-road-coverage.mjs",
     "qa:visual": "node scripts/capture-visual-qa.mjs",
     "test:solana": "node --test tests/solana.test.ts tests/marketplace.test.ts tests/x402.test.ts",
     "test:e2e": "playwright test",
     "test:e2e:chromium": "playwright test --project=chromium",
-    "solana:demo:preflight": "node scripts/solana/settle-devnet-demo.ts"
+    "solana:demo:preflight": "node scripts/solana/settle-devnet-demo.ts",
+    "solana:demo:broadcast": "node scripts/solana/settle-devnet-demo.ts --broadcast"
   },
   "keywords": [
     "qvet",
@@ -34,6 +36,7 @@
     "@solana/kit": "^8.4.0",
     "@solana/kit-plugin-wallet": "^0.20.0",
     "h3-js": "4.5.0",
+    "maplibre-gl": "6.13.0",
     "next": "16.2.10",
     "ogl": "^1.0.11",
     "react": "19.2.7",
@@ -44,6 +47,7 @@
     "@gltf-transform/cli": "4.4.1",
     "@playwright/test": "1.61.1",
     "@tailwindcss/postcss": "4.3.2",
+    "@types/geojson": "7946.0.16",
     "@types/node": "26.1.1",
     "@types/react": "19.2.17",
     "@types/react-dom": "19.2.3",
