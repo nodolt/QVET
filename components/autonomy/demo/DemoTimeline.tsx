@@ -6,6 +6,8 @@ interface DemoTimelineProps {
   timeSeconds: number;
   playing: boolean;
   playbackRate: number;
+  durationSeconds: number;
+  showBehaviorCallouts: boolean;
   trajectory: readonly DemoTrajectorySample[];
   onTimeChange: (value: number) => void;
   onPlayingChange: (value: boolean) => void;
@@ -15,11 +17,12 @@ interface DemoTimelineProps {
 function graphPoints(
   trajectory: readonly DemoTrajectorySample[],
   key: "speed_mps" | "acceleration_mps2",
+  durationSeconds: number,
 ): string {
   const max = key === "speed_mps" ? 12 : 6;
   return trajectory
     .map((sample) => {
-      const x = sample.time_s * 10;
+      const x = (sample.time_s / durationSeconds) * 100;
       const value = sample[key];
       const y =
         key === "speed_mps" ? 32 - (value / max) * 24 : 50 - (value / max) * 12;
@@ -32,6 +35,8 @@ export function DemoTimeline({
   timeSeconds,
   playing,
   playbackRate,
+  durationSeconds,
+  showBehaviorCallouts,
   trajectory,
   onTimeChange,
   onPlayingChange,
@@ -43,8 +48,24 @@ export function DemoTimeline({
       aria-label="Synchronized session playback"
     >
       <div className="autonomy-demo__timeline-controls">
-        <button type="button" onClick={() => onPlayingChange(!playing)}>
-          {playing ? "Pause" : timeSeconds >= 10 ? "Replay" : "Play"}
+        <button
+          type="button"
+          className="autonomy-demo__timeline-play"
+          aria-label={
+            playing
+              ? "Pause"
+              : timeSeconds >= durationSeconds
+                ? "Replay"
+                : "Play"
+          }
+          onClick={() => onPlayingChange(!playing)}
+        >
+          <span aria-hidden="true">{playing ? "Ⅱ" : "▶"}</span>
+          {playing
+            ? "Pause"
+            : timeSeconds >= durationSeconds
+              ? "Replay"
+              : "Play"}
         </button>
         {[0.5, 1, 2].map((rate) => (
           <button
@@ -69,47 +90,63 @@ export function DemoTimeline({
           <line x1="0" y1="32" x2="100" y2="32" className="chart-rule" />
           <line x1="0" y1="50" x2="100" y2="50" className="chart-rule" />
           <polyline
-            points={graphPoints(trajectory, "speed_mps")}
+            points={graphPoints(trajectory, "speed_mps", durationSeconds)}
             className="chart-speed"
           />
           <polyline
-            points={graphPoints(trajectory, "acceleration_mps2")}
+            points={graphPoints(
+              trajectory,
+              "acceleration_mps2",
+              durationSeconds,
+            )}
             className="chart-accel"
           />
           <line
-            x1={timeSeconds * 10}
+            x1={(timeSeconds / durationSeconds) * 100}
             y1="0"
-            x2={timeSeconds * 10}
+            x2={(timeSeconds / durationSeconds) * 100}
             y2="56"
             className="chart-playhead"
           />
-          <line x1="58" y1="0" x2="58" y2="56" className="chart-event" />
-          <line x1="77" y1="0" x2="77" y2="56" className="chart-event" />
+          {showBehaviorCallouts && (
+            <>
+              <line x1="58" y1="0" x2="58" y2="56" className="chart-event" />
+              <line x1="77" y1="0" x2="77" y2="56" className="chart-event" />
+            </>
+          )}
         </svg>
-        <span
-          className={
-            timeSeconds >= 5.8 && timeSeconds < 7.5
-              ? "event-callout is-active"
-              : "event-callout"
-          }
-        >
-          5.8s DECELERATE
-        </span>
-        <span
-          className={
-            timeSeconds >= 7.7 && timeSeconds < 8.5
-              ? "event-callout is-active"
-              : "event-callout"
-          }
-        >
-          7.7s STOP
-        </span>
+        {showBehaviorCallouts ? (
+          <>
+            <span
+              className={
+                timeSeconds >= 5.8 && timeSeconds < 7.5
+                  ? "event-callout is-active"
+                  : "event-callout"
+              }
+            >
+              5.8s DECELERATE
+            </span>
+            <span
+              className={
+                timeSeconds >= 7.7 && timeSeconds < 8.5
+                  ? "event-callout is-active"
+                  : "event-callout"
+              }
+            >
+              7.7s STOP
+            </span>
+          </>
+        ) : (
+          <span className="event-callout is-active">
+            APPLANIX + NAVTECH SOURCE CLOCK
+          </span>
+        )}
       </div>
       <input
         className="autonomy-demo__scrubber"
         type="range"
         min="0"
-        max="10"
+        max={durationSeconds}
         step="0.01"
         value={timeSeconds}
         onChange={(event) => onTimeChange(Number(event.target.value))}

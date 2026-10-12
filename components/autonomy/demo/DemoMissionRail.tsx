@@ -1,9 +1,9 @@
 "use client";
 
 import { address } from "@solana/kit";
-import { useEffect, useState } from "react";
+import { useMemo, useState } from "react";
 
-import { formatUsdcAtomic } from "@/lib/autonomy/format";
+import { formatUsdcAtomic, parseUsdcAtomic } from "@/lib/autonomy/format";
 import {
   createAutonomyMarketplaceSession,
   executeSettlement,
@@ -19,6 +19,12 @@ import {
   useQvetWalletState,
 } from "@/lib/solana/browser-wallet";
 
+import {
+  coverageUrgencyScore,
+  quoteCoverageCell,
+  quoteCoverageSelection,
+} from "./campaign-pricing";
+import { CITY_EARNING_ZONES, type CoverageZone } from "./driver-data";
 import type { DemoBundle } from "./types";
 
 export type DemoState =
@@ -32,21 +38,36 @@ export type DemoState =
 interface DemoMissionRailProps {
   bundle: DemoBundle;
   state: DemoState;
+  showPlanner: boolean;
+  selectedCells: ReadonlySet<string>;
+  onToggleCell: (cell: string) => void;
+  onSelectCells: (cells: ReadonlySet<string>) => void;
   onFund: () => void;
   onSettled: () => void;
 }
 
-type ClusterMode = "mock" | "devnet";
-const CLUSTER_MODES: readonly ClusterMode[] = ["mock", "devnet"];
+type ClusterMode = "demo" | "devnet";
+const CLUSTER_MODES: readonly { value: ClusterMode; label: string }[] = [
+  { value: "demo", label: "Demo escrow" },
+  { value: "devnet", label: "Solana devnet" },
+];
+
+const PRIORITY_LAYER_FRACTIONS = [
+  0.0025, 0.0075, 0.015, 0.03, 0.06, 0.12, 0.2, 0.3, 0.45, 0.62, 0.8, 1,
+] as const;
 
 export function DemoMissionRail({
   bundle,
   state,
+  showPlanner,
+  selectedCells,
+  onToggleCell,
+  onSelectCells,
   onFund,
   onSettled,
 }: DemoMissionRailProps) {
   const wallet = useQvetWalletState();
-  const [mode, setMode] = useState<ClusterMode>("mock");
+  const [mode, setMode] = useState<ClusterMode>("demo");
   const [session, setSession] = useState<AutonomyMarketplaceSession | null>(
     null,
   );
@@ -55,25 +76,60 @@ export function DemoMissionRail({
   const [signature, setSignature] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [urgencyLayer, setUrgencyLayer] = useState(0);
+  const [budgetInput, setBudgetInput] = useState(() =>
+    formatUsdcAtomic(bundle.mission_and_reward.mission.budget_atomic),
+  );
+  const budgetAtomic = parseUsdcAtomic(budgetInput);
+  const selectedQuoteAtomic = useMemo(
+    () => quoteCoverageSelection(CITY_EARNING_ZONES, selectedCells),
+    [selectedCells],
+  );
+  const selectedZones = useMemo(
+    () => CITY_EARNING_ZONES.filter((zone) => selectedCells.has(zone.cell)),
+    [selectedCells],
+  );
+  const overBudget =
+    budgetAtomic === null || selectedQuoteAtomic > budgetAtomic;
+  const urgentZones = useMemo(() => orderedUrgentZones(), []);
+  const maxUrgencyLayer = PRIORITY_LAYER_FRACTIONS.length;
+  const applyUrgencyLayer = (nextLayer: number) => {
+    const layer = Math.min(maxUrgencyLayer, Math.max(0, nextLayer));
+    setUrgencyLayer(layer);
+    const selectionCount = priorityLayerSelectionCount(
+      layer,
+      urgentZones.length,
+    );
+    onSelectCells(
+      new Set(urgentZones.slice(0, selectionCount).map((zone) => zone.cell)),
+    );
+  };
 
-  useEffect(() => {
-    createAutonomyMarketplaceSession({
-      campaignId: bundle.mission_and_reward.mission.campaign_id,
-      budgetAtomic: BigInt(bundle.mission_and_reward.mission.budget_atomic),
-      maxBountyAtomic: BigInt(
-        bundle.mission_and_reward.mission.max_bounty_atomic,
-      ),
-      quoteId: bundle.mission_and_reward.reward_quote.reward_quote_id,
-    })
-      .then(setSession)
-      .catch((error: unknown) => {
-        setStatus(
-          error instanceof Error
-            ? error.message
-            : "Marketplace model failed to initialize",
-        );
+  const fundCampaign = async () => {
+    if (budgetAtomic === null || budgetAtomic <= 0 || overBudget) return;
+    setBusy(true);
+    setStatus(null);
+    try {
+      const nextSession = await createAutonomyMarketplaceSession({
+        campaignId: bundle.mission_and_reward.mission.campaign_id,
+        budgetAtomic: BigInt(budgetAtomic),
+        maxBountyAtomic: BigInt(
+          bundle.mission_and_reward.mission.max_bounty_atomic,
+        ),
+        quoteId: bundle.mission_and_reward.reward_quote.reward_quote_id,
       });
-  }, [bundle]);
+      setSession(nextSession);
+      onFund();
+    } catch (error: unknown) {
+      setStatus(
+        error instanceof Error
+          ? error.message
+          : "Marketplace model failed to initialize",
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const connectWallet = async (walletIndex: number) => {
     setStatus(null);
@@ -100,9 +156,7 @@ export function DemoMissionRail({
       return;
     }
     setSignature(result.receipt?.transaction_signature ?? null);
-    setStatus(
-      "Mock program confirmed one escrow transfer and created the claim PDA.",
-    );
+    setStatus("Demo settlement confirmed and the claim is now locked.");
     onSettled();
   };
 
@@ -190,9 +244,129 @@ export function DemoMissionRail({
   return (
     <aside className="autonomy-demo__rail" aria-labelledby="demo-mission-title">
       <div className="autonomy-demo__rail-head">
-        <span>MISSION / SETTLEMENT</span>
+        <span>Coverage campaign</span>
         <strong>{state.replaceAll("_", " ")}</strong>
       </div>
+      {showPlanner && (
+        <div className="autonomy-campaign-planner">
+          <header>
+            <div>
+              <span>Selection</span>
+              <h2 id="demo-mission-title">Price coverage by need</h2>
+            </div>
+            <strong>{selectedCells.size} selected</strong>
+          </header>
+          <div className="autonomy-campaign-planner__actions">
+            {urgencyLayer === 0 ? (
+              <button
+                type="button"
+                disabled={state !== "BASELINE"}
+                onClick={() => applyUrgencyLayer(1)}
+              >
+                Select most urgent
+              </button>
+            ) : (
+              <div className="autonomy-campaign-planner__urgency">
+                <button
+                  type="button"
+                  aria-label="Remove one urgency layer"
+                  disabled={state !== "BASELINE" || urgencyLayer === 0}
+                  onClick={() => applyUrgencyLayer(urgencyLayer - 1)}
+                >
+                  -
+                </button>
+                <span>
+                  Priority layer <strong>{urgencyLayer}</strong> of{" "}
+                  {maxUrgencyLayer}
+                </span>
+                <button
+                  type="button"
+                  aria-label="Add one urgency layer"
+                  disabled={
+                    state !== "BASELINE" || urgencyLayer >= maxUrgencyLayer
+                  }
+                  onClick={() => applyUrgencyLayer(urgencyLayer + 1)}
+                >
+                  +
+                </button>
+              </div>
+            )}
+            <button
+              type="button"
+              disabled={state !== "BASELINE"}
+              onClick={() => applyUrgencyLayer(0)}
+            >
+              Reset
+            </button>
+          </div>
+          <label className="autonomy-campaign-planner__budget">
+            <span>
+              Escrow budget
+              <small>Editable demo allocation in USDC</small>
+            </span>
+            <b aria-hidden="true">$</b>
+            <input
+              aria-label="Escrow budget in USDC"
+              disabled={state !== "BASELINE"}
+              inputMode="decimal"
+              onChange={(event) => setBudgetInput(event.target.value)}
+              spellCheck={false}
+              value={budgetInput}
+            />
+          </label>
+          {budgetAtomic === null && (
+            <p className="autonomy-campaign-planner__budget-error" role="alert">
+              Enter a valid USDC amount with up to six decimal places.
+            </p>
+          )}
+          {selectedZones.length > 0 && (
+            <ul className="autonomy-campaign-planner__selection">
+              {selectedZones.slice(0, 4).map((zone) => (
+                <li key={zone.cell}>
+                  <button
+                    type="button"
+                    disabled={state !== "BASELINE"}
+                    onClick={() => onToggleCell(zone.cell)}
+                  >
+                    <span>
+                      <strong>{zone.roadNames[0] ?? zone.areaLabel}</strong>
+                      <small>
+                        {Math.round(zone.freshness * 100)}% fresh /{" "}
+                        {zone.lastUpdatedDays}d
+                      </small>
+                    </span>
+                    <b>
+                      ${formatUsdcAtomic(quoteCoverageCell(zone).amountAtomic)}
+                    </b>
+                    <i aria-hidden="true">x</i>
+                  </button>
+                </li>
+              ))}
+              {selectedZones.length > 4 && (
+                <li className="is-summary">
+                  +{selectedZones.length - 4} more selected cells
+                </li>
+              )}
+            </ul>
+          )}
+          <dl className="autonomy-campaign-planner__quote">
+            <div>
+              <dt>Campaign allocation</dt>
+              <dd>${formatUsdcAtomic(selectedQuoteAtomic)}</dd>
+            </div>
+            <div>
+              <dt>Budget remaining</dt>
+              <dd data-over-budget={overBudget || undefined}>
+                {budgetAtomic === null
+                  ? "Invalid budget"
+                  : selectedQuoteAtomic > budgetAtomic
+                    ? `Add $${formatUsdcAtomic(selectedQuoteAtomic - budgetAtomic)}`
+                    : `$${formatUsdcAtomic(budgetAtomic - selectedQuoteAtomic)}`}
+              </dd>
+            </div>
+          </dl>
+        </div>
+      )}
       <div
         className="autonomy-demo__cluster-toggle"
         aria-label="Settlement cluster"
@@ -200,24 +374,28 @@ export function DemoMissionRail({
         {CLUSTER_MODES.map((cluster) => (
           <button
             type="button"
-            key={cluster}
-            className={mode === cluster ? "is-active" : undefined}
+            key={cluster.value}
+            className={mode === cluster.value ? "is-active" : undefined}
             onClick={() => {
-              setMode(cluster);
+              setMode(cluster.value);
               setPrepared(null);
               setSignature(null);
               setStatus(null);
             }}
-            aria-pressed={mode === cluster}
+            aria-pressed={mode === cluster.value}
           >
-            {cluster}
+            {cluster.label}
           </button>
         ))}
       </div>
       <dl className="autonomy-demo__ledger">
         <div>
-          <dt>Campaign escrow</dt>
-          <dd>{formatUsdcAtomic(reward.mission.budget_atomic)} USDC</dd>
+          <dt>Escrow budget</dt>
+          <dd>
+            {budgetAtomic === null
+              ? "Not set"
+              : `$${formatUsdcAtomic(budgetAtomic)}`}
+          </dd>
         </div>
         <div>
           <dt>WorldGraph</dt>
@@ -247,7 +425,7 @@ export function DemoMissionRail({
           <dt>Gross quote</dt>
           <dd>
             {canSettle
-              ? `${formatUsdcAtomic(reward.reward_quote.amount_atomic)} USDC`
+              ? `$${formatUsdcAtomic(reward.reward_quote.amount_atomic)}`
               : "Pending replay"}
           </dd>
         </div>
@@ -264,9 +442,22 @@ export function DemoMissionRail({
         <button
           type="button"
           className="autonomy-demo__primary"
-          onClick={onFund}
+          disabled={
+            selectedCells.size === 0 ||
+            overBudget ||
+            budgetAtomic === null ||
+            budgetAtomic === 0 ||
+            busy
+          }
+          onClick={fundCampaign}
         >
-          Fund Mission Escrow
+          {busy
+            ? "Funding escrow..."
+            : selectedCells.size === 0
+              ? "Select coverage cells"
+              : overBudget
+                ? "Selection exceeds escrow"
+                : `Fund ${selectedCells.size} cell campaign`}
         </button>
       )}
 
@@ -292,7 +483,7 @@ export function DemoMissionRail({
         </div>
       )}
 
-      {canSettle && state !== "SETTLED" && mode === "mock" && (
+      {canSettle && state !== "SETTLED" && mode === "demo" && (
         <button
           type="button"
           className="autonomy-demo__primary"
@@ -330,7 +521,7 @@ export function DemoMissionRail({
       {state === "SETTLED" && (
         <button
           type="button"
-          onClick={mode === "mock" ? settleMock : sendDevnet}
+          onClick={mode === "demo" ? settleMock : sendDevnet}
         >
           Attempt Duplicate Claim
         </button>
@@ -352,10 +543,22 @@ export function DemoMissionRail({
           {status}
         </p>
       )}
-      <p className="autonomy-demo__offchain">
-        MCAP, radar returns, and WorldGraph data remain off-chain. Only escrow
-        and claim state settle on Solana.
-      </p>
     </aside>
   );
+}
+
+function orderedUrgentZones(): readonly CoverageZone[] {
+  return [...CITY_EARNING_ZONES].sort((left, right) => {
+    const scoreDelta = coverageUrgencyScore(right) - coverageUrgencyScore(left);
+    return scoreDelta || left.cell.localeCompare(right.cell);
+  });
+}
+
+function priorityLayerSelectionCount(layer: number, zoneCount: number): number {
+  if (layer <= 0 || zoneCount <= 0) return 0;
+  const fraction =
+    PRIORITY_LAYER_FRACTIONS[
+      Math.min(layer, PRIORITY_LAYER_FRACTIONS.length) - 1
+    ];
+  return Math.min(zoneCount, Math.max(1, Math.ceil(zoneCount * fraction)));
 }

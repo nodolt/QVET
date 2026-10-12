@@ -1,17 +1,21 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 
-import { DemoMissionRail, type DemoState } from "./DemoMissionRail";
-import { DemoTimeline } from "./DemoTimeline";
-import { DemoViewport } from "./DemoViewport";
+import { DriverExperience } from "./DriverExperience";
+import type { DemoState } from "./DemoMissionRail";
+import { SystemExperience } from "./SystemExperience";
 import {
   parseDemoBundle,
   type DemoBundle,
   type DemoCoordinateFrame,
+  type DemoSystemMode,
   type DemoViewMode,
 } from "./types";
+
+type DemoExperience = "driver" | "system";
 
 function nearestSample(bundle: DemoBundle, timeSeconds: number) {
   return bundle.trajectory.reduce((nearest, sample) =>
@@ -25,6 +29,7 @@ function nearestSample(bundle: DemoBundle, timeSeconds: number) {
 export function AutonomyDemo() {
   const [bundle, setBundle] = useState<DemoBundle | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [experience, setExperience] = useState<DemoExperience>("driver");
   const [demoState, setDemoState] = useState<DemoState>("BASELINE");
   const [timeSeconds, setTimeSeconds] = useState(0);
   const [playing, setPlaying] = useState(false);
@@ -32,28 +37,29 @@ export function AutonomyDemo() {
   const [viewMode, setViewMode] = useState<DemoViewMode>("bev");
   const [coordinateFrame, setCoordinateFrame] =
     useState<DemoCoordinateFrame>("enu");
+  const [systemMode, setSystemMode] = useState<DemoSystemMode>("replay");
   const lastFrame = useRef<number | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
-    fetch("/autonomy/demo-bundle.json", { signal: controller.signal })
-      .then(async (response) => {
-        if (!response.ok)
-          throw new Error(`Demo bundle returned HTTP ${response.status}`);
-        return response.json();
-      })
-      .then((payload: unknown) => setBundle(parseDemoBundle(payload)))
+    fetchDemoBundle("/autonomy/demo-bundle.json", controller.signal)
+      .then(setBundle)
       .catch((error: unknown) => {
         if (!controller.signal.aborted) {
           setLoadError(
             error instanceof Error
               ? error.message
-              : "Demo bundle could not be loaded",
+              : "Demo bundles could not be loaded",
           );
         }
       });
     return () => controller.abort();
   }, []);
+
+  const durationSeconds = Math.max(
+    0.001,
+    bundle?.session_metadata.duration_s ?? 10,
+  );
 
   useEffect(() => {
     if (!playing) {
@@ -66,10 +72,10 @@ export function AutonomyDemo() {
       lastFrame.current = now;
       setTimeSeconds((current) => {
         const next = Math.min(
-          10,
+          durationSeconds,
           current + ((now - previous) / 1_000) * playbackRate,
         );
-        if (next >= 10) {
+        if (next >= durationSeconds) {
           setPlaying(false);
           setDemoState("WORLD_UPDATED");
         }
@@ -79,7 +85,7 @@ export function AutonomyDemo() {
     };
     animationFrame = requestAnimationFrame(advance);
     return () => cancelAnimationFrame(animationFrame);
-  }, [playing, playbackRate]);
+  }, [durationSeconds, playing, playbackRate]);
 
   useEffect(() => {
     if (demoState !== "WORLD_UPDATED") return;
@@ -103,149 +109,170 @@ export function AutonomyDemo() {
   if (!bundle || !sample) {
     return (
       <main className="autonomy-demo autonomy-demo--message">
-        <h1>Loading verified autonomy pipeline...</h1>
+        <h1>Loading autonomy demo...</h1>
       </main>
     );
   }
 
+  const missionBundle = bundle;
   const worldUpdated =
     demoState === "WORLD_UPDATED" ||
     demoState === "REWARD_QUOTED" ||
     demoState === "SETTLED";
-  const handlePlaying = (next: boolean) => {
-    if (demoState === "BASELINE") return;
-    if (next && timeSeconds >= 10) setTimeSeconds(0);
+
+  const changeExperience = (next: DemoExperience) => {
+    setPlaying(false);
+    lastFrame.current = null;
+    if (next === "system") {
+      setViewMode("perspective");
+      setCoordinateFrame("enu");
+    }
+    setExperience(next);
+  };
+  const changePlaying = (next: boolean, fundAutomatically: boolean) => {
+    if (next && demoState === "BASELINE" && !fundAutomatically) {
+      return;
+    }
+    if (next && timeSeconds >= durationSeconds) setTimeSeconds(0);
     if (next) setDemoState("REPLAYING");
     setPlaying(next);
   };
 
   return (
-    <main className="autonomy-demo">
+    <main className="autonomy-demo" data-experience={experience}>
       <h1 className="visually-hidden">QVET Autonomy operational demo</h1>
       <header className="autonomy-demo__topbar">
         <Link href="/autonomy" className="autonomy-demo__brand">
-          QVET / AUTONOMY
+          <Image
+            src="/logo-button.svg"
+            alt="QVET"
+            width={233}
+            height={78}
+            priority
+          />
         </Link>
-        <div>
-          <span>SESSION SHA-256</span>
-          <code title={bundle.session_metadata.mcap_sha256}>
-            {bundle.session_metadata.mcap_sha256}
-          </code>
-        </div>
-        <div>
-          <span>ACTIVE H3 / R{bundle.target_h3_cell.resolution}</span>
-          <strong>{bundle.target_h3_cell.index}</strong>
-        </div>
-        <div>
-          <span>SOLANA</span>
-          <strong>DEVNET / MOCK</strong>
-        </div>
         <div
-          className="autonomy-demo__view-controls"
+          className="autonomy-demo__experience"
           role="group"
-          aria-label="Viewport mode"
+          aria-label="Demo view"
         >
           <button
             type="button"
-            className={viewMode === "bev" ? "is-active" : undefined}
-            aria-pressed={viewMode === "bev"}
-            onClick={() => setViewMode("bev")}
+            className={experience === "driver" ? "is-active" : undefined}
+            aria-pressed={experience === "driver"}
+            onClick={() => changeExperience("driver")}
           >
-            2D BEV
+            Driver view
           </button>
           <button
             type="button"
-            className={viewMode === "perspective" ? "is-active" : undefined}
-            aria-pressed={viewMode === "perspective"}
-            onClick={() => setViewMode("perspective")}
+            className={experience === "system" ? "is-active" : undefined}
+            aria-pressed={experience === "system"}
+            onClick={() => changeExperience("system")}
           >
-            3D Perspective
+            System proof
           </button>
         </div>
-        <div
-          className="autonomy-demo__frame-controls"
-          role="group"
-          aria-label="Coordinate frame"
-        >
-          {(
-            [
-              ["sensor", "Sensor frame"],
-              ["body", "Body frame"],
-              ["enu", "Local ENU"],
-              ["worldgraph", "WorldGraph frame"],
-            ] as const
-          ).map(([frame, label]) => (
+        {experience === "driver" && (
+          <div
+            className="autonomy-demo__map-view"
+            role="group"
+            aria-label="Map view"
+          >
             <button
-              key={frame}
               type="button"
-              className={coordinateFrame === frame ? "is-active" : undefined}
-              aria-label={label}
-              aria-pressed={coordinateFrame === frame}
-              onClick={() => setCoordinateFrame(frame)}
+              className={viewMode === "bev" ? "is-active" : undefined}
+              aria-pressed={viewMode === "bev"}
+              onClick={() => setViewMode("bev")}
             >
-              {label}
+              2D map
             </button>
-          ))}
-        </div>
+            <button
+              type="button"
+              className={viewMode === "perspective" ? "is-active" : undefined}
+              aria-pressed={viewMode === "perspective"}
+              onClick={() => setViewMode("perspective")}
+            >
+              3D map
+            </button>
+          </div>
+        )}
+        {experience === "system" && (
+          <div
+            className="autonomy-demo__system-mode"
+            role="group"
+            aria-label="System proof mode"
+          >
+            <button
+              type="button"
+              className={systemMode === "replay" ? "is-active" : undefined}
+              aria-pressed={systemMode === "replay"}
+              onClick={() => setSystemMode("replay")}
+            >
+              QVET replay
+            </button>
+            <button
+              type="button"
+              className={systemMode === "campaign" ? "is-active" : undefined}
+              aria-pressed={systemMode === "campaign"}
+              onClick={() => setSystemMode("campaign")}
+            >
+              Coverage planner
+            </button>
+          </div>
+        )}
       </header>
 
-      <section className="autonomy-demo__workspace">
-        <div className="autonomy-demo__stage">
-          <DemoViewport
-            timeSeconds={timeSeconds}
-            trajectory={bundle.trajectory}
-            radarFrames={bundle.radar_frames}
-            features={bundle.world_after.features}
-            worldUpdated={worldUpdated}
-            viewMode={viewMode}
-            coordinateFrame={coordinateFrame}
-          />
-          <div className="autonomy-demo__telemetry" aria-live="off">
-            <div>
-              <span>SPEED</span>
-              <strong>{sample.speed_mps.toFixed(1)} m/s</strong>
-            </div>
-            <div>
-              <span>ACCEL</span>
-              <strong>{sample.acceleration_mps2.toFixed(1)} m/s²</strong>
-            </div>
-            <div>
-              <span>YAW RATE</span>
-              <strong>{sample.yaw_rate_rps.toFixed(2)} rad/s</strong>
-            </div>
-            <div>
-              <span>WORLD</span>
-              <strong>
-                v
-                {worldUpdated
-                  ? bundle.world_after.version
-                  : bundle.world_before.version}
-              </strong>
-            </div>
-          </div>
-          <DemoTimeline
-            timeSeconds={timeSeconds}
-            playing={playing}
-            playbackRate={playbackRate}
-            trajectory={bundle.trajectory}
-            onTimeChange={(value) => {
-              setTimeSeconds(value);
-              setPlaying(false);
-            }}
-            onPlayingChange={handlePlaying}
-            onPlaybackRateChange={setPlaybackRate}
-          />
-        </div>
-        <DemoMissionRail
-          bundle={bundle}
-          state={demoState}
+      {experience === "driver" ? (
+        <DriverExperience
+          bundle={missionBundle}
+          timeSeconds={timeSeconds}
+          durationSeconds={missionBundle.session_metadata.duration_s}
+          playing={playing}
+          viewMode={viewMode}
+          worldUpdated={worldUpdated}
+          onPlayingChange={(next) => changePlaying(next, true)}
+          onTimeChange={(value) => {
+            setTimeSeconds(value);
+            setPlaying(false);
+          }}
+          onOpenSystemProof={() => changeExperience("system")}
+        />
+      ) : (
+        <SystemExperience
+          missionBundle={missionBundle}
+          systemMode={systemMode}
+          demoState={demoState}
+          timeSeconds={timeSeconds}
+          durationSeconds={durationSeconds}
+          playing={playing}
+          playbackRate={playbackRate}
+          viewMode={viewMode}
+          coordinateFrame={coordinateFrame}
+          sample={sample}
+          worldUpdated={worldUpdated}
+          onViewModeChange={setViewMode}
+          onCoordinateFrameChange={setCoordinateFrame}
+          onTimeChange={(value) => {
+            setTimeSeconds(value);
+            setPlaying(false);
+          }}
+          onPlayingChange={(next) => changePlaying(next, false)}
+          onPlaybackRateChange={setPlaybackRate}
           onFund={() => setDemoState("MISSION_FUNDED")}
           onSettled={() => setDemoState("SETTLED")}
         />
-      </section>
-      <div className="autonomy-demo__provenance">
-        Bundle payload SHA-256: {bundle.bundle_payload_sha256}
-      </div>
+      )}
     </main>
   );
+}
+
+async function fetchDemoBundle(
+  path: string,
+  signal: AbortSignal,
+): Promise<DemoBundle> {
+  const response = await fetch(path, { signal });
+  if (!response.ok) throw new Error(`${path} returned HTTP ${response.status}`);
+  const payload: unknown = await response.json();
+  return parseDemoBundle(payload);
 }
