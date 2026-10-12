@@ -1280,11 +1280,13 @@ test.describe("autonomy unified demo", () => {
     page,
   }) => {
     await page.goto("/autonomy/demo");
-    await page.getByRole("button", { name: "Fund Mission Escrow" }).click();
+    await page.getByRole("button", { name: "System proof" }).click();
+    await page.getByRole("button", { name: /Fund \d+ cell campaign/ }).click();
     await page.getByRole("button", { name: "2x" }).click();
-    await page.getByRole("button", { name: "Play" }).click();
+    await page.getByRole("button", { name: "Play", exact: true }).click();
     const settle = page.getByRole("button", { name: "Settle Reward" });
     await expect(settle).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByText("100%", { exact: true })).toBeVisible();
     await settle.click();
     const duplicate = page.getByRole("button", {
       name: "Attempt Duplicate Claim",
@@ -1298,18 +1300,124 @@ test.describe("autonomy unified demo", () => {
     page,
   }) => {
     await page.goto("/autonomy/demo");
+    await page.getByRole("button", { name: "System proof" }).click();
+    const roadMap = page.getByLabel("QVET replay on the live road map");
+    await expect(roadMap).toHaveAttribute("data-view-mode", "perspective");
+    await page.getByRole("button", { name: "2D BEV" }).click();
+    await expect(roadMap).toHaveAttribute("data-view-mode", "bev");
+    await page.getByRole("button", { name: "3D Perspective" }).click();
+    await expect(roadMap).toHaveAttribute("data-view-mode", "perspective");
+    await page.getByRole("button", { name: "Vehicle 360 frame" }).click();
     const viewport = page.getByLabel(
       "Interactive radar and WorldGraph viewport",
     );
-    await expect(viewport).toHaveAttribute("data-view-mode", "bev");
-    await page.getByRole("button", { name: "3D Perspective" }).click();
-    await expect(viewport).toHaveAttribute("data-view-mode", "perspective");
-    await page.getByRole("button", { name: "Body frame" }).click();
     await expect(viewport).toHaveAttribute("data-coordinate-frame", "body");
     await page.getByRole("button", { name: "WorldGraph frame" }).click();
-    await expect(viewport).toHaveAttribute(
-      "data-coordinate-frame",
-      "worldgraph",
+    await expect(
+      page.getByLabel("QVET replay on the live road map"),
+    ).toHaveAttribute("data-coordinate-frame", "worldgraph");
+  });
+
+  test("renders the genuine H3 overlay and full city coverage planner", async ({
+    page,
+  }) => {
+    await page.goto("/autonomy/demo");
+    await page.getByRole("button", { name: "System proof" }).click();
+    await page.getByRole("button", { name: "Coverage planner" }).click();
+    const planner = page.getByLabel("Enterprise campaign freshness map");
+    await expect(planner).toBeVisible();
+    const cellCount = Number(await planner.getAttribute("data-cell-count"));
+    expect(cellCount).toBeGreaterThan(3_000);
+    await expect(page.getByText("Boreas capture")).toHaveCount(0);
+    await expect(page.getByText("Messages", { exact: true })).toHaveCount(0);
+    await expect(page.getByText("Radar points", { exact: true })).toHaveCount(
+      0,
     );
+  });
+
+  test("keeps the driver route choice and playback control immediately visible", async ({
+    page,
+  }) => {
+    await page.goto("/autonomy/demo");
+    await expect(
+      page.getByRole("heading", { name: "Choose your route" }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: /Coverage route/ }),
+    ).toContainText("+$2.50");
+    await expect(
+      page.getByRole("button", { name: "Play route preview" }),
+    ).toBeVisible();
+    await expect(page.getByText("SESSION SHA-256")).toHaveCount(0);
+    await expect(
+      page.getByLabel("Live route and paid coverage map"),
+    ).toBeVisible();
+  });
+
+  test("shows city-wide earning coverage and accrues the route reward from zero", async ({
+    page,
+  }) => {
+    await page.goto("/autonomy/demo");
+    const earnings = page.getByTestId("driver-earnings");
+    await expect(earnings).toHaveText("$0.00");
+    await page.getByRole("button", { name: "Earn nearby" }).click();
+    const map = page.getByLabel("Live route and paid coverage map");
+    const zoneCount = Number(await map.getAttribute("data-zone-count"));
+    expect(zoneCount).toBeGreaterThan(70);
+    const priorityRewards = page.locator(
+      ".qvet-driver-map__reward-marker:visible",
+    );
+    expect(await priorityRewards.count()).toBeGreaterThan(12);
+    await expect(priorityRewards.first()).toContainText("+$");
+    await page.getByRole("button", { name: "Rider pickup" }).click();
+    await page.getByRole("button", { name: "Play route preview" }).click();
+    await expect(earnings).not.toHaveText("$0.00", { timeout: 4_000 });
+  });
+
+  test("provides an interactive enterprise freshness planner", async ({
+    page,
+  }) => {
+    await page.goto("/autonomy/demo");
+    await page.getByRole("button", { name: "System proof" }).click();
+    await page.getByRole("button", { name: "Coverage planner" }).click();
+    const planner = page.getByLabel("Enterprise campaign freshness map");
+    await expect(planner).toBeVisible();
+    await expect(page.getByText("Campaign allocation")).toBeVisible();
+    await page.getByRole("button", { name: "Reset" }).click();
+    await expect(planner).toHaveAttribute("data-selected-count", "0");
+    await expect(
+      page.getByRole("button", { name: "Select coverage cells" }),
+    ).toBeDisabled();
+    await page.getByRole("button", { name: "Select most urgent" }).click();
+    await expect(planner).not.toHaveAttribute("data-selected-count", "0");
+    const selectedAtLayerOne = Number(
+      await planner.getAttribute("data-selected-count"),
+    );
+    expect(selectedAtLayerOne).toBeGreaterThan(0);
+    await page.getByRole("button", { name: "Add one urgency layer" }).click();
+    const selectedAtLayerTwo = Number(
+      await planner.getAttribute("data-selected-count"),
+    );
+    expect(selectedAtLayerTwo).toBeGreaterThan(selectedAtLayerOne);
+    await page
+      .getByRole("button", { name: "Remove one urgency layer" })
+      .click();
+    await expect(planner).toHaveAttribute(
+      "data-selected-count",
+      String(selectedAtLayerOne),
+    );
+    const budget = page.getByLabel("Escrow budget in USDC");
+    await budget.fill("2500.125001");
+    await expect(page.getByText("$2500.12", { exact: true })).toBeVisible();
+    for (let layer = 1; layer < 12; layer += 1) {
+      await page.getByRole("button", { name: "Add one urgency layer" }).click();
+    }
+    const totalCellCount = await planner.getAttribute("data-cell-count");
+    expect(totalCellCount).not.toBeNull();
+    await expect(planner).toHaveAttribute(
+      "data-selected-count",
+      totalCellCount ?? "",
+    );
+    await expect(page.getByText("Priority layer 12 of 12")).toBeVisible();
   });
 });

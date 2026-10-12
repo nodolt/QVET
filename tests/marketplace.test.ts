@@ -12,7 +12,7 @@ import {
   SETTLEMENT_RECEIPT,
   WORLD_TILE,
 } from "../lib/autonomy/demo-data.ts";
-import { formatUsdcAtomic } from "../lib/autonomy/format.ts";
+import { formatUsdcAtomic, parseUsdcAtomic } from "../lib/autonomy/format.ts";
 import {
   findCampaignPda,
   findCampaignVaultPda,
@@ -288,6 +288,15 @@ describe("QVET Autonomy web contract fixtures", () => {
       REWARD_QUOTE.reward_quote_id,
     );
     assert.equal(formatUsdcAtomic(REWARD_QUOTE.amount_atomic), "2.50");
+  });
+
+  it("parses editable escrow budgets without floating-point currency math", () => {
+    assert.equal(parseUsdcAtomic("50"), 50_000_000);
+    assert.equal(parseUsdcAtomic("2500.125001"), 2_500_125_001);
+    assert.equal(parseUsdcAtomic("0.000001"), 1);
+    assert.equal(parseUsdcAtomic("12.0000001"), null);
+    assert.equal(parseUsdcAtomic("1e3"), null);
+    assert.equal(parseUsdcAtomic("-1"), null);
   });
 });
 
