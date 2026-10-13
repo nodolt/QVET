@@ -1,0 +1,19 @@
+---
+description: QVET public website quality and claim rules
+globs: app/**/*,components/**/*,content/**/*
+alwaysApply: false
+---
+
+Read `AGENTS.md` and `docs/marketing/BRAND_AND_CONTENT.md` before changing public pages.
+
+- Keep `/` concise, `/autonomy` commercial, and `/autonomy/demo` technical.
+- Preserve the existing near-black editorial design, square geometry, fine rules, Instrument Sans, and IBM Plex Mono.
+- Prefer one meaningful visual or comparison over repeated cards and explanatory paragraphs.
+- Every button and link must perform the action its label promises.
+- Do not expose mock balances, fake transactions, or console controls on marketing routes.
+- Label simulations, fixtures, design targets, and exploratory applications accurately.
+- Keep sensor data and WorldGraph products off-chain in all public descriptions.
+- Keep Solana specific: USDC campaign escrow, contributor settlement, and replay protection.
+- Use semantic headings, visible focus, 44 pixel touch targets, readable contrast, reduced-motion support, and responsive layouts down to 320 pixels.
+- Do not add gradients, glass effects, decorative crypto art, generic AI copy, or unsupported claims.
+- Run formatting, lint, type checking, build, browser tests, and visual QA after meaningful changes.

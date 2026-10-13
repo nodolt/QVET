@@ -1,0 +1,72 @@
+# QVET engineering guide
+
+Read this file before editing. Keep changes focused, typed, testable, and consistent with the product boundaries below.
+
+## Product tracks
+
+- `app/`, `components/`, `content/`: public website and operator interfaces.
+- `qvet_autonomy/`: mobile radar capture, deterministic replay, WorldGraph, behavior, freshness, missions, rewards, and export adapters.
+- `qvet_demo/`: municipal traffic perception, simulation, coordination, safety, controller, and hardware interfaces.
+- `solana/programs/qvet_marketplace/`: autonomy USDC campaign escrow and contributor settlement.
+- `solana/programs/qvet_protocol/`: municipal traffic attestations.
+- `schemas/`: canonical contracts shared across runtime boundaries.
+
+Do not merge autonomy and municipal traffic concepts into one runtime package. Shared public copy may describe both applications, but code boundaries remain explicit.
+
+## Product truth
+
+- Treat deterministic fixtures, simulations, and mock settlement as demonstrations, not field results.
+- Keep the 34% traffic result labelled as a same-input simulation result.
+- Traffic is currently TRL 5, with TRL 6 next.
+- WorldGraph is a versioned spatial model, not a photorealistic city mesh.
+- Radar captures, MCAP sessions, and WorldGraph data stay off-chain.
+- Solana handles autonomy campaign escrow, integer USDC settlement, and replay protection.
+- Time-critical traffic decisions stay at the edge and do not wait for a blockchain transaction.
+- Railway and critical-infrastructure applications are exploratory until field evidence supports stronger wording.
+- Do not fabricate customers, deployments, transactions, certifications, benchmarks, or hardware performance.
+
+## Public website
+
+- `/` is the concise company website.
+- `/autonomy` is the commercial autonomous-mobility product page.
+- `/autonomy/demo` is the technical deterministic demo and must keep its provenance and prototype boundaries.
+- Preserve Instrument Sans, IBM Plex Mono, the near-black editorial system, square geometry, fine rules, restrained motion, and existing accessibility behavior.
+- Avoid generic AI visuals, neon crypto styling, glass effects, decorative gradients, rounded card grids, fake dashboards, and controls without a real action.
+- Keep editable public copy in `content/`.
+- Use `next/image` for page images and preserve poster, data-saver, reduced-motion, and WebGL fallback behavior.
+
+## Engineering rules
+
+- TypeScript strict mode and complete Python type annotations are required.
+- Do not use `any`, `@ts-ignore`, silent exception handling, or placeholder implementations.
+- Use integer atomic units for USDC. Never calculate settlement currency with floating-point values.
+- Preserve deterministic seeds, canonical serialization, and source lineage.
+- Never persist raw camera frames or facial or plate crops.
+- Never add secrets, keypairs, private environment files, generated build output, or binary releases to Git.
+- Do not use the Unicode em dash character in code, comments, documentation, metadata, or UI copy.
+- Do not add hosting-provider-specific configuration.
+
+## Before editing
+
+1. Inspect the working tree and preserve unrelated changes.
+2. Read the target module, nearby tests, schemas, and relevant documentation.
+3. Confirm whether the page is marketing, deterministic demonstration, or live integration.
+4. Verify every public claim against repository evidence before changing it.
+
+## Verification
+
+Use the repository toolchain and pinned lockfile.
+
+```bash
+pnpm format:check
+pnpm lint
+pnpm typecheck
+pnpm test:solana
+pnpm build
+pnpm test:e2e:chromium
+.\.venv\Scripts\python.exe -m unittest discover -s tests -p "test_*.py"
+```
+
+For interface changes, also run `pnpm qa:visual` against the production build and inspect 1440, 1280, 1024, 768, 430, 390, 360, and 320 pixel widths. Confirm keyboard navigation, focus visibility, reduced motion, image fallbacks, no horizontal overflow, and a clean browser console.
+
+Do not commit or push unless the repository owner explicitly requests it.
