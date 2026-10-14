@@ -164,6 +164,28 @@ export function Hero() {
         </h1>
         <div className="hero__aside">
           <p className="hero__supporting">{siteContent.hero.supporting}</p>
+          <div className="hero__actions" aria-label="Explore QVET">
+            {siteContent.hero.actions.map((action, index) => (
+              <a
+                className="hero__action"
+                data-primary={index === 0 || undefined}
+                href={action.href}
+                key={action.href}
+              >
+                {action.label}
+              </a>
+            ))}
+          </div>
+          <div className="hero__network-note">
+            <Image
+              src="/solana-logo-mark.svg"
+              alt=""
+              width={34}
+              height={29}
+              aria-hidden="true"
+            />
+            <p>{siteContent.hero.networkLine}</p>
+          </div>
         </div>
         <p className="hero__brand-line mono-label">
           {siteContent.hero.brandLine}

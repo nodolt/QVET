@@ -27,22 +27,6 @@ export function DifferenceSection() {
         </Reveal>
       </div>
 
-      <Reveal>
-        <dl className="difference-moats" aria-label="QVET advantages">
-          {difference.moats.map((moat, index) => (
-            <div key={moat.label}>
-              <dt>
-                <span className="mono-label">
-                  {String(index + 1).padStart(2, "0")}
-                </span>
-                <strong>{moat.label}</strong>
-              </dt>
-              <dd>{moat.detail}</dd>
-            </div>
-          ))}
-        </dl>
-      </Reveal>
-
       <Reveal variant="media">
         <div className="difference-table-wrap">
           <table className="difference-table">

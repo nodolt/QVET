@@ -53,7 +53,7 @@ export function NodeHardwareDiagnostics() {
       </div>
       <dl className="hardware-diagnostics__grid">
         <div>
-          <dt>77 GHz RF temperature</dt>
+          <dt>Radar RF temperature</dt>
           <dd>{sample.rfTemperatureC.toFixed(1)} deg C</dd>
           <small>Thermal envelope nominal</small>
         </div>

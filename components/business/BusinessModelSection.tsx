@@ -30,7 +30,7 @@ export function BusinessModelSection() {
       <Reveal variant="media">
         <ol
           className="business-model__stages"
-          aria-label="Deployment progression"
+          aria-label="QVET commercial models"
         >
           {businessModel.stages.map((stage, index) => (
             <li key={stage.label}>
@@ -47,18 +47,6 @@ export function BusinessModelSection() {
 
       <Reveal className="business-model__channel" delay={0.04}>
         <p>{businessModel.channel}</p>
-      </Reveal>
-
-      <Reveal className="impact-targets-block" delay={0.04}>
-        <p className="eyebrow">{businessModel.targetsLabel}</p>
-        <dl className="impact-targets" aria-label="Deployment target outcomes">
-          {businessModel.targets.map((target) => (
-            <div key={target.label}>
-              <dt>{target.value}</dt>
-              <dd>{target.label}</dd>
-            </div>
-          ))}
-        </dl>
       </Reveal>
     </section>
   );

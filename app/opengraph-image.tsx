@@ -1,6 +1,7 @@
 import { ImageResponse } from "next/og";
 
-export const alt = "QVET, radar-powered edge AI for coordinated city traffic";
+export const alt =
+  "QVET, radar-powered physical intelligence for autonomous mobility and transport infrastructure";
 export const size = {
   width: 1200,
   height: 630,
@@ -50,11 +51,11 @@ export default function OpenGraphImage() {
             maxWidth: 940,
           }}
         >
-          Coordinate city traffic as one intelligent network
+          Intelligence for a world in motion
         </div>
         <div style={{ color: "#aaa9a3", display: "flex", fontSize: 24 }}>
-          Radar-powered edge AI with Solana-backed shared network state for
-          existing city traffic signals.
+          Radar sensing and AI for autonomous mobility and transport
+          infrastructure.
         </div>
       </div>
     </div>,

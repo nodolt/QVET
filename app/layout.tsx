@@ -46,7 +46,7 @@ export const metadata: Metadata = {
         url: new URL("/opengraph-image", runtimeSiteUrl),
         width: 1200,
         height: 630,
-        alt: "QVET, radar-powered edge AI for coordinated city traffic",
+        alt: "QVET, radar-powered physical intelligence for autonomous mobility and transport infrastructure",
       },
     ],
   },
@@ -79,6 +79,8 @@ export default function RootLayout({ children }: { children: ReactNode }) {
     <html
       lang="en"
       className={`${instrumentSans.variable} ${ibmPlexMono.variable}`}
+      data-scroll-behavior="smooth"
+      suppressHydrationWarning
     >
       <body>
         <a className="skip-link" href="#main-content">

@@ -4,10 +4,9 @@ import Link from "next/link";
 import { siteContent } from "@/content/site-content";
 
 import { Reveal } from "../shared/Reveal";
-import { CorridorExplorer } from "./CorridorExplorer";
 
 export function SolanaNetworkLayer() {
-  const { networkLayer } = siteContent.quantumVerse;
+  const { marketplace } = siteContent.quantumVerse;
 
   return (
     <Reveal className="solana-network-layer">
@@ -25,69 +24,32 @@ export function SolanaNetworkLayer() {
               height={88}
               aria-hidden="true"
             />
-            <div className="solana-network-layer__labels">
-              <p className="eyebrow">{networkLayer.eyebrow}</p>
-              <p className="mono-label">{networkLayer.depinLabel}</p>
-            </div>
+            <p className="eyebrow">{marketplace.eyebrow}</p>
           </div>
           <div className="solana-network-layer__statement">
-            <h3 id="solana-network-layer-title">{networkLayer.headline}</h3>
-            <p>{networkLayer.summary}</p>
+            <h3 id="solana-network-layer-title">{marketplace.headline}</h3>
+            <p>{marketplace.body}</p>
           </div>
         </div>
 
-        <div className="solana-network-layer__content">
-          <div
-            className="solana-network-layer__diagram"
-            role="img"
-            aria-label={networkLayer.diagram.accessibleLabel}
-          >
-            <div className="solana-network-layer__nodes" aria-hidden="true">
-              <p className="solana-network-layer__node">
-                {networkLayer.diagram.nodeA}
-              </p>
-              <p className="solana-network-layer__local-link">
-                <span>{networkLayer.diagram.localLink}</span>
-              </p>
-              <p className="solana-network-layer__node">
-                {networkLayer.diagram.nodeB}
-              </p>
-            </div>
-            <div className="solana-network-layer__shared" aria-hidden="true">
-              <span className="mono-label">{networkLayer.diagram.network}</span>
-              <strong>{networkLayer.diagram.sharedState}</strong>
-            </div>
-          </div>
+        <ol className="system-stages" aria-label="Mapping mission payment flow">
+          {marketplace.flow.map((step, index) => (
+            <li key={step}>
+              <span className="mono-label">
+                {String(index + 1).padStart(2, "0")}
+              </span>
+              <strong>{step}</strong>
+            </li>
+          ))}
+        </ol>
 
-          <dl
-            className="solana-network-layer__items"
-            aria-label="Solana network functions"
-          >
-            {networkLayer.items.map((item) => (
-              <div key={item.label}>
-                <dt className="mono-label">{item.label}</dt>
-                <dd>{item.detail}</dd>
-              </div>
-            ))}
-          </dl>
-        </div>
-
-        <p className="solana-network-layer__note">{networkLayer.note}</p>
+        <p className="solana-network-layer__note">{marketplace.note}</p>
         <div className="solana-network-layer__autonomy-link">
-          <div>
-            <span className="mono-label solana-network-layer__autonomy-label">
-              AUTONOMY PRODUCT TRACK
-            </span>
-            <p className="solana-network-layer__autonomy-copy">
-              Explore 76-81 GHz mobile radar replay, WorldGraph tile
-              reconstruction, and Solana USDC escrow settlement.
-            </p>
-          </div>
+          <p>See the data and settlement flow in the autonomy product track.</p>
           <Link href="/autonomy" className="solana-network-layer__autonomy-cta">
-            Launch Autonomy Console &rarr;
+            Explore autonomous mobility
           </Link>
         </div>
-        <CorridorExplorer />
       </section>
     </Reveal>
   );

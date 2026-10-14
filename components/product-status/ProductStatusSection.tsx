@@ -3,7 +3,6 @@ import Image from "next/image";
 import { siteContent } from "@/content/site-content";
 
 import { CorridorMedia } from "../quantum-verse/CorridorMedia";
-import { DesignTargets } from "../qvet-node/DesignTargets";
 import { Reveal } from "../shared/Reveal";
 import { TechnologyReadiness } from "./TechnologyReadiness";
 
@@ -30,8 +29,19 @@ export function ProductStatusSection() {
         </p>
       </Reveal>
 
-      <Reveal delay={0.03}>
+      <Reveal delay={0.02}>
         <TechnologyReadiness />
+      </Reveal>
+
+      <Reveal delay={0.03}>
+        <dl className="product-status__evidence">
+          {productStatus.evidence.map((item) => (
+            <div key={item.label}>
+              <dt className="mono-label">{item.label}</dt>
+              <dd>{item.detail}</dd>
+            </div>
+          ))}
+        </dl>
       </Reveal>
 
       <div className="product-status__prototype">
@@ -62,27 +72,7 @@ export function ProductStatusSection() {
             />
           </div>
         </Reveal>
-
-        <ol className="system-stages" aria-label="Sensing to decision sequence">
-          {productStatus.prototype.stages.map((stage, index) => (
-            <Reveal
-              as="li"
-              key={stage.index}
-              delay={Math.min(index * 0.025, 0.1)}
-            >
-              <span className="mono-label">{stage.index}</span>
-              <strong>{stage.label}</strong>
-            </Reveal>
-          ))}
-        </ol>
       </div>
-
-      <Reveal delay={0.05}>
-        <DesignTargets
-          label={productStatus.targetsLabel}
-          specs={productStatus.specs}
-        />
-      </Reveal>
     </section>
   );
 }

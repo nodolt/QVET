@@ -41,9 +41,22 @@ export function ContactFooter() {
           <p className="contact-footer__email-prompt mono-label">
             {contact.emailPrompt}
           </p>
-          <a className="contact-footer__email" href={`mailto:${contact.email}`}>
-            {contact.email}
-          </a>
+          <div className="contact-footer__channels">
+            <a
+              className="contact-footer__email"
+              href={`mailto:${contact.email}`}
+            >
+              {contact.email}
+            </a>
+            <a
+              className="contact-footer__linkedin"
+              href={contact.linkedin}
+              rel="noreferrer"
+              target="_blank"
+            >
+              LinkedIn
+            </a>
+          </div>
         </Reveal>
 
         <div className="contact-footer__meta">

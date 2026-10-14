@@ -5,11 +5,10 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { siteContent } from "@/content/site-content";
 
 const observedSections = [
+  { id: "applications", navHref: "#applications" },
   { id: "system-overview", navHref: "#system-overview" },
   { id: "product-status", navHref: "#product-status" },
-  { id: "quantum-verse", navHref: "#quantum-verse" },
   { id: "benchmark", navHref: "#benchmark" },
-  { id: "difference", navHref: "#difference" },
   { id: "contact", navHref: "#contact" },
 ] as const;
 

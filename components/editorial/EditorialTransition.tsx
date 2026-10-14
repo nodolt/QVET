@@ -1,3 +1,5 @@
+import Image from "next/image";
+
 import { siteContent } from "@/content/site-content";
 
 import { Reveal } from "../shared/Reveal";
@@ -8,8 +10,8 @@ export function EditorialTransition() {
   return (
     <section
       className="editorial-transition section-shell"
-      id="technology"
-      aria-labelledby="technology-title"
+      id="applications"
+      aria-labelledby="applications-title"
     >
       <div className="section-rule">
         <p className="eyebrow">{editorial.eyebrow}</p>
@@ -21,65 +23,41 @@ export function EditorialTransition() {
       <div className="editorial-transition__statement editorial-grid">
         <div className="editorial-transition__headline">
           <Reveal variant="heading">
-            <h2 id="technology-title">{editorial.statement}</h2>
+            <h2 id="applications-title">{editorial.statement}</h2>
           </Reveal>
           <Reveal className="editorial-transition__body" delay={0.06}>
             <p>{editorial.primary}</p>
-            <p className="editorial-transition__consequence">
-              {editorial.impact}
-            </p>
           </Reveal>
         </div>
 
-        <Reveal className="editorial-transition__failures" delay={0.08}>
-          <dl aria-label="Why current traffic systems fall short">
-            {editorial.failureModes.map((mode, index) => (
-              <div key={mode.label}>
-                <dt>
-                  <span className="mono-label">
-                    {String(index + 1).padStart(2, "0")}
-                  </span>
-                  <strong>{mode.label}</strong>
-                </dt>
-                <dd>{mode.detail}</dd>
-              </div>
-            ))}
-          </dl>
+        <Reveal className="editorial-transition__image" variant="media">
+          <Image
+            src="/visual-01.jpg"
+            alt={editorial.imageAlt}
+            fill
+            sizes="(max-width: 900px) 82vw, 38vw"
+          />
+          <p className="mono-label">Changing physical environment</p>
         </Reveal>
       </div>
 
-      <Reveal className="editorial-transition__impact" variant="heading">
-        <p>{editorial.supporting}</p>
-      </Reveal>
-
       <Reveal delay={0.04}>
-        <dl className="problem-stats" aria-label="Problem evidence">
-          {editorial.stats.map((stat) => (
-            <div key={stat.label}>
-              <dt>
-                <span className="proof-row__value">{stat.value}</span>
-                <span className="proof-row__label">{stat.label}</span>
-              </dt>
-              <dd>{stat.source}</dd>
-            </div>
+        <ol className="application-list" aria-label="QVET applications">
+          {editorial.applications.map((application, index) => (
+            <li key={application.label}>
+              <span className="mono-label">
+                {String(index + 1).padStart(2, "0")}
+              </span>
+              <div>
+                <p className="application-list__status mono-label">
+                  {application.status}
+                </p>
+                <h3>{application.label}</h3>
+                <p>{application.detail}</p>
+              </div>
+            </li>
           ))}
-        </dl>
-        <dl
-          className="problem-economic"
-          aria-label="Economic cost of congestion"
-        >
-          <div>
-            <dt>
-              <span className="proof-row__value">
-                {editorial.economicCost.value}
-              </span>
-              <span className="proof-row__label">
-                {editorial.economicCost.label}
-              </span>
-            </dt>
-            <dd>{editorial.economicCost.source}</dd>
-          </div>
-        </dl>
+        </ol>
       </Reveal>
     </section>
   );

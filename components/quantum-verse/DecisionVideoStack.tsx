@@ -2,7 +2,6 @@
 
 import { useEffect, useRef, useState } from "react";
 
-import { siteContent } from "@/content/site-content";
 import { prefersDataSaver, prefersReducedMotion } from "@/lib/performance";
 
 type VideoState = "idle" | "loading" | "playing" | "blocked" | "error";
@@ -13,6 +12,21 @@ type DecisionVideoProps = {
   label: string;
   meta?: string;
 };
+
+const decisionVideos = [
+  {
+    src: "/quantum-decision-queue-v1.mp4",
+    poster: "/quantum-decision-queue-v1.webp",
+    label: "Vehicle and queue tracking",
+    meta: "PCD+TRK",
+  },
+  {
+    src: "/quantum-decision-lanes-v1.mp4",
+    poster: "/quantum-decision-lanes-v1.webp",
+    label: "Multi-lane traffic-state estimation",
+    meta: "PCD+TRK",
+  },
+] as const;
 
 function DecisionVideo({ poster, src, label, meta }: DecisionVideoProps) {
   const rootRef = useRef<HTMLDivElement>(null);
@@ -168,7 +182,7 @@ function DecisionVideo({ poster, src, label, meta }: DecisionVideoProps) {
 export function DecisionVideoStack() {
   return (
     <div className="quantum-video-stack">
-      {siteContent.quantumVerse.videos.map((video) => (
+      {decisionVideos.map((video) => (
         <DecisionVideo
           key={video.src}
           poster={video.poster}

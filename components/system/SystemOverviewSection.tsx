@@ -1,7 +1,7 @@
 import { siteContent } from "@/content/site-content";
 
+import { DesignTargets } from "../qvet-node/DesignTargets";
 import { QvetNodeExperience } from "../qvet-node/QvetNodeExperience";
-import { NodeHardwareDiagnostics } from "../qvet-node/NodeHardwareDiagnostics";
 import { Reveal } from "../shared/Reveal";
 
 export function SystemOverviewSection() {
@@ -29,41 +29,26 @@ export function SystemOverviewSection() {
             <p>{systemOverview.body}</p>
           </Reveal>
 
-          <ol className="system-overview__steps" aria-label="How QVET works">
-            {systemOverview.steps.map((step, index) => (
-              <Reveal as="li" key={step.label} delay={index * 0.025}>
-                <span className="mono-label">
-                  {String(index + 1).padStart(2, "0")}
-                </span>
-                <strong>{step.label}</strong>
-                <span>{step.detail}</span>
-              </Reveal>
+          <dl className="system-overview__platforms">
+            {systemOverview.platforms.map((platform) => (
+              <div key={platform.label}>
+                <dt>{platform.label}</dt>
+                <dd>{platform.detail}</dd>
+              </div>
             ))}
-          </ol>
-
-          <Reveal className="system-overview__note" delay={0.08}>
-            <p>{systemOverview.controllerNote}</p>
-          </Reveal>
+          </dl>
         </div>
 
         <Reveal className="system-overview__stage" variant="media">
           <QvetNodeExperience />
-          <NodeHardwareDiagnostics />
         </Reveal>
       </div>
 
       <Reveal>
-        <dl className="node-architecture">
-          {systemOverview.architecture.map((item) => (
-            <div key={item.index}>
-              <dt>
-                <span className="mono-label">{item.index}</span>
-                <strong>{item.label}</strong>
-              </dt>
-              <dd>{item.detail}</dd>
-            </div>
-          ))}
-        </dl>
+        <DesignTargets
+          label={siteContent.productStatus.targetsLabel}
+          specs={siteContent.productStatus.specs}
+        />
       </Reveal>
     </section>
   );
