@@ -40,3 +40,9 @@ __pycache__/
 /playwright-report/
 /test-results/
 /.lighthouseci/
+
+# local high-resolution media masters
+/docs/source-media/**/*.gif
+/docs/source-media/**/*.jfif
+/docs/source-media/**/*.png
+/docs/source-media/**/*.webp

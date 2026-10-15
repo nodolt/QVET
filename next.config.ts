@@ -49,6 +49,10 @@ const nextConfig: NextConfig = {
         headers: immutableAssetHeaders,
       },
       {
+        source: "/media/:path*",
+        headers: immutableAssetHeaders,
+      },
+      {
         source: "/corridor-poster-v1.webp",
         headers: immutableAssetHeaders,
       },
