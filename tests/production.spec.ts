@@ -177,17 +177,19 @@ test.describe("production delivery", () => {
     await page.goto("/");
 
     await expect(page.locator(".hero__eyebrow")).toHaveText(
-      "Radar-powered traffic infrastructure",
+      "Radar sensing / Physical AI / WorldGraph",
     );
     await expect(page.locator(".hero__title")).toHaveText(
-      /Coordinate city traffic\s*as one intelligent\s*network/,
+      /Intelligence for\s*a world in motion/,
     );
     await expect(page.locator(".hero__brand-line")).toContainText(
-      "Move the city, not just the lights",
+      "Sense movement. Understand change.",
     );
-    await expect(page.locator(".hero__cta")).toHaveCount(0);
-    await expect(page.locator(".hero__proof")).toHaveCount(0);
-    await expect(page.locator(".hero__proof-strip")).toHaveCount(0);
+    await expect(page.locator(".hero__action")).toHaveCount(2);
+    await expect(
+      page.locator('.hero__action[href="#system-overview"]'),
+    ).toBeVisible();
+    await expect(page.locator('.hero__action[href="/autonomy"]')).toBeVisible();
     const poster = page.locator(".hero__poster");
     const video = page.locator(".hero__video");
     await expect(poster).toBeVisible();
@@ -201,8 +203,18 @@ test.describe("production delivery", () => {
 
     const state = await video.getAttribute("data-state");
     if (state !== "playing") {
-      await expect(video).toHaveCSS("opacity", "0");
-      await expect(poster).toBeVisible();
+      await expect
+        .poll(async () => {
+          const currentState = await video.getAttribute("data-state");
+          const opacity = await video.evaluate(
+            (element) => getComputedStyle(element).opacity,
+          );
+          return currentState === "playing" || opacity === "0";
+        })
+        .toBe(true);
+      if ((await video.getAttribute("data-state")) !== "playing") {
+        await expect(poster).toBeVisible();
+      }
     }
   });
 
@@ -225,15 +237,16 @@ test.describe("production delivery", () => {
     const navigation = page.locator(".site-nav");
 
     await expect(navigation).toHaveCSS("position", "fixed");
-    await page.locator("#quantum-verse").evaluate((element) =>
+    await page.locator("#applications").evaluate((element) =>
       element.scrollIntoView({
         block: "center",
       }),
     );
     await expect(navigation).toHaveAttribute("data-past-hero", "true");
-    await expect(
-      navigation.locator('a[href="#quantum-verse"]'),
-    ).toHaveAttribute("aria-current", "page");
+    await expect(navigation.locator('a[href="#applications"]')).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
     await expect(navigation.locator(".nav-cta")).toHaveCount(0);
 
     const brand = navigation.locator('a.nav-brand[href="#top"]');
@@ -318,43 +331,31 @@ test.describe("production delivery", () => {
         await expect(poster).toBeVisible();
       }
     }
-    await expect(productStatus).not.toContainText("Built today");
-    await expect(productStatus).not.toContainText("In development");
-    await expect(productStatus).not.toContainText("Target specifications");
+    await expect(productStatus).toContainText(
+      "Software built. Hardware validation in progress.",
+    );
     await expect(productStatus).toContainText("Our technology readiness level");
-    await expect(productStatus).not.toContainText("Technology readiness");
-    await expect(productStatus).not.toContainText("Today at TRL");
-    await expect(productStatus).not.toContainText("TRL 5 today");
-    await expect(productStatus).not.toContainText("advancing to TRL 6");
-    await expect(
-      productStatus.locator('.trl-track__step[data-status="current"]'),
-    ).toContainText("Current");
-    await expect(
-      productStatus.locator('.trl-track__step[data-status="next"]'),
-    ).toContainText("Next");
-    await expect(
-      productStatus.locator('.trl-track__step[data-status="target"]'),
-    ).toContainText("Target");
-    await expect(productStatus).not.toContainText("\u2014");
     await expect(productStatus.locator(".trl-track__step")).toHaveCount(9);
     await expect(
-      productStatus.locator(".trl-track__step[data-active] .trl-track__pin"),
-    ).toBeVisible();
-    await expect(productStatus.locator("#trl-readiness-detail")).toContainText(
-      "Relevant environment validation",
+      productStatus.locator('.trl-track__step[data-status="current"]'),
+    ).toContainText("5");
+    await expect(
+      productStatus.locator('.trl-track__step[data-status="next"]'),
+    ).toContainText("6");
+    await expect(
+      productStatus.locator(".product-status__evidence > div"),
+    ).toHaveCount(3);
+    await expect(productStatus).toContainText("Built");
+    await expect(productStatus).toContainText("Validating");
+    await expect(productStatus).toContainText("Next");
+    await expect(productStatus).not.toContainText("\u2014");
+    await expect(productStatus).toContainText(
+      "A synchronized view of radar-derived state",
     );
-    await expect(productStatus).toContainText("Technical design targets");
-    await expect(productStatus).toContainText("≥64");
-    await expect(productStatus).not.toContainText("≥24");
-    await expect(productStatus).not.toContainText(
-      "Not footage of live traffic-light control",
-    );
-    await expect(productStatus.locator(".node-specs__item")).toHaveCount(7);
-    await expect(productStatus.locator(".node-specs__row")).toHaveCount(2);
-    await expect(productStatus.locator(".node-specs__item").first()).toHaveCSS(
-      "border-radius",
-      "50%",
-    );
+    const system = page.locator("#system-overview");
+    await expect(system).toContainText("Technical design targets");
+    await expect(system.locator(".node-specs__item")).toHaveCount(7);
+    await expect(system).not.toContainText("Published figures below");
     await expect(prototypeImage).toBeVisible();
     await expect(prototypeImage).toHaveAttribute(
       "alt",
@@ -370,175 +371,37 @@ test.describe("production delivery", () => {
     expect(videoBox!.height).toBeCloseTo(imageBox!.height, 0);
   });
 
-  test("renders Quantum Verse with a responsive two-video evidence band", async ({
+  test("presents Quantum Verse as edge intelligence and a Solana marketplace", async ({
     page,
   }) => {
     await page.goto("/");
     const quantum = page.locator("#quantum-verse");
     await quantum.scrollIntoViewIfNeeded();
 
-    const videos = quantum.locator(".quantum-video");
-    await expect(videos).toHaveCount(2);
-    await expect(quantum).not.toContainText("A decision, made at the edge");
-    await expect(quantum.locator(".quantum-example")).toHaveCount(0);
-    await expect(quantum).toContainText("Estimate live state");
-    await expect(quantum).toContainText("Read authenticated network state");
+    await expect(
+      quantum.locator(".intelligence-spread__modes dl > div"),
+    ).toHaveCount(2);
+    await expect(quantum).toContainText("At the edge");
+    await expect(quantum).toContainText("In the cloud");
     await expect(quantum).toContainText(
-      "Execute, verify, and measure the result",
+      "without waiting for an on-chain transaction",
     );
-    await expect(quantum.locator(".system-stages li")).toHaveCount(5);
-    const networkLayer = quantum.locator(".solana-network-layer__panel");
-    await expect(networkLayer).toBeVisible();
-    await expect(networkLayer).toContainText("Solana network layer");
-    await expect(networkLayer).toContainText(
-      "Decentralized physical infrastructure",
-    );
-    await expect(networkLayer.locator("h3")).toHaveText(
-      "QVET is a Solana-native DePIN",
-    );
-    await expect(networkLayer).toContainText(
-      "QVET Nodes make decisions locally, then participate in one shared and verifiable global network through Solana.",
+    const marketplace = quantum.locator(".marketplace-flow");
+    await expect(marketplace).toContainText("Solana marketplace");
+    await expect(marketplace.locator("li")).toHaveCount(4);
+    await expect(marketplace).toContainText(
+      "Radar captures, MCAP sessions, and WorldGraph tiles stay off-chain.",
     );
     await expect(
-      networkLayer.locator('img[src="/solana-logo-mark.svg"]'),
+      marketplace.locator('img[src="/solana-logo-mark.svg"]'),
     ).toBeVisible();
-    await expect(
-      networkLayer.locator(".solana-network-layer__items dt"),
-    ).toHaveText(["Identity", "Shared state", "Proof"]);
-    await expect(networkLayer).toContainText("Raw radar data stays local");
-    const cityMesh = quantum.locator(".system-section__mesh .city-mesh");
-    await expect(cityMesh).toContainText(
-      "One city. Autonomous at every intersection.",
+    await expect(marketplace.locator('a[href="/autonomy"]')).toBeVisible();
+    await expect(quantum.locator("video")).toHaveCount(2);
+    await expect(quantum).toContainText("Vehicle and queue tracking");
+    await expect(quantum).toContainText("Multi-lane traffic-state estimation");
+    await expect(quantum.locator(".city-mesh, .corridor-explorer")).toHaveCount(
+      0,
     );
-    const meshLiveFeed = cityMesh.getByRole("button", {
-      name: "Live Radar Feed",
-    });
-    await expect(meshLiveFeed).toHaveAttribute("aria-pressed", "false");
-    await meshLiveFeed.click();
-    await expect(meshLiveFeed).toHaveAttribute("aria-pressed", "true");
-    await expect(cityMesh).toContainText(/Live sensor link|Replay fallback/);
-    await cityMesh
-      .getByRole("button", { name: "City Mesh Network View" })
-      .click();
-    await expect(cityMesh.getByRole("img")).toHaveAttribute(
-      "aria-label",
-      /16-node decentralized city traffic mesh/i,
-    );
-    await cityMesh.getByRole("button", { name: "64 nodes" }).click();
-    await expect(cityMesh.getByRole("img")).toHaveAttribute(
-      "aria-label",
-      /64-node decentralized city traffic mesh/i,
-    );
-    await cityMesh
-      .getByRole("button", { name: "Run emergency preemption" })
-      .click();
-    await expect(cityMesh).toContainText("Emergency corridor active");
-    const explorer = networkLayer.locator(".corridor-explorer");
-    await expect(explorer).toBeVisible();
-    await expect(
-      explorer.getByRole("button", { name: "Demo Replay" }),
-    ).toHaveAttribute("aria-pressed", "true");
-    await expect(explorer.locator(".corridor-epoch")).toHaveCount(3);
-    await expect(
-      explorer.getByRole("tab", { name: "Proof of Traffic ledger" }),
-    ).toBeVisible();
-    await explorer
-      .getByRole("tab", { name: "Proof of Traffic ledger" })
-      .click();
-    await expect(explorer.locator(".pot-ledger__row")).toHaveCount(4);
-    await expect(explorer).toContainText("Staked collateral");
-    await expect(explorer).toContainText("Uptime credits");
-    await expect(explorer).toContainText("Daily reward");
-    await expect(explorer).toContainText("Challenge status");
-    await explorer.getByRole("tab", { name: "Epoch ledger" }).click();
-    await explorer.getByRole("button", { name: "Verify root" }).first().click();
-    await expect(explorer).toContainText("Cryptographic match");
-    await explorer.getByRole("searchbox").fill("2Tgacv5");
-    await expect(explorer.locator(".corridor-epoch")).toHaveCount(1);
-    await explorer.getByRole("searchbox").fill("");
-    await expect(
-      networkLayer.locator('.solana-network-layer__diagram[role="img"]'),
-    ).toHaveAttribute(
-      "aria-label",
-      /direct low-latency link.*Solana-backed shared network state/i,
-    );
-    await expect(
-      page.getByText(/Solana-native DePIN/, { exact: true }),
-    ).toHaveCount(1);
-    await expect(quantum).not.toContainText(
-      "not a generative AI or language model",
-    );
-    await expect(videos.nth(0)).toContainText("Vehicle and queue tracking");
-    await expect(videos.nth(1)).toContainText(
-      "Multi-lane traffic-state estimation",
-    );
-    await expect(videos.nth(0).locator("video")).toHaveAttribute(
-      "src",
-      "/quantum-decision-queue-v1.mp4",
-    );
-    await expect(videos.nth(1).locator("video")).toHaveAttribute(
-      "src",
-      "/quantum-decision-lanes-v1.mp4",
-    );
-    await expect(videos.nth(0).locator("video")).toHaveAttribute(
-      "poster",
-      "/quantum-decision-queue-v1.webp",
-    );
-    await expect(videos.nth(1).locator("video")).toHaveAttribute(
-      "poster",
-      "/quantum-decision-lanes-v1.webp",
-    );
-
-    const desktopFirst = await videos.nth(0).boundingBox();
-    const desktopSecond = await videos.nth(1).boundingBox();
-    expect(desktopFirst).not.toBeNull();
-    expect(desktopSecond).not.toBeNull();
-    expect(desktopFirst!.y).toBeCloseTo(desktopSecond!.y, 0);
-    expect(desktopFirst!.width).toBeCloseTo(desktopSecond!.width, 0);
-    expect(desktopFirst!.height).toBeCloseTo(desktopSecond!.height, 0);
-
-    await page.setViewportSize({ width: 390, height: 844 });
-    const mobileFirst = await videos.nth(0).boundingBox();
-    const mobileSecond = await videos.nth(1).boundingBox();
-    expect(mobileFirst).not.toBeNull();
-    expect(mobileSecond).not.toBeNull();
-    expect(mobileSecond!.y).toBeGreaterThanOrEqual(
-      mobileFirst!.y + mobileFirst!.height,
-    );
-    expect(mobileFirst!.width).toBeCloseTo(mobileSecond!.width, 0);
-    const explorerBox = await explorer.boundingBox();
-    expect(explorerBox).not.toBeNull();
-    expect(explorerBox!.x).toBeGreaterThanOrEqual(0);
-    expect(explorerBox!.x + explorerBox!.width).toBeLessThanOrEqual(390);
-    const meshBox = await cityMesh.boundingBox();
-    expect(meshBox).not.toBeNull();
-    expect(meshBox!.x).toBeGreaterThanOrEqual(0);
-    expect(meshBox!.x + meshBox!.width).toBeLessThanOrEqual(390);
-
-    for (const viewport of [
-      { width: 1440, height: 900 },
-      { width: 1280, height: 800 },
-      { width: 1024, height: 768 },
-      { width: 768, height: 1024 },
-      { width: 430, height: 932 },
-      { width: 390, height: 844 },
-      { width: 360, height: 800 },
-      { width: 320, height: 800 },
-    ]) {
-      await page.setViewportSize(viewport);
-      await cityMesh.scrollIntoViewIfNeeded();
-      const bounds = await cityMesh.boundingBox();
-      expect(bounds).not.toBeNull();
-      expect(bounds!.x).toBeGreaterThanOrEqual(-1);
-      expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(viewport.width + 1);
-      expect(
-        await page.evaluate(
-          () =>
-            document.documentElement.scrollWidth -
-            document.documentElement.clientWidth,
-        ),
-      ).toBeLessThanOrEqual(1);
-    }
   });
 
   test("keeps the bottom depth treatment fixed and non-interactive", async ({
@@ -796,7 +659,7 @@ test.describe("production delivery", () => {
   }) => {
     await page.goto("/");
     await expect(page).toHaveTitle(
-      "QVET | Radar-powered edge AI for coordinated city traffic",
+      "QVET | Radar-powered physical intelligence",
     );
     await expect(page.locator('link[rel="canonical"]')).toHaveAttribute(
       "href",
@@ -808,7 +671,7 @@ test.describe("production delivery", () => {
     );
     await expect(page.locator('meta[name="description"]')).toHaveAttribute(
       "content",
-      /radar-powered edge AI infrastructure.*Solana-backed shared network state.*one verifiable network/i,
+      /radar observations.*environment intelligence.*Solana-based USDC mapping missions/i,
     );
     expect(await page.locator("body").innerText()).not.toContain(
       String.fromCodePoint(0x2014),
@@ -818,6 +681,18 @@ test.describe("production delivery", () => {
     expect(robots.ok()).toBeTruthy();
     expect(await robots.text()).toContain(
       "Sitemap: https://qvet.ai/sitemap.xml",
+    );
+
+    const sitemap = await request.get("/sitemap.xml");
+    expect(sitemap.ok()).toBeTruthy();
+    const sitemapBody = await sitemap.text();
+    expect(sitemapBody).toContain("https://qvet.ai/autonomy");
+    expect(sitemapBody).not.toContain("https://qvet.ai/autonomy/demo");
+
+    await page.goto("/autonomy/demo");
+    await expect(page.locator('meta[name="robots"]')).toHaveAttribute(
+      "content",
+      /noindex/,
     );
   });
 
@@ -924,34 +799,36 @@ test.describe("production delivery", () => {
       .toMatch(/with-qvet-tablet-mobile/);
   });
 
-  test("keeps the contact footer email-first for both audiences", async ({
+  test("keeps the contact footer email-first for each buyer group", async ({
     page,
   }) => {
     await page.goto("/");
     const footer = page.locator("#contact");
     await footer.scrollIntoViewIfNeeded();
 
-    await expect(footer.locator(".contact-footer__card")).toHaveCount(2);
+    await expect(footer.locator(".contact-footer__card")).toHaveCount(3);
+    await expect(footer).toContainText("For autonomy and mapping teams");
     await expect(footer).toContainText("For cities and integrators");
-    await expect(footer).toContainText("For investors");
-    await expect(footer).not.toContainText("Plan a pilot");
-    await expect(footer).not.toContainText("Request investor materials");
+    await expect(footer).toContainText("For strategic partners");
     await expect(footer.locator(".contact-footer__card-cta")).toHaveCount(0);
     await expect(footer.locator('a[href="mailto:contact@qvet.ai"]')).toHaveText(
       "contact@qvet.ai",
     );
+    await expect(
+      footer.locator('a[href="https://www.linkedin.com/company/qvetai"]'),
+    ).toHaveText("LinkedIn");
     const brand = footer.locator('a.contact-footer__brand[href="#top"]');
     await expect(brand).toBeVisible();
     await expect(brand.locator("svg.nav-brand__logo")).toBeVisible();
     await expect(footer.locator(".contact-footer__copyright")).toHaveText(
-      "© 2026 Quantum Verse Elevated Traffic. All rights reserved.",
+      "© 2026 Quantum Verse Elevated Transportation. All rights reserved.",
     );
     await expect(
       footer.locator('a.contact-footer__top[href="#top"]'),
     ).toHaveText("Back to top ↑");
   });
 
-  test("presents the investor-led sections in narrative order", async ({
+  test("presents the company story in a concise narrative order", async ({
     page,
   }) => {
     await page.goto("/");
@@ -964,7 +841,7 @@ test.describe("production delivery", () => {
       .toEqual([
         "top",
         "commercial-proof",
-        "technology",
+        "applications",
         "system-overview",
         "quantum-verse",
         "product-status",
@@ -972,56 +849,48 @@ test.describe("production delivery", () => {
         "difference",
         "business-model",
       ]);
-    await expect(page.locator("#markets")).toHaveCount(0);
-    await expect(page.locator('a[href="#markets"]')).toHaveCount(0);
     await expect(page.locator("#commercial-proof")).toContainText(
-      "Paid city demand. Regional deployment access.",
+      "Demand grounded in transport operations.",
     );
-    await expect(page.locator("#technology")).toContainText(
-      "Traffic is a network problem. Most signals still act alone.",
-    );
-    await expect(page.locator("#technology")).toContainText("62%");
-    await expect(page.locator("#technology")).toContainText("19–44%");
-    await expect(page.locator("#technology")).toContainText("500K–5M");
-    await expect(page.locator("#technology")).toContainText("$85.8B");
-    await expect(page.locator("#technology")).not.toContainText("Istanbul");
-    await expect(page.locator("#system-overview")).toContainText(
-      "Every intersection gets its own sensing and decision layer",
-    );
-    await expect(page.locator("#system-overview")).toContainText(
-      "Privacy-preserving multi-radar perception at the intersection",
-    );
-    await expect(page.locator("#system-overview")).toContainText(
-      "Time-critical control remains at the edge",
-    );
-    await expect(page.locator("#system-overview")).toContainText(
-      "Solana-backed shared state with low-latency local coordination",
+    await expect(page.locator("#applications")).toContainText(
+      "The physical world changes faster than most maps and control systems.",
     );
     await expect(
-      page.locator("#system-overview .system-overview__copy"),
-    ).not.toContainText("GHz");
-    await expect(page.locator("#system-overview")).not.toContainText("mmWave");
-    await expect(page.locator("#system-overview")).not.toContainText("NTCIP");
-    const diagnostics = page.locator("#system-overview .hardware-diagnostics");
-    await expect(diagnostics).toBeVisible();
-    await expect(diagnostics).toContainText("77 GHz RF");
-    await expect(diagnostics).toContainText("300 m");
-    await expect(diagnostics).toContainText("IP68 sealed");
-    await expect(diagnostics).toContainText("500 ms watchdog");
+      page.locator("#applications .application-list li"),
+    ).toHaveCount(3);
+    await expect(page.locator("#applications")).toContainText(
+      "Autonomous mobility",
+    );
+    await expect(page.locator("#applications")).toContainText(
+      "Traffic intelligence",
+    );
+    await expect(page.locator("#applications")).toContainText("Exploratory");
+    await expect(page.locator("#system-overview")).toContainText(
+      "Hardware that senses. Intelligence that understands.",
+    );
+    await expect(page.locator("#system-overview")).toContainText(
+      "Roadside node",
+    );
+    await expect(page.locator("#system-overview")).toContainText(
+      "Mobile sensing pod",
+    );
+    await expect(page.locator("#system-overview")).toContainText(
+      "is not the mobile pod",
+    );
     await expect(page.locator("#product-status")).toContainText(
-      "Software validated. Hardware moving into field testing.",
+      "Software built. Hardware validation in progress.",
     );
     await expect(page.locator("#quantum-verse")).toContainText(
-      "Local decisions. Shared network intelligence.",
+      "From signals to useful decisions.",
     );
     await expect(page.locator("#benchmark")).toContainText(
       "Same network. Same demand. Different signal intelligence.",
     );
     await expect(page.locator("#difference")).toContainText(
-      "Integrated sensing and decentralized control for cities legacy systems under-serve.",
+      "One sensing foundation. Different operational outputs.",
     );
     await expect(page.locator("#business-model")).toContainText(
-      "Start with one corridor. Expand through the network.",
+      "Sell intelligence where movement creates value.",
     );
     await expect(
       page.locator("#difference .difference-table tr[data-highlight] th"),
@@ -1044,7 +913,7 @@ test.describe("production delivery", () => {
     await expect(commercial).toContainText("Signed LOIs");
     await expect(commercial).toContainText("Paying customer");
     await expect(commercial).toContainText("Implementation partners");
-    await expect(commercial).toContainText("Regional partners");
+    await expect(commercial).not.toContainText("Regional partners");
     await expect(commercial).not.toContainText(
       "LOIs are nonbinding and are not recognized revenue",
     );
@@ -1060,23 +929,16 @@ test.describe("production delivery", () => {
     await expect(
       commercial.locator(".commercial-proof__group").nth(1),
     ).toBeVisible();
-    await expect(
-      commercial.locator(".commercial-proof__group").nth(2),
-    ).toBeVisible();
-
     const groups = commercial.locator(".commercial-proof__group");
     const groupCount = await groups.count();
-    expect(groupCount).toBe(3);
+    expect(groupCount).toBe(2);
     const viewportWidth = (await page.viewportSize())?.width ?? 0;
     if (viewportWidth >= 901) {
       const firstBox = await groups.nth(0).boundingBox();
       const secondBox = await groups.nth(1).boundingBox();
-      const thirdBox = await groups.nth(2).boundingBox();
       expect(firstBox).not.toBeNull();
       expect(secondBox).not.toBeNull();
-      expect(thirdBox).not.toBeNull();
       expect(Math.abs(firstBox!.y - secondBox!.y)).toBeLessThan(8);
-      expect(Math.abs(secondBox!.y - thirdBox!.y)).toBeLessThan(8);
     }
 
     const cards = commercial.locator(".commercial-proof__logos li");
@@ -1118,7 +980,7 @@ test.describe("production delivery", () => {
   });
 });
 
-test.describe("autonomy operator console", () => {
+test.describe("autonomy product page", () => {
   for (const viewport of [
     { width: 1440, height: 900 },
     { width: 1280, height: 800 },
@@ -1129,7 +991,7 @@ test.describe("autonomy operator console", () => {
     { width: 360, height: 800 },
     { width: 320, height: 800 },
   ]) {
-    test(`keeps the autonomy console within ${viewport.width}px`, async ({
+    test(`keeps the autonomy story within ${viewport.width}px`, async ({
       page,
     }) => {
       await page.setViewportSize(viewport);
@@ -1138,9 +1000,15 @@ test.describe("autonomy operator console", () => {
 
       await expect(page.locator("h1")).toHaveCount(1);
       await expect(page.locator("main#main-content")).toBeVisible();
-      await expect(page.locator(".autonomy-canvas")).toBeVisible();
-      await expect(page.locator(".autonomy-table tbody tr")).toHaveCount(12);
-      await expect(page.locator(".autonomy-nav__links")).toBeVisible();
+      await expect(page.locator(".autonomy-marketing-hero")).toBeVisible();
+      await expect(page.locator(".autonomy-marketing-list li")).toHaveCount(4);
+      await expect(
+        page.locator(".autonomy-marketing-workflow__steps li"),
+      ).toHaveCount(4);
+      await expect(
+        page.locator(".autonomy-canvas, .autonomy-table"),
+      ).toHaveCount(0);
+      await expect(page.locator('a[href="/autonomy/demo"]')).toHaveCount(3);
 
       const layout = await page.evaluate(() => ({
         horizontalOverflow:
@@ -1169,50 +1037,55 @@ test.describe("autonomy operator console", () => {
         JSON.stringify(layout.overflowSources),
       ).toBeLessThanOrEqual(1);
 
-      const canvasBox = await page.locator(".autonomy-canvas").boundingBox();
-      expect(canvasBox).not.toBeNull();
-      expect(canvasBox?.x ?? -1).toBeGreaterThanOrEqual(0);
-      expect((canvasBox?.x ?? 0) + (canvasBox?.width ?? 0)).toBeLessThanOrEqual(
+      const heroBox = await page
+        .locator(".autonomy-marketing-hero")
+        .boundingBox();
+      expect(heroBox).not.toBeNull();
+      expect(heroBox?.x ?? -1).toBeGreaterThanOrEqual(0);
+      expect((heroBox?.x ?? 0) + (heroBox?.width ?? 0)).toBeLessThanOrEqual(
         viewport.width + 1,
       );
+
+      const boundaryImage = await page
+        .locator(".autonomy-marketing-workflow__boundary figure")
+        .boundingBox();
+      const boundaryCopy = await page
+        .locator(".autonomy-marketing-workflow__boundary > div")
+        .boundingBox();
+      expect(boundaryImage).not.toBeNull();
+      expect(boundaryCopy).not.toBeNull();
+      if (viewport.width > 900) {
+        expect(boundaryImage!.x + boundaryImage!.width).toBeLessThanOrEqual(
+          boundaryCopy!.x + 1,
+        );
+      } else {
+        expect(boundaryImage!.y + boundaryImage!.height).toBeLessThanOrEqual(
+          boundaryCopy!.y + 1,
+        );
+      }
     });
   }
 
-  test("executes one fee-bearing settlement and rejects replay", async ({
+  test("keeps commercial copy distinct from the technical prototype", async ({
     page,
   }) => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.goto("/autonomy");
-    const settlement = page.locator("#settlement");
-    await settlement.scrollIntoViewIfNeeded();
-
-    const settleButton = settlement.getByRole("button", {
-      name: /Run Local Escrow Settlement/,
-    });
-    await expect(settleButton).toBeEnabled();
-    await settleButton.click();
-    await expect(settlement).toContainText("47.50 USDC");
-    await expect(settlement).toContainText("2.45 USDC");
-    await expect(settlement).toContainText("0.05 USDC");
-    await expect(settlement).toContainText("Local settlement confirmed");
-
-    await settlement
-      .getByRole("button", { name: /Attempt Duplicate Claim/ })
-      .click();
-    await expect(settlement.getByRole("alert")).toContainText(
-      "reward claim already exists",
+    await expect(page).toHaveTitle(
+      "QVET Autonomy | Radar-powered environment intelligence",
     );
-  });
-
-  test("keeps behavior selection keyboard operable", async ({ page }) => {
-    await page.emulateMedia({ reducedMotion: "reduce" });
-    await page.goto("/autonomy");
-    const behavior = page.locator("#behavior");
-    await behavior.scrollIntoViewIfNeeded();
-    const accelerate = behavior.getByRole("button", { name: /ACCELERATE/ });
-    await accelerate.focus();
-    await page.keyboard.press("Space");
-    await expect(accelerate).toHaveAttribute("aria-pressed", "true");
+    await expect(page.locator("h1")).toContainText(
+      "A living view of the road.",
+    );
+    await expect(page.locator("#marketplace")).toContainText(
+      "Sensor data, MCAP sessions, and WorldGraph tiles remain off-chain.",
+    );
+    await expect(page.locator("#status")).toContainText(
+      "A working system from capture to settlement.",
+    );
+    await expect(
+      page.getByRole("button", { name: /wallet|settle/i }),
+    ).toHaveCount(0);
   });
 });
 
@@ -1301,6 +1174,9 @@ test.describe("autonomy unified demo", () => {
   }) => {
     await page.goto("/autonomy/demo");
     await page.getByRole("button", { name: "System proof" }).click();
+    await expect(page.getByRole("button", { name: /Radar raw/i })).toHaveCount(
+      0,
+    );
     const roadMap = page.getByLabel("QVET replay on the live road map");
     await expect(roadMap).toHaveAttribute("data-view-mode", "perspective");
     await page.getByRole("button", { name: "2D BEV" }).click();
@@ -1316,6 +1192,15 @@ test.describe("autonomy unified demo", () => {
     await expect(
       page.getByLabel("QVET replay on the live road map"),
     ).toHaveAttribute("data-coordinate-frame", "worldgraph");
+    await page.getByRole("button", { name: "Play", exact: true }).click();
+    await expect(
+      page.getByRole("button", { name: "Pause", exact: true }),
+    ).toBeVisible();
+    await expect
+      .poll(async () =>
+        page.locator(".autonomy-demo__timeline-controls strong").innerText(),
+      )
+      .not.toBe("0.0 s");
   });
 
   test("renders the genuine H3 overlay and full city coverage planner", async ({

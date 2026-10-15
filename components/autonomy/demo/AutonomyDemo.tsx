@@ -129,10 +129,7 @@ export function AutonomyDemo() {
     }
     setExperience(next);
   };
-  const changePlaying = (next: boolean, fundAutomatically: boolean) => {
-    if (next && demoState === "BASELINE" && !fundAutomatically) {
-      return;
-    }
+  const changePlaying = (next: boolean) => {
     if (next && timeSeconds >= durationSeconds) setTimeSeconds(0);
     if (next) setDemoState("REPLAYING");
     setPlaying(next);
@@ -231,7 +228,7 @@ export function AutonomyDemo() {
           playing={playing}
           viewMode={viewMode}
           worldUpdated={worldUpdated}
-          onPlayingChange={(next) => changePlaying(next, true)}
+          onPlayingChange={changePlaying}
           onTimeChange={(value) => {
             setTimeSeconds(value);
             setPlaying(false);
@@ -257,7 +254,7 @@ export function AutonomyDemo() {
             setTimeSeconds(value);
             setPlaying(false);
           }}
-          onPlayingChange={(next) => changePlaying(next, false)}
+          onPlayingChange={changePlaying}
           onPlaybackRateChange={setPlaybackRate}
           onFund={() => setDemoState("MISSION_FUNDED")}
           onSettled={() => setDemoState("SETTLED")}

@@ -70,7 +70,7 @@ try {
       .catch(() => undefined);
     for (const selector of [
       "#commercial-proof",
-      "#technology",
+      "#applications",
       "#system-overview",
       "#product-status",
       "#quantum-verse",
@@ -127,7 +127,7 @@ try {
         ".commercial-proof__body",
         ".system-overview__body",
         ".product-status__prototype-body",
-        ".system-section__detail",
+        ".intelligence-spread__intro",
         ".difference-section__body",
         ".business-model__body",
         ".impact-proof__body",
@@ -144,7 +144,7 @@ try {
       const publicTextThreshold = window.innerWidth <= 640 ? 15 : 14;
       const importantTextTooSmall = [
         ...document.querySelectorAll(
-          ".proof-row__label, .proof-row dd, .impact-categories li",
+          ".application-list h3, .application-list li > div > p:last-child, .impact-categories li",
         ),
       ].some(
         (element) =>
@@ -172,20 +172,15 @@ try {
           ? Math.abs(pairedMedia[0].top - pairedMedia[1].top) > 1
           : pairedMedia[1].top < pairedMedia[0].bottom);
 
-      const quantumVideos = [
-        ...document.querySelectorAll(".quantum-video"),
-      ].map((element) => element.getBoundingClientRect());
-      const quantumVideoLayoutCorrect =
-        quantumVideos.length === 2 &&
-        Math.abs(quantumVideos[0].width - quantumVideos[1].width) <= 1 &&
-        (window.innerWidth > 640
-          ? Math.abs(quantumVideos[0].top - quantumVideos[1].top) <= 1
-          : quantumVideos[1].top >= quantumVideos[0].bottom - 1);
-      const quantumVideoAspectCorrect =
-        quantumVideos.length === 2 &&
-        quantumVideos.every(
-          (video) => Math.abs(video.width / video.height - 16 / 9) <= 0.02,
-        );
+      const heroActionsLargeEnough = [
+        ...document.querySelectorAll(".hero__action"),
+      ].every((element) => element.getBoundingClientRect().height >= 44);
+      const applicationItems = document.querySelectorAll(
+        ".application-list > li",
+      ).length;
+      const marketplaceSteps = document.querySelectorAll(
+        ".marketplace-flow ol > li",
+      ).length;
 
       const impactMaps = [
         ...document.querySelectorAll(".impact-proof__map img"),
@@ -217,19 +212,8 @@ try {
         (window.innerWidth <= 640
           ? impactMapRects[1].top >= impactMapRects[0].bottom - 1
           : Math.abs(impactMapRects[0].top - impactMapRects[1].top) <= 1);
-      const explorer = document
-        .querySelector(".corridor-explorer")
-        ?.getBoundingClientRect();
-      const explorerWithinViewport = explorer
-        ? explorer.left >= -1 && explorer.right <= window.innerWidth + 1
-        : false;
-      const explorerTargetsLargeEnough = [
-        ...document.querySelectorAll(
-          ".corridor-explorer button, .corridor-explorer input",
-        ),
-      ].every((element) => element.getBoundingClientRect().height >= 44);
-
       return {
+        applicationItems,
         bottomDepthFixed:
           depth &&
           depthElement &&
@@ -243,14 +227,12 @@ try {
         impactMapLayoutCorrect,
         impactMapPairingCorrect,
         impactMaps,
-        explorerTargetsLargeEnough,
-        explorerWithinViewport,
+        heroActionsLargeEnough,
         criticalBodyTooSmall,
         importantTextTooSmall,
         mediaPairMismatch,
         navigationTooSmall,
-        quantumVideoAspectCorrect,
-        quantumVideoLayoutCorrect,
+        marketplaceSteps,
         systemCopyOverlap: overlap,
         technicalTextTooSmall,
       };
@@ -262,15 +244,14 @@ try {
       layout.importantTextTooSmall ||
       layout.mediaPairMismatch ||
       layout.navigationTooSmall ||
-      !layout.quantumVideoAspectCorrect ||
-      !layout.quantumVideoLayoutCorrect ||
+      !layout.heroActionsLargeEnough ||
+      layout.applicationItems !== 3 ||
+      layout.marketplaceSteps !== 4 ||
       layout.systemCopyOverlap ||
       layout.technicalTextTooSmall ||
       !layout.impactMapPairingCorrect ||
       !layout.impactMapLabelsCorrect ||
       !layout.impactMapLayoutCorrect ||
-      !layout.explorerTargetsLargeEnough ||
-      !layout.explorerWithinViewport ||
       !layout.bottomDepthFixed ||
       !layout.footerSafeSpace
     ) {
@@ -286,15 +267,12 @@ try {
 
     if (captureScreenshots) {
       await page
-        .locator(".corridor-explorer")
-        .evaluate((element) => element.scrollIntoView({ block: "start" }));
-      await page.waitForTimeout(100);
-      await page
         .screenshot({
           path: path.join(outputDirectory, `${width}x${height}.jpg`),
           type: "jpeg",
           quality: 76,
           animations: "disabled",
+          fullPage: true,
         })
         .catch((error) => {
           console.warn(

@@ -33,7 +33,7 @@ export interface DemoWorldFeature {
 }
 
 export type DemoViewMode = "bev" | "perspective";
-export type DemoCoordinateFrame = "sensor" | "body" | "enu" | "worldgraph";
+export type DemoCoordinateFrame = "body" | "enu" | "worldgraph";
 export type DemoSystemMode = "replay" | "campaign";
 export interface DemoBehaviorEvent {
   event_type: string;

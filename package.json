@@ -1,7 +1,7 @@
 {
   "name": "qvet-depin",
   "version": "1.0.0",
-  "description": "QVET (Quantum Verse Elevated Traffic) - DePIN Edge AI, Solana Protocol & Corridor Operations Console",
+  "description": "QVET radar-powered physical intelligence for autonomous mobility and transportation infrastructure",
   "private": true,
   "type": "module",
   "scripts": {
@@ -23,8 +23,11 @@
   },
   "keywords": [
     "qvet",
-    "traffic",
-    "infrastructure"
+    "physical-ai",
+    "radar",
+    "autonomous-mobility",
+    "traffic-infrastructure",
+    "solana"
   ],
   "license": "UNLICENSED",
   "engines": {
@@ -39,9 +42,9 @@
     "maplibre-gl": "6.13.0",
     "next": "16.2.10",
     "ogl": "^1.0.11",
-    "react": "19.2.7",
-    "react-dom": "19.2.7",
-    "three": "0.185.1"
+    "react": "19.2.8",
+    "react-dom": "19.2.8",
+    "three": "0.182.0"
   },
   "devDependencies": {
     "@gltf-transform/cli": "4.4.1",
@@ -51,7 +54,7 @@
     "@types/node": "26.1.1",
     "@types/react": "19.2.17",
     "@types/react-dom": "19.2.3",
-    "@types/three": "0.185.1",
+    "@types/three": "0.182.0",
     "eslint": "9.39.5",
     "eslint-config-next": "16.2.10",
     "prettier": "3.9.5",

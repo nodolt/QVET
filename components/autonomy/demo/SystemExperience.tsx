@@ -127,7 +127,6 @@ export function SystemExperience({
                 <div role="group" aria-label="Coordinate frame">
                   {(
                     [
-                      ["sensor", "Radar raw"],
                       ["body", "Vehicle 360"],
                       ["enu", "Road frame"],
                       ["worldgraph", "WorldGraph"],

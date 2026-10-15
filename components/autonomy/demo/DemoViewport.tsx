@@ -118,25 +118,18 @@ function Scene({
         />
       )}
 
-      {coordinateFrame === "sensor" && <SensorFrame frame={frame} />}
-
-      {coordinateFrame !== "sensor" && (
-        <group
-          position={[sceneEast, 0.55, -sceneNorth]}
-          rotation={[0, -sceneYaw, 0]}
-        >
-          <Vehicle
-            ghosted={coordinateFrame === "worldgraph"}
-            showSensorMounts
-          />
-          <SensorCoverageEnvelope
-            timeSeconds={timeSeconds}
-            localScale={isLocalFrame ? 1 : 0.2}
-          />
-          {coordinateFrame === "body" && <BodyFrameAxes />}
-          {showLiveReturns && frame && <RadarReturns frame={frame} />}
-        </group>
-      )}
+      <group
+        position={[sceneEast, 0.55, -sceneNorth]}
+        rotation={[0, -sceneYaw, 0]}
+      >
+        <Vehicle ghosted={coordinateFrame === "worldgraph"} showSensorMounts />
+        <SensorCoverageEnvelope
+          timeSeconds={timeSeconds}
+          localScale={isLocalFrame ? 1 : 0.2}
+        />
+        {coordinateFrame === "body" && <BodyFrameAxes />}
+        {showLiveReturns && frame && <RadarReturns frame={frame} />}
+      </group>
 
       {viewMode === "bev" ? (
         <OrthographicCamera
@@ -171,38 +164,6 @@ function Scene({
         target={cameraTarget}
       />
     </>
-  );
-}
-
-function SensorFrame({
-  frame,
-}: {
-  readonly frame: DemoRadarFrame | undefined;
-}) {
-  return (
-    <group position={[0, 0.48, 0]}>
-      <mesh rotation={[0, 0, Math.PI / 2]}>
-        <cylinderGeometry args={[0.32, 0.32, 0.9, 20]} />
-        <meshStandardMaterial color="#e7e3da" roughness={0.42} />
-      </mesh>
-      {[10, 20, 30, 40].map((radius) => (
-        <mesh key={radius} rotation={[-Math.PI / 2, 0, 0]}>
-          <ringGeometry args={[radius - 0.045, radius, 72]} />
-          <meshBasicMaterial color="#52616b" transparent opacity={0.52} />
-        </mesh>
-      ))}
-      {[0, Math.PI / 2, Math.PI, (Math.PI * 3) / 2].map((rotation) => (
-        <mesh
-          key={rotation}
-          rotation={[-Math.PI / 2, 0, rotation]}
-          position={[0, -0.42, 0]}
-        >
-          <ringGeometry args={[2, 38, 40, 1, -Math.PI / 4, Math.PI / 2]} />
-          <meshBasicMaterial color="#61b9ad" transparent opacity={0.075} />
-        </mesh>
-      ))}
-      {frame && <RadarReturns frame={frame} />}
-    </group>
   );
 }
 
@@ -453,7 +414,7 @@ export function DemoViewport(props: DemoViewportProps) {
         <Scene {...props} />
       </Canvas>
       <div className="autonomy-demo__viewport-label">
-        <span>76-81 GHZ FMCW</span>
+        <span>MILLIMETER-WAVE RADAR</span>
         <span>{coordinateFrameLabel(props.coordinateFrame)}</span>
         <span>
           {props.viewMode === "bev" ? "ORTHOGRAPHIC BEV" : "PERSPECTIVE 3D"}
@@ -491,16 +452,12 @@ function radarPointRadius(powerDb: number | null): number {
 }
 
 function coordinateFrameLabel(frame: DemoCoordinateFrame): string {
-  if (frame === "sensor") return "SENSOR POLAR / RAW";
   if (frame === "body") return "BODY CARTESIAN / METERS";
   if (frame === "enu") return "LOCAL ENU / EGO COMPENSATED";
   return "PERSISTENT WORLDGRAPH";
 }
 
 function coordinateFrameDescription(frame: DemoCoordinateFrame): string {
-  if (frame === "sensor") {
-    return "Raw range and Doppler returns around the active radar arrangement.";
-  }
   if (frame === "body") {
     return "Detections resolved against the vehicle axes and sensor mounts.";
   }

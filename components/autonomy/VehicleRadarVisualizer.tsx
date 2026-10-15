@@ -419,7 +419,7 @@ export function VehicleRadarVisualizer() {
             ref={canvasRef}
             className="autonomy-canvas"
             role="img"
-            aria-label="Interactive 76-81 GHz mobile radar corridor visualizer"
+            aria-label="Interactive mobile radar corridor visualizer"
           >
             Bird&apos;s-eye replay of the local ENU trajectory, twelve
             persistent radar landmarks, and ego-motion Doppler returns.
@@ -528,7 +528,7 @@ export function VehicleRadarVisualizer() {
               <dt className="mono-label">FMCW SENSOR STATUS</dt>
               <dd>
                 <span className="text-nominal">
-                  Front 77 GHz Transceiver Active
+                  Front radar transceiver active
                 </span>
                 <br />
                 <span className="mono-label">
