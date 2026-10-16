@@ -17,7 +17,7 @@ export function AutonomyStatusDisclaimer() {
         <p>{status.body}</p>
       </div>
       <div className="autonomy-marketing-footer__contact">
-        <p className="mono-label">Autonomy, fleet, and mapping partnerships</p>
+        <p className="mono-label">QVET Autonomy application</p>
         <a href="mailto:contact@qvet.ai">contact@qvet.ai</a>
         <div>
           <a

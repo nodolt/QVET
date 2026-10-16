@@ -40,7 +40,7 @@ export function AutonomyNavigation() {
             height={78}
             priority
           />
-          <span className="mono-label">Autonomy</span>
+          <span className="mono-label">Autonomy application</span>
         </Link>
 
         <button
@@ -56,7 +56,7 @@ export function AutonomyNavigation() {
         <nav
           className="autonomy-marketing-nav__links"
           id="autonomy-marketing-navigation"
-          aria-label="Autonomous mobility"
+          aria-label="QVET Autonomy application"
         >
           {links.map((link) => (
             <a

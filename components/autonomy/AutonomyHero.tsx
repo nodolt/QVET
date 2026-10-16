@@ -25,13 +25,12 @@ export function AutonomyHero() {
 
       <figure className="autonomy-marketing-hero__media">
         <Image
-          src="/visual-01.jpg"
-          alt="An urban intersection at night with vehicles and pedestrians moving through several approaches."
+          src="/media/autonomy/fusion-hero.webp"
+          alt="Daylight street scene with vehicles, pedestrians, tracked objects, and sparse spatial returns."
           fill
           priority
-          sizes="(max-width: 900px) 100vw, 52vw"
+          sizes="(max-width: 900px) calc(100vw - 3rem), 34vw"
         />
-        <figcaption className="mono-label">Urban operating context</figcaption>
       </figure>
     </section>
   );

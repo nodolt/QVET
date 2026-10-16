@@ -1,13 +1,13 @@
 export const autonomyContent = {
   metadata: {
-    title: "QVET Autonomy | Radar-powered environment intelligence",
+    title: "QVET Autonomy | Environment intelligence for moving systems",
     description:
-      "QVET Autonomy converts synchronized mobile radar, GNSS, and IMU observations into versioned WorldGraph products for autonomous mobility teams.",
+      "QVET Autonomy converts synchronized mobile observations into versioned WorldGraph products for autonomous mobility, mapping, and robotics teams.",
   },
   hero: {
-    eyebrow: "QVET Autonomy",
+    eyebrow: "QVET platform application / Autonomy",
     headline: "A living view of the road.",
-    body: "Vehicle-mounted millimeter-wave radar captures changing street environments. QVET Cloud turns synchronized radar, GNSS, and IMU observations into machine-readable WorldGraph products for AV, robotaxi, mapping, and delivery teams.",
+    body: "Vehicle-mounted sensing captures changing street environments. QVET Cloud turns synchronized observations into machine-readable WorldGraph products for AV, robotaxi, mapping, and delivery teams.",
     note: "Solana coordinates customer-funded mapping missions and contributor payments. Environment data stays off-chain.",
   },
   outputs: {
@@ -18,7 +18,7 @@ export const autonomyContent = {
       {
         label: "Spatial structure",
         detail:
-          "Road edges, curbs, barriers, and persistent radar landmarks in a local ENU coordinate frame.",
+          "Road edges, curbs, barriers, and persistent physical landmarks in a local ENU coordinate frame.",
       },
       {
         label: "Change and freshness",
@@ -44,12 +44,12 @@ export const autonomyContent = {
       {
         label: "Fleet sensing",
         detail:
-          "A mobile pod timestamps radar, GNSS, and IMU data and uploads encrypted capture chunks.",
+          "A mobile pod timestamps synchronized sensor and pose data and uploads encrypted capture chunks.",
       },
       {
         label: "Cloud processing",
         detail:
-          "QVET aligns each radar frame with vehicle pose, accounts for ego motion, and separates moving objects from persistent returns.",
+          "QVET aligns each observation with vehicle pose, accounts for ego motion, and separates moving objects from persistent returns.",
       },
       {
         label: "WorldGraph",

@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 
+import { AutonomyCaptureSection } from "@/components/autonomy/AutonomyCaptureSection";
+import { AutonomyCredentials } from "@/components/autonomy/AutonomyCredentials";
 import { AutonomyHero } from "@/components/autonomy/AutonomyHero";
 import { AutonomyMarketplaceSection } from "@/components/autonomy/AutonomyMarketplaceSection";
 import { AutonomyNavigation } from "@/components/autonomy/AutonomyNavigation";
@@ -24,6 +26,8 @@ export default function AutonomyPage() {
       <AutonomyNavigation />
       <main id="main-content">
         <AutonomyHero />
+        <AutonomyCredentials />
+        <AutonomyCaptureSection />
         <AutonomyProductStory />
         <AutonomyMarketplaceSection />
       </main>

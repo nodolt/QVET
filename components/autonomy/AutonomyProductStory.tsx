@@ -73,7 +73,7 @@ export function AutonomyProductStory() {
           <figure>
             <Image
               src="/visual-02.jpg"
-              alt="Illustrative compact radar electronics module."
+              alt="Illustrative compact mobile sensing module."
               fill
               sizes="(max-width: 900px) 100vw, 42vw"
             />
