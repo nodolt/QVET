@@ -15,9 +15,6 @@ export function SystemOverviewSection() {
     >
       <div className="section-rule">
         <p className="eyebrow">{systemOverview.eyebrow}</p>
-        <p className="mono-label" aria-hidden="true">
-          04 / 10
-        </p>
       </div>
 
       <div className="system-overview__composition editorial-grid">

@@ -16,9 +16,6 @@ export function CommercialProofSection() {
     >
       <div className="section-rule">
         <p className="eyebrow">{commercialProof.eyebrow}</p>
-        <p className="mono-label" aria-hidden="true">
-          02 / 10
-        </p>
       </div>
 
       <div className="commercial-proof__intro editorial-grid">
@@ -33,7 +30,7 @@ export function CommercialProofSection() {
       <Reveal>
         <dl
           className="proof-row commercial-proof__metrics"
-          aria-label="Commercial proof figures"
+          aria-label="Commercial figures"
         >
           {commercialProof.metrics.map((metric) => (
             <div key={metric.label}>

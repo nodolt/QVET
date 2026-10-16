@@ -16,9 +16,6 @@ export function ContactFooter() {
         <div className="contact-footer__lead editorial-grid">
           <div className="section-rule contact-footer__rule">
             <p className="eyebrow">{contact.eyebrow}</p>
-            <p className="mono-label" aria-hidden="true">
-              10 / 10
-            </p>
           </div>
           <Reveal className="contact-footer__headline" variant="heading">
             <h2>{contact.headline}</h2>

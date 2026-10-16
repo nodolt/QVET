@@ -162,6 +162,44 @@ export function Hero() {
             </span>
           ))}
         </h1>
+        <div
+          className="hero__partner-line"
+          aria-label="QVET backing and technology partners"
+        >
+          {siteContent.hero.partnerGroups.map((group) => (
+            <div className="hero__partner-group" key={group.label}>
+              <span className="mono-label">{group.label}</span>
+              <div className="hero__partner-logos">
+                {group.logos.map((logo) => {
+                  const showName =
+                    logo.name === "Superteam Georgia" || logo.name === "Rashi";
+
+                  return (
+                    <span
+                      className="hero__partner-mark"
+                      data-label={showName ? logo.name : undefined}
+                      title={showName ? logo.name : undefined}
+                      key={logo.name}
+                    >
+                      <Image
+                        className="hero__partner-logo"
+                        data-invert={
+                          logo.name === "Plug and Play" || logo.name === "Rashi"
+                            ? "true"
+                            : undefined
+                        }
+                        src={logo.src}
+                        alt={`${logo.name} logo`}
+                        width={logo.width}
+                        height={logo.height}
+                      />
+                    </span>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+        </div>
         <div className="hero__aside">
           <p className="hero__supporting">{siteContent.hero.supporting}</p>
           <div className="hero__actions" aria-label="Explore QVET">
@@ -177,19 +215,26 @@ export function Hero() {
             ))}
           </div>
           <div className="hero__network-note">
-            <Image
-              src="/solana-logo-mark.svg"
-              alt=""
-              width={34}
-              height={29}
-              aria-hidden="true"
-            />
+            <div className="hero__network-marks" aria-label="QVET and Solana">
+              <Image
+                src="/media/brand/qvet-symbol.png"
+                alt=""
+                width={30}
+                height={30}
+                aria-hidden="true"
+              />
+              <span aria-hidden="true">⨯</span>
+              <Image
+                src="/solana-logo-mark.svg"
+                alt=""
+                width={30}
+                height={30}
+                aria-hidden="true"
+              />
+            </div>
             <p>{siteContent.hero.networkLine}</p>
           </div>
         </div>
-        <p className="hero__brand-line mono-label">
-          {siteContent.hero.brandLine}
-        </p>
       </div>
 
       {videoState === "blocked" ? (

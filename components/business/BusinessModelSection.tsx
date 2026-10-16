@@ -13,9 +13,6 @@ export function BusinessModelSection() {
     >
       <div className="section-rule">
         <p className="eyebrow">{businessModel.eyebrow}</p>
-        <p className="mono-label" aria-hidden="true">
-          09 / 10
-        </p>
       </div>
 
       <div className="business-model__intro editorial-grid">

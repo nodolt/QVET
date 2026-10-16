@@ -1,3 +1,5 @@
+import Link from "next/link";
+
 import { siteContent } from "@/content/site-content";
 
 import { Reveal } from "../shared/Reveal";
@@ -13,9 +15,6 @@ export function DifferenceSection() {
     >
       <div className="section-rule">
         <p className="eyebrow">{difference.eyebrow}</p>
-        <p className="mono-label" aria-hidden="true">
-          08 / 10
-        </p>
       </div>
 
       <div className="difference-section__intro editorial-grid">
@@ -28,37 +27,32 @@ export function DifferenceSection() {
       </div>
 
       <Reveal variant="media">
-        <div className="difference-table-wrap">
-          <table className="difference-table">
-            <caption className="visually-hidden">
-              {difference.tableCaption}
-            </caption>
-            <thead>
-              <tr>
-                {difference.columns.map((column) => (
-                  <th key={column} scope="col" className="mono-label">
-                    {column}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {difference.rows.map((row) => (
-                <tr
-                  key={row.system}
-                  data-highlight={row.highlight || undefined}
-                >
-                  <th scope="row">{row.system}</th>
-                  <td>{row.sensing}</td>
-                  <td>{row.data}</td>
-                  <td>{row.decision}</td>
-                  <td>{row.coordination}</td>
-                  <td>{row.deployment}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <ol className="platform-chain" aria-label="QVET intelligence path">
+          {difference.stages.map((stage, index) => (
+            <li key={stage.label}>
+              <span className="mono-label">
+                {String(index + 1).padStart(2, "0")}
+              </span>
+              <h3>{stage.label}</h3>
+              <p>{stage.detail}</p>
+            </li>
+          ))}
+        </ol>
+      </Reveal>
+
+      <Reveal className="platform-outcomes" delay={0.04}>
+        <p className="eyebrow">Application outputs</p>
+        <dl>
+          {difference.outcomes.map((outcome) => (
+            <div key={outcome.context}>
+              <dt>{outcome.context}</dt>
+              <dd>{outcome.output}</dd>
+              {outcome.route ? (
+                <Link href={outcome.route}>View this application</Link>
+              ) : null}
+            </div>
+          ))}
+        </dl>
       </Reveal>
     </section>
   );

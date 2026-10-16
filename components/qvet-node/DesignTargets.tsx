@@ -107,7 +107,7 @@ export function DesignTargets({ label, specs }: DesignTargetsProps) {
   return (
     <div className="node-specs-block">
       <p className="eyebrow">{label}</p>
-      <div className="node-specs" aria-label="QVET Node design targets">
+      <div className="node-specs" aria-label="QVET platform design principles">
         {rows.map((row) => (
           <ul
             className="node-specs__row"

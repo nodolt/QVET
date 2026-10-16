@@ -17,9 +17,6 @@ export function QuantumVerseSection() {
     >
       <div className="section-rule">
         <p className="eyebrow">{quantumVerse.eyebrow}</p>
-        <p className="mono-label" aria-hidden="true">
-          05 / 10
-        </p>
       </div>
 
       <div className="system-section__intro editorial-grid">
@@ -77,15 +74,15 @@ export function QuantumVerseSection() {
             {quantumVerse.marketplace.note}
           </p>
           <Link href="/autonomy" className="marketplace-flow__link">
-            Explore autonomous mobility
+            Explore the autonomy application
           </Link>
         </Reveal>
       </div>
 
       <div className="quantum-evidence">
         <Reveal className="quantum-evidence__copy" variant="heading">
-          <p className="eyebrow">Traffic perception</p>
-          <h3>See the state Quantum Verse reads.</h3>
+          <p className="eyebrow">Traffic application</p>
+          <h3>One example: coordinated traffic state.</h3>
         </Reveal>
         <Reveal
           className="quantum-evidence__media"

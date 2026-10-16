@@ -14,9 +14,6 @@ export function ImpactProof() {
     >
       <div className="section-rule">
         <p className="eyebrow">{benchmark.eyebrow}</p>
-        <p className="mono-label" aria-hidden="true">
-          07 / 10
-        </p>
       </div>
 
       <div className="impact-proof__composition editorial-grid">
@@ -26,34 +23,6 @@ export function ImpactProof() {
           </Reveal>
           <Reveal className="impact-proof__body" delay={0.06}>
             <p>{benchmark.body}</p>
-          </Reveal>
-
-          <Reveal className="impact-proof__variables" delay={0.08}>
-            <ul aria-label="Benchmark variables">
-              {benchmark.variables.map((variable, index) => (
-                <li
-                  key={variable}
-                  data-changed={
-                    index === benchmark.variables.length - 1 || undefined
-                  }
-                >
-                  {variable}
-                </li>
-              ))}
-            </ul>
-          </Reveal>
-
-          <Reveal className="impact-proof__support" delay={0.1}>
-            <details className="impact-proof__method">
-              <summary>
-                <span>{benchmark.methodology.title}</span>
-                <span
-                  className="impact-proof__method-hint"
-                  aria-hidden="true"
-                />
-              </summary>
-              <p>{benchmark.methodology.body}</p>
-            </details>
           </Reveal>
         </div>
 

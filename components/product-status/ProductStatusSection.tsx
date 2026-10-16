@@ -17,9 +17,6 @@ export function ProductStatusSection() {
     >
       <div className="section-rule">
         <p className="eyebrow">{productStatus.eyebrow}</p>
-        <p className="mono-label" aria-hidden="true">
-          06 / 10
-        </p>
       </div>
 
       <Reveal className="product-status__heading" variant="heading">

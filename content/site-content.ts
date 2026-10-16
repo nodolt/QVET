@@ -7,6 +7,8 @@ export type ApplicationPoint = {
   label: string;
   detail: string;
   status: string;
+  route?: string;
+  action?: string;
 };
 
 export type SystemStep = {
@@ -29,14 +31,15 @@ export type TrlLevel = {
   status: "complete" | "current" | "next" | "target" | "upcoming";
 };
 
-export type ComparisonRow = {
-  system: string;
-  sensing: string;
-  data: string;
-  decision: string;
-  coordination: string;
-  deployment: string;
-  highlight?: boolean;
+export type PlatformStage = {
+  label: string;
+  detail: string;
+};
+
+export type PlatformOutcome = {
+  context: string;
+  output: string;
+  route?: string;
 };
 
 export type PartnerLogo = {
@@ -71,45 +74,84 @@ export type ContactCard = {
 
 export const siteContent = {
   metadata: {
-    title: "QVET | Radar-powered physical intelligence",
+    title: "QVET | Environmental intelligence for the physical world",
     description:
-      "QVET turns radar observations into environment intelligence for autonomous mobility and transport infrastructure, with Solana-based USDC mapping missions.",
+      "QVET turns physical-world change into usable intelligence for machines, infrastructure, and operators, with edge AI, WorldGraph, and Solana-backed coordination.",
     keywords: [
       "physical AI",
       "environment intelligence",
-      "autonomous mobility mapping",
-      "radar sensing",
+      "environmental intelligence",
       "WorldGraph",
-      "traffic intelligence",
-      "Solana mapping marketplace",
+      "edge intelligence",
+      "autonomous systems",
+      "intelligent infrastructure",
+      "Solana DePIN",
     ],
   },
   navigation: [
-    { label: "Autonomous mobility", href: "/autonomy" },
+    { label: "Platform", href: "#system-overview" },
     { label: "Applications", href: "#applications" },
-    { label: "Technology", href: "#system-overview" },
     { label: "Status", href: "#product-status" },
-    { label: "Benchmark", href: "#benchmark" },
+    { label: "Traffic", href: "#benchmark" },
     { label: "Contact", href: "#contact" },
   ],
   hero: {
-    eyebrow: "Radar sensing / Physical AI / WorldGraph",
+    eyebrow: "Environmental intelligence / Physical AI / Verifiable networks",
     headline: "Intelligence for a world in motion",
     headlineLines: ["Intelligence for", "a world in motion"] as const,
     supporting:
-      "QVET turns radar observations into useful environment intelligence for autonomous machines and transport infrastructure.",
-    brandLine: "Sense movement. Understand change.",
+      "QVET observes change in the physical world and turns it into usable state for machines, infrastructure, and operators.",
     networkLine:
-      "Solana powers customer-funded mapping missions and contributor settlement.",
+      "Solana provides shared verification, programmable funding, and settlement where distributed participation matters.",
     actions: [
-      { label: "Explore the technology", href: "#system-overview" },
-      { label: "Autonomous mobility", href: "/autonomy" },
+      { label: "Explore the platform", href: "#system-overview" },
+      { label: "View applications", href: "#applications" },
     ],
+    partnerGroups: [
+      {
+        label: "Backed by",
+        logos: [
+          {
+            src: "/media/partners/plug-and-play.png",
+            name: "Plug and Play",
+            role: "Backer",
+            width: 3602,
+            height: 680,
+          },
+          {
+            src: "/media/partners/Astana-Hub.png",
+            name: "Astana Hub",
+            role: "CEME program backer",
+            width: 1680,
+            height: 447,
+          },
+          {
+            src: "/media/partners/superteam-georgia.webp",
+            name: "Superteam Georgia",
+            role: "Selected program backer",
+            width: 400,
+            height: 400,
+          },
+        ],
+      },
+      {
+        label: "Powered by",
+        logos: [
+          {
+            src: "/media/partners/rashi.svg",
+            name: "Rashi",
+            role: "Technology partner",
+            width: 622,
+            height: 311,
+          },
+        ],
+      },
+    ] satisfies PartnerGroup[],
   },
   commercialProof: {
-    eyebrow: "Commercial proof",
-    headline: "Demand grounded in transport operations.",
-    body: "A paid municipal contract anchors QVET's traffic program. Signed LOIs show additional potential demand while hardware and field validation continue.",
+    eyebrow: "Commercial work",
+    headline: "A platform grounded in real operations.",
+    body: "QVET's first commercial program is in municipal transport. That work provides a practical foundation for a broader environmental intelligence platform while additional applications progress through validation.",
     metrics: [
       { value: "$140,000", label: "Paid municipal contract value" },
       { value: "6", label: "Signed LOIs" },
@@ -152,74 +194,138 @@ export const siteContent = {
   editorial: {
     eyebrow: "The problem",
     statement:
-      "The physical world changes faster than most maps and control systems.",
+      "Digital systems lose value when their view of the physical world goes stale.",
     primary:
-      "Road geometry, traffic pressure, movement patterns, and physical hazards do not stay fixed. Machines and infrastructure need a current view of what is happening around them.",
+      "Geometry changes. Movement shifts. Hazards appear. QVET creates current, machine-readable state for systems that need to understand and respond to those changes.",
     imageAlt:
       "An urban intersection at night with vehicles and pedestrians moving through several approaches.",
     applications: [
       {
-        label: "Autonomous mobility",
+        label: "Moving machines",
         detail:
-          "Fresh spatial features, road-change signals, and movement patterns for AV, robotaxi, mapping, and delivery systems.",
-        status: "Primary product direction",
+          "Fresh spatial features, change signals, and movement patterns for autonomous vehicles, mapping systems, and field robotics.",
+        status: "Autonomy application",
+        route: "/autonomy",
+        action: "Explore autonomy",
       },
       {
-        label: "Traffic intelligence",
+        label: "Managed infrastructure",
         detail:
-          "Roadside sensing and local decision support for existing signal infrastructure and coordinated corridors.",
-        status: "Existing program",
+          "Local awareness, decision support, and coordination for transport networks and other distributed physical assets.",
+        status: "Operational application",
       },
       {
-        label: "Rail and infrastructure",
+        label: "Monitored corridors",
         detail:
-          "Exploratory use of radar sensing for monitored transport environments, subject to field validation.",
-        status: "Exploratory",
+          "Exploratory direction for rail, logistics, and other long corridors: onboard sensing plus wayside units at curves, tunnels, and crossings, where line of sight ends before a vehicle can stop.",
+        status: "Exploratory application",
       },
     ] satisfies ApplicationPoint[],
+    conditionExplorer: {
+      eyebrow: "Condition sequences",
+      introduction:
+        "Switch between the supplied capture sequences to compare what remains usable as optical visibility changes.",
+      conditions: [
+        {
+          id: "visible",
+          label: "Camera visible",
+          media: [
+            {
+              label: "Road view",
+              alt: "Road traffic moving through clear daytime conditions with visible vehicles and lane context.",
+              motionSrc: "/media/environment/camera-visible-wide.webp",
+              posterSrc: "/media/environment/camera-visible-wide-poster.webp",
+            },
+            {
+              label: "Multi-sensor view",
+              alt: "Multi-sensor road sequence in clear conditions with visible scene context and radar returns.",
+              motionSrc: "/media/environment/camera-visible-multisensor.webp",
+              posterSrc:
+                "/media/environment/camera-visible-multisensor-poster.webp",
+            },
+          ],
+        },
+        {
+          id: "degraded",
+          label: "Partially degraded",
+          media: [
+            {
+              label: "Mixed visibility",
+              alt: "Road sequence with partially degraded optical visibility and persistent spatial returns.",
+              motionSrc: "/media/environment/weather-degraded.webp",
+              posterSrc: "/media/environment/weather-degraded-poster.webp",
+            },
+          ],
+        },
+        {
+          id: "obscured",
+          label: "Camera obscured",
+          media: [
+            {
+              label: "Road view",
+              alt: "Road sequence where weather obscures the optical scene while detected movement remains represented.",
+              motionSrc: "/media/environment/camera-obscured-wide.webp",
+              posterSrc: "/media/environment/camera-obscured-wide-poster.webp",
+            },
+            {
+              label: "Multi-sensor view",
+              alt: "Multi-sensor sequence where camera visibility is obscured and radar returns remain available.",
+              motionSrc: "/media/environment/camera-obscured-multisensor.webp",
+              posterSrc:
+                "/media/environment/camera-obscured-multisensor-poster.webp",
+            },
+          ],
+        },
+      ] as const,
+    },
   },
   systemOverview: {
     eyebrow: "The QVET system",
-    headline: "Hardware that senses. Intelligence that understands.",
-    body: "QVET combines millimeter-wave radar with edge and cloud software. Roadside nodes support traffic perception and local control. Mobile sensing is a separate hardware path for building fresh environment intelligence from moving fleets.",
+    headline: "One intelligence layer across changing environments.",
+    body: "QVET combines distributed sensing, edge processing, and cloud intelligence. The same foundation can support immediate local decisions or produce versioned environment data for other machines and operating systems.",
     platforms: [
       {
-        label: "Roadside node",
+        label: "Observe",
         detail:
-          "Multi-radar perception, edge processing, and controlled integration with existing traffic infrastructure.",
+          "Fixed and mobile nodes capture movement and physical change without depending on one operating context.",
       },
       {
-        label: "Mobile sensing pod",
+        label: "Understand",
         detail:
-          "A separate vehicle-mounted architecture for synchronized radar, GNSS, and IMU capture. The roadside enclosure shown here is not the mobile pod.",
+          "Quantum Verse resolves observations into local state, persistent features, and coordinated decisions.",
+      },
+      {
+        label: "Use",
+        detail:
+          "Outputs reach controllers, machine APIs, WorldGraph products, and verifiable network workflows.",
       },
     ] satisfies SystemStep[],
     model: {
-      caption: "QVET roadside node concept",
+      caption: "QVET fixed-node hardware concept",
       interactionHint: "Drag to rotate. Use controls to zoom.",
       loading: "Preparing product model",
       unavailable:
-        "The interactive model is unavailable on this device. This static view shows the QVET roadside node concept.",
+        "The interactive model is unavailable on this device. This static view shows one QVET fixed-node hardware concept.",
     },
   },
   productStatus: {
     eyebrow: "Product status",
-    headline: "Software built. Hardware validation in progress.",
-    readinessKicker: "Our technology readiness level",
+    headline: "Working software. Hardware validation in progress.",
+    readinessKicker: "Roadside program readiness",
     readinessIntro:
-      "Technology Readiness Levels (TRL) measure how mature a technology is, from basic research through operational deployment.",
+      "The TRL marker below tracks the roadside traffic program. Mobile environment intelligence has a separate capture, replay, and field-validation path.",
     currentTrl: 5,
     targetTrl: 9,
     evidence: [
       {
         label: "Built",
         detail:
-          "Deterministic traffic simulation, autonomy capture and replay, WorldGraph generation, and Solana marketplace code.",
+          "Deterministic simulation, sensor capture and replay, WorldGraph generation, edge coordination, and Solana marketplace code.",
       },
       {
         label: "Validating",
         detail:
-          "The traffic program is at TRL 5. Multi-radar hardware and field interfaces are moving through representative testing.",
+          "The roadside traffic program is at TRL 5. Hardware and field interfaces are moving through representative testing.",
       },
       {
         label: "Next",
@@ -319,23 +425,19 @@ export const siteContent = {
         status: "target",
       },
     ] satisfies TrlLevel[],
-    targetsLabel: "Technical design targets",
+    targetsLabel: "Platform design principles",
     specs: [
-      { id: "coverage", label: "Broad-angle multi-radar coverage" },
-      {
-        id: "range",
-        label: "Vehicle detection under suitable conditions",
-        value: "Up to 300 m",
-      },
-      { id: "accuracy", label: "Distance accuracy", value: "≤0.2 m" },
-      { id: "altitude", label: "Stable altitude output", value: "≤40 m" },
-      { id: "targets", label: "Simultaneous tracked objects", value: "≥64" },
-      { id: "waterproof", label: "Enclosure rating", value: "IP68" },
-      { id: "weather", label: "Outdoor continuous operation" },
+      { id: "coverage", label: "Distributed physical sensing" },
+      { id: "range", label: "Local response where timing matters" },
+      { id: "accuracy", label: "Versioned environment state" },
+      { id: "altitude", label: "Edge and cloud processing" },
+      { id: "targets", label: "Interoperable machine outputs" },
+      { id: "waterproof", label: "Privacy-conscious data handling" },
+      { id: "weather", label: "Verifiable network coordination" },
     ] satisfies NodeSpec[],
     prototype: {
-      headline: "From traffic state to coordinated action",
-      body: "A synchronized view of radar-derived state, neighboring context, and a safe coordinated response.",
+      headline: "From observed state to coordinated action",
+      body: "Traffic coordination is one working application of the platform: local state, neighboring context, and a safe response remain synchronized.",
       accessibleLabel:
         "AI-generated prototype visualization of the QVET sensing and decision concept.",
       imageAlt:
@@ -351,18 +453,18 @@ export const siteContent = {
   },
   quantumVerse: {
     eyebrow: "Quantum Verse",
-    headline: "From signals to useful decisions.",
-    body: "Quantum Verse turns radar-derived state into actions and machine-readable environment products. The computation stays close to the job it serves.",
+    headline: "One intelligence system. Different operating loops.",
+    body: "Quantum Verse turns physical observations into local actions or machine-readable environment products. Each workload runs where its timing, safety, and scale require.",
     modes: [
       {
-        label: "At the edge",
+        label: "Time-critical edge",
         detail:
-          "Traffic nodes estimate pressure and select safe timing proposals locally, without waiting for an on-chain transaction.",
+          "Nodes resolve immediate state and select safe local actions without waiting for a cloud or on-chain round trip.",
       },
       {
-        label: "In the cloud",
+        label: "Environment intelligence cloud",
         detail:
-          "Mobile captures become versioned WorldGraph tiles, freshness signals, and aggregated behavior intelligence.",
+          "Distributed observations become versioned WorldGraph tiles, freshness signals, and aggregated movement intelligence.",
       },
     ],
     marketplace: {
@@ -375,20 +477,13 @@ export const siteContent = {
         "QVET verifies the contribution",
         "USDC is released from escrow",
       ],
-      note: "Radar captures, MCAP sessions, and WorldGraph tiles stay off-chain.",
+      note: "Sensor captures, session records, and WorldGraph tiles stay off-chain.",
     },
   },
   benchmark: {
-    eyebrow: "Same-input simulation benchmark",
-    headline: "Same network. Same demand. Different signal intelligence.",
-    body: "We ran the same simulated corridor twice using identical traffic demand, routes, road geometry, and evaluation time. Only the signal-control method changed.",
-    variables: [
-      "Same network",
-      "Same demand",
-      "Same routes",
-      "Same evaluation period",
-      "Different signal-control method",
-    ],
+    eyebrow: "Traffic intelligence",
+    headline: "Signals that respond as one corridor.",
+    body: "On the same 16-intersection simulation, coordinated control reduced network waiting time and queue pressure against fixed-time signals.",
     maps: {
       without: {
         label: "Fixed-time baseline",
@@ -407,126 +502,116 @@ export const siteContent = {
       value: "34%",
       label: "lower simulated congestion",
       detail:
-        "Measured as lower network waiting time and queue pressure against a fixed-time baseline on the same 16-intersection network, traffic demand, routes, and evaluation period.",
-    },
-    methodology: {
-      title: "View benchmark methodology",
-      body: "Both runs used the same 16-intersection network, traffic volume, routes, and simulation window. Quantum Verse was the only changed variable. It coordinated signal phases using shared traffic state while remaining within predefined timing and safety constraints. Congestion improvement reflects reduced network waiting time and queue pressure relative to the fixed-time baseline. The methodology and result were reviewed by DELTA traffic engineers.",
+        "Same network, demand, routes, and evaluation period. Simulation result, not a field-deployment claim.",
     },
   },
   difference: {
     eyebrow: "Why QVET",
-    headline: "One sensing foundation. Different operational outputs.",
-    body: "QVET combines radar-first observation with edge and cloud processing. It does not replace every sensor or map source. It adds a privacy-conscious RF layer where movement, freshness, and local response matter.",
+    headline: "A complete path from physical change to usable state.",
+    body: "QVET is built as one system across sensing, intelligence, delivery, and verification. Applications use the same foundation without forcing every environment into the same control loop.",
     moats: [
       {
-        label: "Integrated stack",
+        label: "Physical grounding",
         detail:
-          "QVET controls both the sensing layer and the decision layer, reducing dependence on fragmented city data.",
+          "Environment state begins with observations from deployed nodes rather than a static software-only model.",
       },
       {
-        label: "Retrofit deployment",
+        label: "Flexible compute",
         detail:
-          "The system is designed to work with existing traffic-light infrastructure rather than requiring complete signal replacement.",
+          "Time-critical work stays local. Larger spatial and historical workloads run in the cloud.",
       },
       {
-        label: "Two processing paths",
+        label: "Machine-ready outputs",
         detail:
-          "Traffic decisions stay local at the edge, while mobile observations are processed into cloud-delivered environment intelligence.",
+          "The platform delivers actions, versioned spatial products, and standard machine interfaces.",
       },
       {
-        label: "Demand-directed coverage",
+        label: "Verifiable participation",
         detail:
-          "Mapping missions direct contributors toward stale or high-value cells instead of collecting every place at the same rate.",
+          "Solana supports shared identity, funding, proofs, and settlement without placing sensor data on-chain.",
       },
     ] satisfies MoatPoint[],
-    tableCaption: "How common traffic-control system architectures compare",
-    columns: [
-      "System",
-      "Sensing",
-      "Data collection",
-      "Decision model",
-      "Coordination",
-      "Deployment model",
-    ],
-    rows: [
+    stages: [
       {
-        system: "Fixed timing",
-        sensing: "None or basic detection",
-        data: "Minimal",
-        decision: "Preset plans",
-        coordination: "None",
-        deployment: "Low complexity",
+        label: "Observe",
+        detail: "Capture movement and physical change from distributed nodes.",
       },
       {
-        system: "Camera-based adaptive",
-        sensing: "Visual sensing",
-        data: "Video or derived data",
-        decision: "Central, cloud, or edge",
-        coordination: "Varies",
-        deployment: "Depends on camera coverage",
+        label: "Resolve",
+        detail: "Create current local state and persistent spatial features.",
       },
       {
-        system: "Legacy adaptive systems",
-        sensing: "Existing detectors or mixed sensing",
-        data: "Varies",
-        decision: "Central or hierarchical",
-        coordination: "Network or corridor-level",
-        deployment: "Infrastructure-intensive",
+        label: "Reason",
+        detail: "Run the decision or intelligence workload at the right layer.",
       },
       {
-        system: "QVET",
-        sensing: "Radar-first sensing",
-        data: "No video collection",
-        decision: "Local edge decisioning",
-        coordination: "Node-to-node + authenticated shared state",
-        deployment: "Retrofit architecture",
-        highlight: true,
+        label: "Deliver",
+        detail: "Send actions, WorldGraph products, and machine interfaces.",
       },
-    ] satisfies ComparisonRow[],
+      {
+        label: "Verify",
+        detail: "Use shared identity, proofs, and settlement where required.",
+      },
+    ] satisfies PlatformStage[],
+    outcomes: [
+      {
+        context: "Moving machines",
+        output: "Fresh environment state and route-level context",
+        route: "/autonomy",
+      },
+      {
+        context: "Managed infrastructure",
+        output: "Local decisions, coordination, and operational monitoring",
+      },
+      {
+        context: "Monitored corridors",
+        output:
+          "Exploratory change and hazard awareness, including wayside coverage",
+      },
+    ] satisfies PlatformOutcome[],
   },
   businessModel: {
     eyebrow: "Business model",
-    headline: "Sell intelligence where movement creates value.",
-    body: "QVET has separate commercial paths for machine-readable environment data and municipal traffic infrastructure. Solana supports the autonomy marketplace payment flow, not the sensing or safety-critical control loop.",
+    headline: "Commercial models shaped around the operating need.",
+    body: "QVET can be delivered as environment data, an operational system, or a funded collection network. Solana supports distributed funding and settlement where that model is useful.",
     stages: [
       {
-        label: "Environment intelligence",
-        scale: "Data access and freshness",
+        label: "Environment data",
+        scale: "Subscriptions and enterprise access",
         detail:
-          "Versioned WorldGraph products, change signals, and delivery through enterprise data interfaces",
+          "Versioned spatial products, change signals, and machine interfaces",
       },
       {
-        label: "Mapping missions",
-        scale: "Customer-funded coverage",
-        detail:
-          "Targeted collection campaigns with integer USDC escrow, contribution verification, and platform fees",
-      },
-      {
-        label: "Traffic infrastructure",
+        label: "Operational systems",
         scale: "Hardware-enabled software",
         detail:
-          "Roadside sensing nodes, integration, recurring traffic software, monitoring, and support",
+          "Deployed nodes, integration, recurring intelligence software, monitoring, and support",
+      },
+      {
+        label: "Directed networks",
+        scale: "Funded participation",
+        detail:
+          "Targeted collection campaigns with contribution verification and programmable settlement",
       },
     ] satisfies DeploymentStage[],
     channel:
-      "Autonomy buyers include AV, robotaxi, mapping, and delivery robotics teams. Traffic buyers include public authorities and the integrators that support them.",
+      "Engagements are configured around the environment, required output, deployment model, and evidence available for that application.",
   },
   contact: {
     eyebrow: "Work with QVET",
     headline: "Build what moves next.",
     cards: [
       {
-        audience: "For autonomy and mapping teams",
-        title: "Evaluate environment intelligence",
+        audience: "For machine builders",
+        title: "Add current environment state",
         detail:
-          "Discuss target cities, data products, freshness needs, and integration requirements.",
+          "Discuss spatial products, change signals, operating areas, and machine interfaces.",
       },
       {
-        audience: "For cities and integrators",
-        title: "Evaluate a traffic deployment",
+        audience: "For infrastructure operators",
+        title: "Build local operational awareness",
         detail:
-          "Review the corridor, controller environment, pilot scope, and measurable outcomes.",
+          "Review the physical environment, integration boundary, pilot scope, and measurable outcomes.",
       },
       {
         audience: "For strategic partners",

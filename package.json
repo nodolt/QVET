@@ -1,7 +1,7 @@
 {
   "name": "qvet-depin",
   "version": "1.0.0",
-  "description": "QVET radar-powered physical intelligence for autonomous mobility and transportation infrastructure",
+  "description": "QVET environmental intelligence for the physical world",
   "private": true,
   "type": "module",
   "scripts": {
@@ -24,9 +24,9 @@
   "keywords": [
     "qvet",
     "physical-ai",
-    "radar",
-    "autonomous-mobility",
-    "traffic-infrastructure",
+    "environment-intelligence",
+    "worldgraph",
+    "intelligent-infrastructure",
     "solana"
   ],
   "license": "UNLICENSED",

@@ -1,7 +1,6 @@
 import { ImageResponse } from "next/og";
 
-export const alt =
-  "QVET, radar-powered physical intelligence for autonomous mobility and transport infrastructure";
+export const alt = "QVET, environmental intelligence for the physical world";
 export const size = {
   width: 1200,
   height: 630,
@@ -54,8 +53,8 @@ export default function OpenGraphImage() {
           Intelligence for a world in motion
         </div>
         <div style={{ color: "#aaa9a3", display: "flex", fontSize: 24 }}>
-          Radar sensing and AI for autonomous mobility and transport
-          infrastructure.
+          Physical-world sensing and intelligence for machines, infrastructure,
+          and operators.
         </div>
       </div>
     </div>,
