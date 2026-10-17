@@ -72,6 +72,32 @@ test.describe("production delivery", () => {
         type: "image/webp",
         cache: "immutable",
       },
+      ...[
+        "/media/environment/camera-visible-wide.webp",
+        "/media/environment/camera-visible-multisensor.webp",
+        "/media/environment/weather-degraded.webp",
+        "/media/environment/camera-obscured-wide.webp",
+        "/media/environment/camera-obscured-multisensor.webp",
+        "/media/environment/weather-atlas.webp",
+        "/media/partners/superteam-georgia.webp",
+      ].map((path) => ({
+        path,
+        type: "image/webp",
+        cache: "immutable",
+      })),
+      ...[
+        "/media/partners/Astana-Hub.png",
+        "/media/partners/plug-and-play.png",
+      ].map((path) => ({
+        path,
+        type: "image/png",
+        cache: "immutable",
+      })),
+      {
+        path: "/media/partners/rashi.svg",
+        type: "image/svg+xml",
+        cache: "immutable",
+      },
       {
         path: "/quantum-decision-queue-v1.mp4",
         type: "video/mp4",
@@ -177,19 +203,40 @@ test.describe("production delivery", () => {
     await page.goto("/");
 
     await expect(page.locator(".hero__eyebrow")).toHaveText(
-      "Radar sensing / Physical AI / WorldGraph",
+      "Environmental intelligence / Physical AI / Verifiable networks",
     );
     await expect(page.locator(".hero__title")).toHaveText(
       /Intelligence for\s*a world in motion/,
     );
-    await expect(page.locator(".hero__brand-line")).toContainText(
-      "Sense movement. Understand change.",
+    await expect(page.locator(".hero__brand-line")).toHaveCount(0);
+    await expect(page.locator(".hero__network-marks img")).toHaveCount(2);
+    await expect(page.locator(".hero__partner-group")).toHaveCount(2);
+    await expect(page.locator(".hero__partner-line")).toContainText(
+      "Backed by",
     );
+    await expect(page.locator(".hero__partner-line")).toContainText(
+      "Powered by",
+    );
+    await expect(page.locator(".hero__partner-logo")).toHaveCount(4);
+    await expect(
+      page.locator('.hero__partner-logo[alt="Superteam Georgia logo"]'),
+    ).toHaveAttribute("src", /superteam-georgia\.webp/);
+    await expect(
+      page.locator('.hero__partner-mark[title="Superteam Georgia"]'),
+    ).toHaveCount(1);
+    await expect(
+      page.locator('.hero__partner-mark[title="Rashi"]'),
+    ).toHaveCount(1);
+    await expect(
+      page.locator('.hero__partner-mark[title="Plug and Play"]'),
+    ).toHaveCount(0);
     await expect(page.locator(".hero__action")).toHaveCount(2);
     await expect(
       page.locator('.hero__action[href="#system-overview"]'),
     ).toBeVisible();
-    await expect(page.locator('.hero__action[href="/autonomy"]')).toBeVisible();
+    await expect(
+      page.locator('.hero__action[href="#applications"]'),
+    ).toBeVisible();
     const poster = page.locator(".hero__poster");
     const video = page.locator(".hero__video");
     await expect(poster).toBeVisible();
@@ -228,6 +275,59 @@ test.describe("production delivery", () => {
       "src",
       "/hero-section-video-mobile-v1.mp4",
     );
+  });
+
+  test("keeps the updated homepage within representative widths", async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+
+    for (const width of [1440, 1280, 1024, 768, 430, 390, 360, 320]) {
+      await page.setViewportSize({ width, height: width >= 1024 ? 900 : 844 });
+      await page.goto("/");
+
+      const overflow = await page.evaluate(
+        () =>
+          document.documentElement.scrollWidth -
+          document.documentElement.clientWidth,
+      );
+      expect(overflow, `${width}px homepage overflow`).toBeLessThanOrEqual(1);
+      const partnerLine = page.locator(".hero__partner-line");
+      await expect(partnerLine).toBeVisible();
+      const heroLayout = await page
+        .locator(".hero__content")
+        .evaluate((heroContent) => {
+          const selectors = [
+            ".hero__title",
+            ".hero__partner-line",
+            ".hero__aside",
+          ];
+          return selectors.map((selector) => {
+            const element = heroContent.querySelector(selector);
+            if (!(element instanceof HTMLElement)) {
+              return { selector, left: -1, right: -1, internalOverflow: -1 };
+            }
+            const box = element.getBoundingClientRect();
+            return {
+              selector,
+              left: box.left,
+              right: box.right,
+              internalOverflow: element.scrollWidth - element.clientWidth,
+            };
+          });
+        });
+      const partnerOverflow = heroLayout.find(
+        (item) => item.selector === ".hero__partner-line",
+      )?.internalOverflow;
+      expect(
+        partnerOverflow ?? -1,
+        `${width}px partner rail overflow`,
+      ).toBeLessThanOrEqual(1);
+      expect(
+        heroLayout.every((item) => item.left >= -1 && item.right <= width + 1),
+        `${width}px hero item bounds: ${JSON.stringify(heroLayout)}`,
+      ).toBe(true);
+    }
   });
 
   test("keeps navigation persistent and tracks the active section", async ({
@@ -332,9 +432,9 @@ test.describe("production delivery", () => {
       }
     }
     await expect(productStatus).toContainText(
-      "Software built. Hardware validation in progress.",
+      "Working software. Hardware validation in progress.",
     );
-    await expect(productStatus).toContainText("Our technology readiness level");
+    await expect(productStatus).toContainText("Roadside program readiness");
     await expect(productStatus.locator(".trl-track__step")).toHaveCount(9);
     await expect(
       productStatus.locator('.trl-track__step[data-status="current"]'),
@@ -350,10 +450,10 @@ test.describe("production delivery", () => {
     await expect(productStatus).toContainText("Next");
     await expect(productStatus).not.toContainText("\u2014");
     await expect(productStatus).toContainText(
-      "A synchronized view of radar-derived state",
+      "Traffic coordination is one working application",
     );
     const system = page.locator("#system-overview");
-    await expect(system).toContainText("Technical design targets");
+    await expect(system).toContainText("Platform design principles");
     await expect(system.locator(".node-specs__item")).toHaveCount(7);
     await expect(system).not.toContainText("Published figures below");
     await expect(prototypeImage).toBeVisible();
@@ -381,16 +481,16 @@ test.describe("production delivery", () => {
     await expect(
       quantum.locator(".intelligence-spread__modes dl > div"),
     ).toHaveCount(2);
-    await expect(quantum).toContainText("At the edge");
-    await expect(quantum).toContainText("In the cloud");
+    await expect(quantum).toContainText("Time-critical edge");
+    await expect(quantum).toContainText("Environment intelligence cloud");
     await expect(quantum).toContainText(
-      "without waiting for an on-chain transaction",
+      "without waiting for a cloud or on-chain round trip",
     );
     const marketplace = quantum.locator(".marketplace-flow");
     await expect(marketplace).toContainText("Solana marketplace");
     await expect(marketplace.locator("li")).toHaveCount(4);
     await expect(marketplace).toContainText(
-      "Radar captures, MCAP sessions, and WorldGraph tiles stay off-chain.",
+      "Sensor captures, session records, and WorldGraph tiles stay off-chain.",
     );
     await expect(
       marketplace.locator('img[src="/solana-logo-mark.svg"]'),
@@ -494,14 +594,10 @@ test.describe("production delivery", () => {
     await expect(experience).toHaveAttribute("data-ready", "true", {
       timeout: 20_000,
     });
-
-    const liveFeed = experience.getByRole("button", {
-      name: "Live Radar Feed",
-    });
-    await expect(liveFeed).toHaveAttribute("aria-pressed", "false");
-    await liveFeed.click();
-    await expect(liveFeed).toHaveAttribute("aria-pressed", "true");
-    await expect(experience).toContainText(/Live sensor link|Replay fallback/);
+    await expect(
+      experience.getByRole("button", { name: "Live Radar Feed" }),
+    ).toHaveCount(0);
+    await expect(experience).not.toContainText("Replay fallback");
 
     const reset = page.locator('button[aria-label="Reset QVET Node view"]');
     await reset.click();
@@ -659,7 +755,7 @@ test.describe("production delivery", () => {
   }) => {
     await page.goto("/");
     await expect(page).toHaveTitle(
-      "QVET | Radar-powered physical intelligence",
+      "QVET | Environmental intelligence for the physical world",
     );
     await expect(page.locator('link[rel="canonical"]')).toHaveAttribute(
       "href",
@@ -671,7 +767,7 @@ test.describe("production delivery", () => {
     );
     await expect(page.locator('meta[name="description"]')).toHaveAttribute(
       "content",
-      /radar observations.*environment intelligence.*Solana-based USDC mapping missions/i,
+      /physical-world change.*machines, infrastructure, and operators.*Solana-backed coordination/i,
     );
     expect(await page.locator("body").innerText()).not.toContain(
       String.fromCodePoint(0x2014),
@@ -696,14 +792,14 @@ test.describe("production delivery", () => {
     );
   });
 
-  test("publishes the simulation benchmark without commercial metrics", async ({
+  test("publishes the traffic simulation result without methodology UI", async ({
     page,
   }) => {
     await page.goto("/");
     const benchmark = page.locator("#benchmark");
     await benchmark.scrollIntoViewIfNeeded();
 
-    await expect(benchmark).toContainText("Same-input simulation benchmark");
+    await expect(benchmark).toContainText("Traffic intelligence");
     await expect(benchmark).toContainText("34%");
     await expect(benchmark).toContainText("lower simulated congestion");
     await expect(benchmark).toContainText("16-intersection");
@@ -721,13 +817,8 @@ test.describe("production delivery", () => {
     await expect(benchmark.locator(".impact-proof__result")).toContainText(
       "34%",
     );
-    await expect(
-      benchmark.locator(".impact-proof__method summary"),
-    ).toContainText("View benchmark methodology");
-    await benchmark.locator(".impact-proof__method summary").click();
-    await expect(benchmark.locator(".impact-proof__method p")).toContainText(
-      "reviewed by DELTA traffic engineers",
-    );
+    await expect(benchmark.locator(".impact-proof__variables")).toHaveCount(0);
+    await expect(benchmark.locator(".impact-proof__method")).toHaveCount(0);
     await expect
       .poll(() =>
         benchmark
@@ -749,6 +840,63 @@ test.describe("production delivery", () => {
     await expect(page.locator("#company, .team, .team-roster")).toHaveCount(0);
     await expect(page.locator(".primary-nav")).not.toContainText("Company");
     await expect(page.locator("body")).not.toContainText(/SUMO/i);
+  });
+
+  test("presents responsive environment media and on-demand condition sequences", async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/");
+
+    const applications = page.locator("#applications");
+    await applications.scrollIntoViewIfNeeded();
+    await expect(applications).not.toContainText(
+      "Changing physical environment",
+    );
+
+    const mediaCards = applications.locator(".environment-media > div");
+    await expect(mediaCards).toHaveCount(2);
+    const mediaBoxes = await mediaCards.evaluateAll((cards) =>
+      cards.map((card) => {
+        const box = card.getBoundingClientRect();
+        return { width: box.width, y: box.y };
+      }),
+    );
+    expect(Math.abs(mediaBoxes[0]!.width - mediaBoxes[1]!.width)).toBeLessThan(
+      2,
+    );
+    expect(Math.abs(mediaBoxes[0]!.y - mediaBoxes[1]!.y)).toBeLessThan(2);
+
+    const explorer = applications.locator(".condition-explorer");
+    await expect(explorer.getByRole("button")).toHaveCount(3);
+    await expect(
+      explorer.getByRole("button", { name: "Partially degraded" }),
+    ).toHaveAttribute("aria-pressed", "true");
+    await expect(explorer.locator(".deferred-motion-media")).toHaveCount(1);
+
+    await explorer.getByRole("button", { name: "Camera visible" }).click();
+    await expect(explorer.locator(".deferred-motion-media")).toHaveCount(2);
+    await expect(explorer).toContainText("Road view");
+    await expect(explorer).toContainText("Multi-sensor view");
+
+    await explorer.getByRole("button", { name: "Camera obscured" }).click();
+    await expect(explorer.locator(".deferred-motion-media")).toHaveCount(2);
+    await expect(
+      explorer.getByRole("button", { name: "Camera obscured" }),
+    ).toHaveAttribute("aria-pressed", "true");
+
+    for (const selector of [
+      ".application-list__link",
+      ".marketplace-flow__link",
+      ".platform-outcomes a",
+    ]) {
+      await expect(page.locator(selector)).toHaveCSS(
+        "background-color",
+        "rgb(243, 243, 239)",
+      );
+      await expect(page.locator(selector)).toHaveCSS("color", "rgb(5, 5, 5)");
+    }
   });
 
   test("serves viewport-specific impact map art direction", async ({
@@ -807,8 +955,8 @@ test.describe("production delivery", () => {
     await footer.scrollIntoViewIfNeeded();
 
     await expect(footer.locator(".contact-footer__card")).toHaveCount(3);
-    await expect(footer).toContainText("For autonomy and mapping teams");
-    await expect(footer).toContainText("For cities and integrators");
+    await expect(footer).toContainText("For machine builders");
+    await expect(footer).toContainText("For infrastructure operators");
     await expect(footer).toContainText("For strategic partners");
     await expect(footer.locator(".contact-footer__card-cta")).toHaveCount(0);
     await expect(footer.locator('a[href="mailto:contact@qvet.ai"]')).toHaveText(
@@ -850,54 +998,65 @@ test.describe("production delivery", () => {
         "business-model",
       ]);
     await expect(page.locator("#commercial-proof")).toContainText(
-      "Demand grounded in transport operations.",
+      "A platform grounded in real operations.",
     );
     await expect(page.locator("#applications")).toContainText(
-      "The physical world changes faster than most maps and control systems.",
+      "Digital systems lose value when their view of the physical world goes stale.",
     );
     await expect(
       page.locator("#applications .application-list li"),
     ).toHaveCount(3);
     await expect(page.locator("#applications")).toContainText(
-      "Autonomous mobility",
+      "Moving machines",
     );
     await expect(page.locator("#applications")).toContainText(
-      "Traffic intelligence",
+      "Managed infrastructure",
     );
     await expect(page.locator("#applications")).toContainText("Exploratory");
-    await expect(page.locator("#system-overview")).toContainText(
-      "Hardware that senses. Intelligence that understands.",
+    await expect(page.locator("#applications")).toContainText(
+      "onboard sensing plus wayside units",
     );
-    await expect(page.locator("#system-overview")).toContainText(
-      "Roadside node",
+    const applicationActions = page.locator(
+      "#applications .application-list__link",
     );
-    await expect(page.locator("#system-overview")).toContainText(
-      "Mobile sensing pod",
+    await expect(applicationActions).toHaveCount(1);
+    const actionRects = await applicationActions.evaluateAll((actions) =>
+      actions.map((action) => {
+        const rect = action.getBoundingClientRect();
+        return { height: rect.height, top: rect.top };
+      }),
     );
+    expect(actionRects.every((rect) => rect.height >= 44)).toBe(true);
     await expect(page.locator("#system-overview")).toContainText(
-      "is not the mobile pod",
+      "One intelligence layer across changing environments.",
+    );
+    await expect(page.locator("#system-overview")).toContainText("Observe");
+    await expect(page.locator("#system-overview")).toContainText("Understand");
+    await expect(page.locator("#system-overview")).toContainText(
+      "Platform design principles",
     );
     await expect(page.locator("#product-status")).toContainText(
-      "Software built. Hardware validation in progress.",
+      "Working software. Hardware validation in progress.",
     );
     await expect(page.locator("#quantum-verse")).toContainText(
-      "From signals to useful decisions.",
+      "One intelligence system. Different operating loops.",
     );
     await expect(page.locator("#benchmark")).toContainText(
-      "Same network. Same demand. Different signal intelligence.",
+      "Signals that respond as one corridor.",
     );
     await expect(page.locator("#difference")).toContainText(
-      "One sensing foundation. Different operational outputs.",
+      "A complete path from physical change to usable state.",
     );
     await expect(page.locator("#business-model")).toContainText(
-      "Sell intelligence where movement creates value.",
+      "Commercial models shaped around the operating need.",
     );
-    await expect(
-      page.locator("#difference .difference-table tr[data-highlight] th"),
-    ).toHaveText("QVET");
-    await expect(
-      page.locator("#difference .difference-table tr[data-highlight]"),
-    ).toContainText("Node-to-node + authenticated shared state");
+    await expect(page.locator("#difference .platform-chain li")).toHaveCount(5);
+    await expect(page.locator("#difference .platform-chain")).toContainText(
+      "Verify",
+    );
+    await expect(page.locator("#difference .platform-outcomes")).toContainText(
+      "Moving machines",
+    );
     await expect(page.locator("#business-model")).not.toContainText(
       /token rewards|staking|NFTs|TVL|DAO governance|crypto payments/i,
     );
@@ -908,7 +1067,7 @@ test.describe("production delivery", () => {
     const commercial = page.locator("#commercial-proof");
     await commercial.scrollIntoViewIfNeeded();
 
-    await expect(commercial).toContainText("Commercial proof");
+    await expect(commercial).toContainText("Commercial work");
     await expect(commercial).toContainText("$140,000");
     await expect(commercial).toContainText("Signed LOIs");
     await expect(commercial).toContainText("Paying customer");
@@ -1072,11 +1231,14 @@ test.describe("autonomy product page", () => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.goto("/autonomy");
     await expect(page).toHaveTitle(
-      "QVET Autonomy | Radar-powered environment intelligence",
+      "QVET Autonomy | Environment intelligence for moving systems",
     );
     await expect(page.locator("h1")).toContainText(
       "A living view of the road.",
     );
+    await expect(
+      page.locator('.autonomy-credentials__mark[title="Rashi"]'),
+    ).toHaveCount(1);
     await expect(page.locator("#marketplace")).toContainText(
       "Sensor data, MCAP sessions, and WorldGraph tiles remain off-chain.",
     );
@@ -1153,7 +1315,7 @@ test.describe("autonomy unified demo", () => {
     page,
   }) => {
     await page.goto("/autonomy/demo");
-    await page.getByRole("button", { name: "System proof" }).click();
+    await page.getByRole("button", { name: "Environment view" }).click();
     await page.getByRole("button", { name: /Fund \d+ cell campaign/ }).click();
     await page.getByRole("button", { name: "2x" }).click();
     await page.getByRole("button", { name: "Play", exact: true }).click();
@@ -1173,7 +1335,7 @@ test.describe("autonomy unified demo", () => {
     page,
   }) => {
     await page.goto("/autonomy/demo");
-    await page.getByRole("button", { name: "System proof" }).click();
+    await page.getByRole("button", { name: "Environment view" }).click();
     await expect(page.getByRole("button", { name: /Radar raw/i })).toHaveCount(
       0,
     );
@@ -1207,7 +1369,7 @@ test.describe("autonomy unified demo", () => {
     page,
   }) => {
     await page.goto("/autonomy/demo");
-    await page.getByRole("button", { name: "System proof" }).click();
+    await page.getByRole("button", { name: "Environment view" }).click();
     await page.getByRole("button", { name: "Coverage planner" }).click();
     const planner = page.getByLabel("Enterprise campaign freshness map");
     await expect(planner).toBeVisible();
@@ -1263,7 +1425,7 @@ test.describe("autonomy unified demo", () => {
     page,
   }) => {
     await page.goto("/autonomy/demo");
-    await page.getByRole("button", { name: "System proof" }).click();
+    await page.getByRole("button", { name: "Environment view" }).click();
     await page.getByRole("button", { name: "Coverage planner" }).click();
     const planner = page.getByLabel("Enterprise campaign freshness map");
     await expect(planner).toBeVisible();

@@ -144,7 +144,7 @@ try {
       const publicTextThreshold = window.innerWidth <= 640 ? 15 : 14;
       const importantTextTooSmall = [
         ...document.querySelectorAll(
-          ".application-list h3, .application-list li > div > p:last-child, .impact-categories li",
+          ".application-list h3, .application-list h3 + p, .impact-categories li",
         ),
       ].some(
         (element) =>
