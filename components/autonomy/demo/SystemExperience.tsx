@@ -97,7 +97,7 @@ export function SystemExperience({
     <section
       className="autonomy-demo__system"
       data-system-mode={systemMode}
-      aria-label="System proof view"
+      aria-label="Environment intelligence view"
     >
       <div className="autonomy-demo__workspace">
         <div className="autonomy-demo__stage">

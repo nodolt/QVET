@@ -525,11 +525,9 @@ export function VehicleRadarVisualizer() {
             </div>
 
             <div>
-              <dt className="mono-label">FMCW SENSOR STATUS</dt>
+              <dt className="mono-label">SENSOR STATUS</dt>
               <dd>
-                <span className="text-nominal">
-                  Front radar transceiver active
-                </span>
+                <span className="text-nominal">Mobile sensing active</span>
                 <br />
                 <span className="mono-label">
                   {WORLD_TILE.features.length} Static Ground Landmarks Tracked

@@ -46,8 +46,8 @@ export function MissionsAndRewardsPanel() {
             {MAPPING_MISSION.campaign_id}
           </h3>
           <p className="autonomy-mission-desc">
-            Physical corridor millimeter-wave feature calibration and
-            lane-boundary verification for autonomous delivery pods.
+            Physical corridor feature calibration and lane-boundary verification
+            for autonomous delivery pods.
           </p>
 
           <dl className="autonomy-mission-details">

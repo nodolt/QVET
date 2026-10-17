@@ -25,7 +25,7 @@ interface DriverExperienceProps {
   readonly worldUpdated: boolean;
   readonly onPlayingChange: (playing: boolean) => void;
   readonly onTimeChange: (timeSeconds: number) => void;
-  readonly onOpenSystemProof: () => void;
+  readonly onOpenEnvironmentView: () => void;
 }
 
 const PRIORITY_NEARBY_ZONES = priorityEarningZones(6);
@@ -39,7 +39,7 @@ export function DriverExperience({
   worldUpdated,
   onPlayingChange,
   onTimeChange,
-  onOpenSystemProof,
+  onOpenEnvironmentView,
 }: DriverExperienceProps) {
   const [taskMode, setTaskMode] = useState<DriverTaskMode>("pickup");
   const [selectedRoute, setSelectedRoute] = useState<DriverRouteId>("coverage");
@@ -248,8 +248,8 @@ export function DriverExperience({
                 <dd>${formatUsdcAtomic(treasuryFee)}</dd>
               </div>
             </dl>
-            <button type="button" onClick={onOpenSystemProof}>
-              View settlement proof
+            <button type="button" onClick={onOpenEnvironmentView}>
+              View environment update
             </button>
           </div>
         )}

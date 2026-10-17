@@ -103,13 +103,31 @@ export function AutonomyDemo() {
       <main className="autonomy-demo autonomy-demo--message">
         <h1>Autonomy demo unavailable</h1>
         <p>{loadError}</p>
+        <Link href="/autonomy">Return to QVET Autonomy</Link>
       </main>
     );
   }
   if (!bundle || !sample) {
     return (
-      <main className="autonomy-demo autonomy-demo--message">
-        <h1>Loading autonomy demo...</h1>
+      <main
+        className="autonomy-demo autonomy-demo--loading"
+        aria-busy="true"
+        aria-labelledby="autonomy-demo-loading-title"
+      >
+        <div className="autonomy-demo__loading-head">
+          <Image
+            src="/logo-button.svg"
+            alt="QVET"
+            width={233}
+            height={78}
+            priority
+          />
+          <p id="autonomy-demo-loading-title">Preparing environment view</p>
+        </div>
+        <div className="autonomy-demo__loading-grid" aria-hidden="true">
+          <span />
+          <span />
+        </div>
       </main>
     );
   }
@@ -167,7 +185,7 @@ export function AutonomyDemo() {
             aria-pressed={experience === "system"}
             onClick={() => changeExperience("system")}
           >
-            System proof
+            Environment view
           </button>
         </div>
         {experience === "driver" && (
@@ -198,7 +216,7 @@ export function AutonomyDemo() {
           <div
             className="autonomy-demo__system-mode"
             role="group"
-            aria-label="System proof mode"
+            aria-label="Environment view mode"
           >
             <button
               type="button"
@@ -206,7 +224,7 @@ export function AutonomyDemo() {
               aria-pressed={systemMode === "replay"}
               onClick={() => setSystemMode("replay")}
             >
-              QVET replay
+              Scene replay
             </button>
             <button
               type="button"
@@ -218,6 +236,10 @@ export function AutonomyDemo() {
             </button>
           </div>
         )}
+        <div className="autonomy-demo__topbar-status">
+          <span>Interactive scenario</span>
+          <strong>Route, environment update, settlement</strong>
+        </div>
       </header>
 
       {experience === "driver" ? (
@@ -233,7 +255,7 @@ export function AutonomyDemo() {
             setTimeSeconds(value);
             setPlaying(false);
           }}
-          onOpenSystemProof={() => changeExperience("system")}
+          onOpenEnvironmentView={() => changeExperience("system")}
         />
       ) : (
         <SystemExperience

@@ -299,6 +299,31 @@ export function DemoMissionRail({
               Reset
             </button>
           </div>
+          <label className="autonomy-campaign-planner__add-cell">
+            <span>Add a road cell</span>
+            <select
+              defaultValue=""
+              disabled={
+                state !== "BASELINE" ||
+                selectedCells.size === CITY_EARNING_ZONES.length
+              }
+              onChange={(event) => {
+                onToggleCell(event.currentTarget.value);
+                event.currentTarget.value = "";
+              }}
+            >
+              <option value="" disabled>
+                Choose an unselected area
+              </option>
+              {CITY_EARNING_ZONES.filter(
+                (zone) => !selectedCells.has(zone.cell),
+              ).map((zone) => (
+                <option value={zone.cell} key={zone.cell}>
+                  {zone.roadNames[0] ?? zone.areaLabel}
+                </option>
+              ))}
+            </select>
+          </label>
           <label className="autonomy-campaign-planner__budget">
             <span>
               Escrow budget

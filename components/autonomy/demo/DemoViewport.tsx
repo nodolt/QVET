@@ -414,7 +414,7 @@ export function DemoViewport(props: DemoViewportProps) {
         <Scene {...props} />
       </Canvas>
       <div className="autonomy-demo__viewport-label">
-        <span>MILLIMETER-WAVE RADAR</span>
+        <span>ENVIRONMENT SENSOR</span>
         <span>{coordinateFrameLabel(props.coordinateFrame)}</span>
         <span>
           {props.viewMode === "bev" ? "ORTHOGRAPHIC BEV" : "PERSPECTIVE 3D"}

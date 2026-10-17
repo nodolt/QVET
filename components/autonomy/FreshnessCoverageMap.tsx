@@ -93,9 +93,9 @@ export function FreshnessCoverageMap() {
       <p className="autonomy-panel__lede">
         Physical mobility environments mutate constantly due to construction,
         weather, and lane closures. QVET treats static world features as
-        decaying probability fields. As time passes without new FMCW radar
-        passes, freshness decays exponentially, boosting reward multipliers for
-        fleets that refresh stale cells.
+        decaying probability fields. As time passes without new observations,
+        freshness decays exponentially, boosting reward multipliers for fleets
+        that refresh stale cells.
       </p>
 
       <div className="autonomy-freshness-simulator">
