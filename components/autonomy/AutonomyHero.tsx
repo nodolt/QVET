@@ -29,7 +29,7 @@ export function AutonomyHero() {
           alt="Daylight street scene with vehicles, pedestrians, tracked objects, and sparse spatial returns."
           fill
           priority
-          sizes="(max-width: 900px) calc(100vw - 3rem), 34vw"
+          sizes="(max-width: 900px) calc(100vw - 3rem), 28rem"
         />
       </figure>
     </section>

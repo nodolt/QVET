@@ -91,21 +91,25 @@ export const siteContent = {
   navigation: [
     { label: "Platform", href: "#system-overview" },
     { label: "Applications", href: "#applications" },
+    { label: "Autonomy", href: "/autonomy" },
     { label: "Status", href: "#product-status" },
     { label: "Traffic", href: "#benchmark" },
     { label: "Contact", href: "#contact" },
   ],
   hero: {
     eyebrow: "Environmental intelligence / Physical AI / Verifiable networks",
-    headline: "Intelligence for a world in motion",
-    headlineLines: ["Intelligence for", "a world in motion"] as const,
+    headline: "Environmental intelligence for physical infrastructure",
+    headlineLines: [
+      "Environmental intelligence",
+      "for physical infrastructure",
+    ] as const,
     supporting:
       "QVET observes change in the physical world and turns it into usable state for machines, infrastructure, and operators.",
     networkLine:
       "Solana provides shared verification, programmable funding, and settlement where distributed participation matters.",
     actions: [
       { label: "Explore the platform", href: "#system-overview" },
-      { label: "View applications", href: "#applications" },
+      { label: "Explore autonomy", href: "/autonomy" },
     ],
     partnerGroups: [
       {

@@ -63,7 +63,7 @@ export function ProductStatusSection() {
               src="/Prototype-visualization-image.png"
               alt={productStatus.prototype.imageAlt}
               fill
-              sizes="(max-width: 640px) calc(100vw - 2rem), 41vw"
+              sizes="(max-width: 640px) calc(100vw - 2rem), 28rem"
               loading="lazy"
               decoding="async"
             />

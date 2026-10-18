@@ -21,11 +21,7 @@ export function AutonomyCredentials() {
       </div>
       <div className="autonomy-credentials__partner">
         <span className="mono-label">Powered by</span>
-        <span
-          className="autonomy-credentials__mark"
-          data-label="Rashi"
-          title="Rashi"
-        >
+        <span className="autonomy-credentials__mark" data-label="Rashi">
           <Image
             src="/media/partners/rashi.svg"
             alt="Rashi"

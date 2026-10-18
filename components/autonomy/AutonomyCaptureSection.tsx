@@ -47,7 +47,7 @@ export function AutonomyCaptureSection() {
             posterSrc="/media/autonomy/daylight-returns-poster.webp"
             motionSrc="/media/autonomy/daylight-returns.webp"
             alt="Daylight street scene paired with sparse spatial returns."
-            sizes="(max-width: 900px) calc(100vw - 2rem), 38vw"
+            sizes="(max-width: 900px) calc(100vw - 2rem), 29rem"
           />
           <figcaption>
             <span className="mono-label">Same scene / spatial returns</span>
@@ -58,7 +58,7 @@ export function AutonomyCaptureSection() {
             posterSrc="/media/autonomy/daylight-detections-poster.webp"
             motionSrc="/media/autonomy/daylight-detections.webp"
             alt="The same daylight street scene with tracked road users and vehicles."
-            sizes="(max-width: 900px) calc(100vw - 2rem), 38vw"
+            sizes="(max-width: 900px) calc(100vw - 2rem), 29rem"
           />
           <figcaption>
             <span className="mono-label">Same scene / detected movement</span>
@@ -73,7 +73,7 @@ export function AutonomyCaptureSection() {
               posterSrc={view.posterSrc}
               motionSrc={view.motionSrc}
               alt={view.alt}
-              sizes="(max-width: 700px) calc(100vw - 2rem), 26vw"
+              sizes="(max-width: 700px) calc(100vw - 2rem), 19rem"
             />
             <figcaption>
               <strong>{view.label}</strong>

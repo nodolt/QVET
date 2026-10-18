@@ -156,6 +156,8 @@ function DecisionVideo({ poster, src, label, meta }: DecisionVideoProps) {
         className="quantum-video__media"
         data-state={videoState}
         autoPlay
+        controlsList="nodownload noremoteplayback"
+        disablePictureInPicture
         muted
         loop
         playsInline

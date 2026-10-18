@@ -147,6 +147,8 @@ export function CorridorMedia() {
           className="corridor-media__video"
           data-state={mediaState}
           autoPlay
+          controlsList="nodownload noremoteplayback"
+          disablePictureInPicture
           muted
           loop
           playsInline

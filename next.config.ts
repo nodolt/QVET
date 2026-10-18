@@ -7,11 +7,22 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   reactStrictMode: true,
   async headers() {
+    const mediaDeterrenceHeaders = [
+      {
+        key: "Cross-Origin-Resource-Policy",
+        value: "same-origin",
+      },
+      {
+        key: "X-Robots-Tag",
+        value: "noindex, noimageindex, noarchive",
+      },
+    ];
     const immutableAssetHeaders = [
       {
         key: "Cache-Control",
         value: "public, max-age=31536000, immutable",
       },
+      ...mediaDeterrenceHeaders,
     ];
 
     return [
@@ -116,6 +127,7 @@ const nextConfig: NextConfig = {
             key: "Cache-Control",
             value: "public, max-age=86400, stale-while-revalidate=604800",
           },
+          ...mediaDeterrenceHeaders,
         ],
       },
       {
@@ -125,6 +137,7 @@ const nextConfig: NextConfig = {
             key: "Cache-Control",
             value: "public, max-age=86400, stale-while-revalidate=604800",
           },
+          ...mediaDeterrenceHeaders,
         ],
       },
       {

@@ -105,7 +105,6 @@ export function AutonomyProductStory() {
             fill
             sizes="(max-width: 900px) 100vw, 40vw"
           />
-          <p className="mono-label">Illustrative target application</p>
         </div>
         <div className="autonomy-marketing-buyers__content">
           <p className="eyebrow">{buyers.eyebrow}</p>

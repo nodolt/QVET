@@ -41,12 +41,9 @@ export function EditorialTransition() {
       </div>
 
       <Reveal delay={0.04}>
-        <ol className="application-list" aria-label="QVET applications">
-          {editorial.applications.map((application, index) => (
+        <ul className="application-list" aria-label="QVET applications">
+          {editorial.applications.map((application) => (
             <li key={application.label}>
-              <span className="mono-label">
-                {String(index + 1).padStart(2, "0")}
-              </span>
               <div>
                 <p className="application-list__status mono-label">
                   {application.status}
@@ -64,7 +61,7 @@ export function EditorialTransition() {
               </div>
             </li>
           ))}
-        </ol>
+        </ul>
       </Reveal>
 
       <div
@@ -78,7 +75,7 @@ export function EditorialTransition() {
                 src="/media/environment/weather-atlas.webp"
                 alt="Six road scenes comparing optical visibility with range and motion sensing under clear, wet, foggy, and obscured conditions."
                 fill
-                sizes="(max-width: 900px) calc(100vw - 2rem), 42vw"
+                sizes="(max-width: 900px) calc(100vw - 2rem), 30vw"
               />
             </div>
             <figcaption>
@@ -97,7 +94,7 @@ export function EditorialTransition() {
               posterSrc="/media/rail/corridor-visualization-poster.webp"
               motionSrc="/media/rail/corridor-visualization.webp"
               alt="Research visualization of rail geometry, detected objects, and a forward cab view through a curved corridor."
-              sizes="(max-width: 900px) calc(100vw - 2rem), 34vw"
+              sizes="(max-width: 900px) calc(100vw - 2rem), 30vw"
             />
             <figcaption>
               <span className="mono-label">Exploratory corridor direction</span>

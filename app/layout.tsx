@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { IBM_Plex_Mono, Instrument_Sans } from "next/font/google";
 import type { ReactNode } from "react";
 
+import { MediaDeterrence } from "@/components/shared/MediaDeterrence";
 import { siteContent } from "@/content/site-content";
 import {
   canonicalSiteUrl,
@@ -86,6 +87,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         <a className="skip-link" href="#main-content">
           Skip to content
         </a>
+        <MediaDeterrence />
         {children}
       </body>
     </html>

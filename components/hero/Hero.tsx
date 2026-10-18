@@ -144,6 +144,8 @@ export function Hero() {
           className="hero__video"
           data-state={videoState}
           autoPlay
+          controlsList="nodownload noremoteplayback"
+          disablePictureInPicture
           muted
           loop
           playsInline
@@ -171,14 +173,13 @@ export function Hero() {
               <span className="mono-label">{group.label}</span>
               <div className="hero__partner-logos">
                 {group.logos.map((logo) => {
-                  const showName =
-                    logo.name === "Superteam Georgia" || logo.name === "Rashi";
+                  const showTooltip = logo.name === "Rashi";
+                  const showInlineName = logo.name === "Superteam Georgia";
 
                   return (
                     <span
                       className="hero__partner-mark"
-                      data-label={showName ? logo.name : undefined}
-                      title={showName ? logo.name : undefined}
+                      data-label={showTooltip ? logo.name : undefined}
                       key={logo.name}
                     >
                       <Image
@@ -193,6 +194,9 @@ export function Hero() {
                         width={logo.width}
                         height={logo.height}
                       />
+                      {showInlineName ? (
+                        <span className="hero__partner-name">{logo.name}</span>
+                      ) : null}
                     </span>
                   );
                 })}
@@ -223,7 +227,7 @@ export function Hero() {
                 height={30}
                 aria-hidden="true"
               />
-              <span aria-hidden="true">⨯</span>
+              <span aria-hidden="true">&times;</span>
               <Image
                 src="/solana-logo-mark.svg"
                 alt=""
