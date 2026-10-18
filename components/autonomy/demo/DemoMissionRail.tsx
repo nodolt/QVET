@@ -24,7 +24,12 @@ import {
   quoteCoverageCell,
   quoteCoverageSelection,
 } from "./campaign-pricing";
-import { CITY_EARNING_ZONES, type CoverageZone } from "./driver-data";
+import {
+  CITY_EARNING_ZONES,
+  coverageZoneDescriptor,
+  coverageZoneLabel,
+  type CoverageZone,
+} from "./driver-data";
 import type { DemoBundle } from "./types";
 
 export type DemoState =
@@ -51,6 +56,14 @@ const CLUSTER_MODES: readonly { value: ClusterMode; label: string }[] = [
   { value: "demo", label: "Demo escrow" },
   { value: "devnet", label: "Solana devnet" },
 ];
+
+const DEVNET_CONFIGURED = Boolean(
+  process.env.NEXT_PUBLIC_QVET_MARKETPLACE_SPONSOR &&
+  process.env.NEXT_PUBLIC_QVET_MARKETPLACE_MINT &&
+  process.env.NEXT_PUBLIC_QVET_MARKETPLACE_CONTRIBUTOR &&
+  process.env.NEXT_PUBLIC_QVET_MARKETPLACE_CONTRIBUTOR_TOKEN &&
+  process.env.NEXT_PUBLIC_QVET_MARKETPLACE_TREASURY_TOKEN,
+);
 
 const PRIORITY_LAYER_FRACTIONS = [
   0.0025, 0.0075, 0.015, 0.03, 0.06, 0.12, 0.2, 0.3, 0.45, 0.62, 0.8, 1,
@@ -92,6 +105,11 @@ export function DemoMissionRail({
   const overBudget =
     budgetAtomic === null || selectedQuoteAtomic > budgetAtomic;
   const urgentZones = useMemo(() => orderedUrgentZones(), []);
+  const addableZones = useMemo(
+    () =>
+      urgentZones.filter((zone) => !selectedCells.has(zone.cell)).slice(0, 24),
+    [selectedCells, urgentZones],
+  );
   const maxUrgencyLayer = PRIORITY_LAYER_FRACTIONS.length;
   const applyUrgencyLayer = (nextLayer: number) => {
     const layer = Math.min(maxUrgencyLayer, Math.max(0, nextLayer));
@@ -300,26 +318,21 @@ export function DemoMissionRail({
             </button>
           </div>
           <label className="autonomy-campaign-planner__add-cell">
-            <span>Add a road cell</span>
+            <span>Add a coverage area</span>
             <select
               defaultValue=""
-              disabled={
-                state !== "BASELINE" ||
-                selectedCells.size === CITY_EARNING_ZONES.length
-              }
+              disabled={state !== "BASELINE" || addableZones.length === 0}
               onChange={(event) => {
                 onToggleCell(event.currentTarget.value);
                 event.currentTarget.value = "";
               }}
             >
               <option value="" disabled>
-                Choose an unselected area
+                Choose a priority area
               </option>
-              {CITY_EARNING_ZONES.filter(
-                (zone) => !selectedCells.has(zone.cell),
-              ).map((zone) => (
+              {addableZones.map((zone) => (
                 <option value={zone.cell} key={zone.cell}>
-                  {zone.roadNames[0] ?? zone.areaLabel}
+                  {coverageZoneLabel(zone)} / {coverageZoneDescriptor(zone)}
                 </option>
               ))}
             </select>
@@ -354,7 +367,7 @@ export function DemoMissionRail({
                     onClick={() => onToggleCell(zone.cell)}
                   >
                     <span>
-                      <strong>{zone.roadNames[0] ?? zone.areaLabel}</strong>
+                      <strong>{coverageZoneLabel(zone)}</strong>
                       <small>
                         {Math.round(zone.freshness * 100)}% fresh /{" "}
                         {zone.lastUpdatedDays}d
@@ -392,27 +405,34 @@ export function DemoMissionRail({
           </dl>
         </div>
       )}
-      <div
-        className="autonomy-demo__cluster-toggle"
-        aria-label="Settlement cluster"
-      >
-        {CLUSTER_MODES.map((cluster) => (
-          <button
-            type="button"
-            key={cluster.value}
-            className={mode === cluster.value ? "is-active" : undefined}
-            onClick={() => {
-              setMode(cluster.value);
-              setPrepared(null);
-              setSignature(null);
-              setStatus(null);
-            }}
-            aria-pressed={mode === cluster.value}
-          >
-            {cluster.label}
-          </button>
-        ))}
-      </div>
+      {DEVNET_CONFIGURED ? (
+        <div
+          className="autonomy-demo__cluster-toggle"
+          aria-label="Settlement cluster"
+        >
+          {CLUSTER_MODES.map((cluster) => (
+            <button
+              type="button"
+              key={cluster.value}
+              className={mode === cluster.value ? "is-active" : undefined}
+              onClick={() => {
+                setMode(cluster.value);
+                setPrepared(null);
+                setSignature(null);
+                setStatus(null);
+              }}
+              aria-pressed={mode === cluster.value}
+            >
+              {cluster.label}
+            </button>
+          ))}
+        </div>
+      ) : (
+        <div className="autonomy-demo__cluster-summary">
+          <span>Settlement mode</span>
+          <strong>Deterministic demo escrow</strong>
+        </div>
+      )}
       <dl className="autonomy-demo__ledger">
         <div>
           <dt>Escrow budget</dt>

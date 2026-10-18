@@ -6,8 +6,8 @@ import { formatUsdcAtomic } from "@/lib/autonomy/format";
 
 import { DriverMap } from "./DriverMap";
 import {
-  CITY_EARNING_ZONES,
   DRIVER_ROUTES,
+  coverageZoneLabel,
   earnedRouteRewardAtomic,
   priorityEarningZones,
   routeProgressAtPlaybackTime,
@@ -188,13 +188,13 @@ export function DriverExperience({
                 <span>No active ride</span>
                 <h2>Paid coverage near you</h2>
               </div>
-              <strong>{CITY_EARNING_ZONES.length} zones</strong>
+              <strong>{PRIORITY_NEARBY_ZONES.length} priority areas</strong>
             </header>
             <ul className="qvet-driver__zones">
               {PRIORITY_NEARBY_ZONES.map((zone) => (
                 <li key={zone.cell}>
                   <span>
-                    <strong>{zone.roadNames[0] ?? zone.areaLabel}</strong>
+                    <strong>{coverageZoneLabel(zone)}</strong>
                     <small>
                       {Math.round(zone.freshness * 100)}% fresh /{" "}
                       {Math.round(zone.coverageScore * 100)}% covered /{" "}

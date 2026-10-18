@@ -8,7 +8,6 @@ import type {
   GeoJSONSource,
   Map as MapLibreMap,
   MapLayerMouseEvent,
-  MapOptions,
   Marker,
 } from "maplibre-gl";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -19,6 +18,7 @@ import {
   CITY_EARNING_ZONES,
   DRIVER_ROUTES,
   RIDE_COVERAGE_ZONES,
+  coverageZoneLabel,
   priorityEarningZones,
   routePoseAtProgress,
   zonesForTask,
@@ -26,6 +26,11 @@ import {
   type DriverRouteId,
   type LngLat,
 } from "./driver-data";
+import {
+  AUTONOMY_MAP_STYLE_URL,
+  installMapImageFallback,
+  preferEnglishMapLabels,
+} from "./map-style";
 import type { DemoViewMode } from "./types";
 
 interface DriverMapProps {
@@ -48,32 +53,6 @@ interface HoveredEarningZone {
   readonly x: number;
   readonly y: number;
 }
-
-const MAP_STYLE: MapOptions["style"] = {
-  version: 8,
-  sources: {
-    openstreetmap: {
-      type: "raster",
-      tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"],
-      tileSize: 256,
-      attribution:
-        '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
-    },
-  },
-  layers: [
-    {
-      id: "basemap",
-      type: "raster",
-      source: "openstreetmap",
-      paint: {
-        "raster-brightness-min": 0.08,
-        "raster-brightness-max": 0.58,
-        "raster-contrast": 0.24,
-        "raster-saturation": -0.78,
-      },
-    },
-  ],
-};
 
 const ROUTE_SOURCE_ID = "qvet-driver-routes";
 const COVERAGE_SOURCE_ID = "qvet-coverage-zones";
@@ -137,7 +116,7 @@ export function DriverMap({
         setWorkerUrl("/api/autonomy/map-worker");
         map = new Map({
           container,
-          style: MAP_STYLE,
+          style: AUTONOMY_MAP_STYLE_URL,
           center: [44.8105, 41.7116],
           zoom: 13.6,
           bearing: 0,
@@ -148,6 +127,7 @@ export function DriverMap({
           touchPitch: true,
         });
         mapRef.current = map;
+        installMapImageFallback(map);
         map.addControl(
           new NavigationControl({ showCompass: true, showZoom: true }),
           "bottom-left",
@@ -155,6 +135,7 @@ export function DriverMap({
 
         map.once("style.load", () => {
           if (!map || disposed) return;
+          preferEnglishMapLabels(map);
           map.addSource(ROUTE_SOURCE_ID, { type: "geojson", data: routes });
           map.addLayer({
             id: "qvet-routes-shadow",
@@ -236,7 +217,7 @@ export function DriverMap({
             element.textContent = `+$${formatUsdcAtomic(zone.rewardAtomic)}`;
             element.setAttribute(
               "aria-label",
-              `$${formatUsdcAtomic(zone.rewardAtomic)} priority reward near ${zone.roadNames[0] ?? zone.areaLabel}`,
+              `$${formatUsdcAtomic(zone.rewardAtomic)} priority reward near ${coverageZoneLabel(zone)}`,
             );
             const marker = new MapMarker({ element, anchor: "bottom" })
               .setLngLat(mutableLngLat(zone.center))
@@ -400,9 +381,7 @@ export function DriverMap({
         >
           <span>Available mapping profit</span>
           <strong>+${formatUsdcAtomic(hoveredZone.zone.rewardAtomic)}</strong>
-          <small>
-            {hoveredZone.zone.roadNames[0] ?? hoveredZone.zone.areaLabel}
-          </small>
+          <small>{coverageZoneLabel(hoveredZone.zone)}</small>
           <dl>
             <div>
               <dt>Freshness</dt>

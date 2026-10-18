@@ -29,12 +29,12 @@ function nearestSample(bundle: DemoBundle, timeSeconds: number) {
 export function AutonomyDemo() {
   const [bundle, setBundle] = useState<DemoBundle | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [experience, setExperience] = useState<DemoExperience>("driver");
+  const [experience, setExperience] = useState<DemoExperience>("system");
   const [demoState, setDemoState] = useState<DemoState>("BASELINE");
   const [timeSeconds, setTimeSeconds] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [playbackRate, setPlaybackRate] = useState(1);
-  const [viewMode, setViewMode] = useState<DemoViewMode>("bev");
+  const [viewMode, setViewMode] = useState<DemoViewMode>("perspective");
   const [coordinateFrame, setCoordinateFrame] =
     useState<DemoCoordinateFrame>("enu");
   const [systemMode, setSystemMode] = useState<DemoSystemMode>("replay");
@@ -177,7 +177,7 @@ export function AutonomyDemo() {
             aria-pressed={experience === "driver"}
             onClick={() => changeExperience("driver")}
           >
-            Driver view
+            Vehicle view
           </button>
           <button
             type="button"
@@ -185,7 +185,7 @@ export function AutonomyDemo() {
             aria-pressed={experience === "system"}
             onClick={() => changeExperience("system")}
           >
-            Environment view
+            System view
           </button>
         </div>
         {experience === "driver" && (
@@ -216,7 +216,7 @@ export function AutonomyDemo() {
           <div
             className="autonomy-demo__system-mode"
             role="group"
-            aria-label="Environment view mode"
+            aria-label="System view mode"
           >
             <button
               type="button"
@@ -237,8 +237,8 @@ export function AutonomyDemo() {
           </div>
         )}
         <div className="autonomy-demo__topbar-status">
-          <span>Interactive scenario</span>
-          <strong>Route, environment update, settlement</strong>
+          <span>Guided technical demo</span>
+          <strong>Capture, world update, settlement</strong>
         </div>
       </header>
 

@@ -9,12 +9,7 @@ import type {
   Point,
   Polygon,
 } from "geojson";
-import type {
-  GeoJSONSource,
-  Map as MapLibreMap,
-  MapOptions,
-  Marker,
-} from "maplibre-gl";
+import type { GeoJSONSource, Map as MapLibreMap, Marker } from "maplibre-gl";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import {
@@ -23,6 +18,11 @@ import {
   routeProgressAtPlaybackTime,
   type LngLat,
 } from "./driver-data";
+import {
+  AUTONOMY_MAP_STYLE_URL,
+  installMapImageFallback,
+  preferEnglishMapLabels,
+} from "./map-style";
 import type {
   DemoCoordinateFrame,
   DemoRadarFrame,
@@ -42,32 +42,6 @@ interface SystemReplayMapProps {
 
 type MapState = "loading" | "ready" | "fallback";
 const MAP_SOURCE = "qvet-replay-map";
-const MAP_STYLE: MapOptions["style"] = {
-  version: 8,
-  sources: {
-    openstreetmap: {
-      type: "raster",
-      tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"],
-      tileSize: 256,
-      attribution:
-        '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
-    },
-  },
-  layers: [
-    {
-      id: "replay-basemap",
-      type: "raster",
-      source: "openstreetmap",
-      paint: {
-        "raster-brightness-min": 0.08,
-        "raster-brightness-max": 0.55,
-        "raster-contrast": 0.2,
-        "raster-saturation": -0.72,
-      },
-    },
-  ],
-};
-
 export function SystemReplayMap({
   timeSeconds,
   durationSeconds,
@@ -124,7 +98,7 @@ export function SystemReplayMap({
         setWorkerUrl("/api/autonomy/map-worker");
         map = new Map({
           container,
-          style: MAP_STYLE,
+          style: AUTONOMY_MAP_STYLE_URL,
           center: mutableLngLat(DRIVER_ROUTES.coverage.coordinates[0]),
           zoom: 14.4,
           pitch: 0,
@@ -132,12 +106,14 @@ export function SystemReplayMap({
           attributionControl: { compact: true },
         });
         mapRef.current = map;
+        installMapImageFallback(map);
         map.addControl(
           new NavigationControl({ showCompass: true, showZoom: true }),
           "bottom-left",
         );
         map.once("style.load", () => {
           if (!map || disposed) return;
+          preferEnglishMapLabels(map);
           map.addSource(MAP_SOURCE, {
             type: "geojson",
             data: initialDataRef.current,

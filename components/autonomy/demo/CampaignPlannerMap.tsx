@@ -7,7 +7,6 @@ import type {
   GeoJSONSource,
   Map as MapLibreMap,
   MapLayerMouseEvent,
-  MapOptions,
 } from "maplibre-gl";
 import { useEffect, useMemo, useRef, useState } from "react";
 
@@ -16,9 +15,15 @@ import { formatUsdcAtomic } from "@/lib/autonomy/format";
 import { quoteCoverageCell } from "./campaign-pricing";
 import {
   CITY_EARNING_ZONES,
+  coverageZoneLabel,
   type CoverageZone,
   type LngLat,
 } from "./driver-data";
+import {
+  AUTONOMY_MAP_STYLE_URL,
+  installMapImageFallback,
+  preferEnglishMapLabels,
+} from "./map-style";
 
 interface CampaignPlannerMapProps {
   readonly selectedCells: ReadonlySet<string>;
@@ -36,32 +41,6 @@ interface HoveredCoverageCell {
 const SOURCE_ID = "qvet-campaign-cells";
 const FILL_LAYER_ID = "qvet-campaign-cell-fill";
 const OUTLINE_LAYER_ID = "qvet-campaign-cell-outline";
-
-const MAP_STYLE: MapOptions["style"] = {
-  version: 8,
-  sources: {
-    openstreetmap: {
-      type: "raster",
-      tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"],
-      tileSize: 256,
-      attribution:
-        '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
-    },
-  },
-  layers: [
-    {
-      id: "campaign-basemap",
-      type: "raster",
-      source: "openstreetmap",
-      paint: {
-        "raster-brightness-min": 0.1,
-        "raster-brightness-max": 0.48,
-        "raster-contrast": 0.24,
-        "raster-saturation": -0.86,
-      },
-    },
-  ],
-};
 
 export function CampaignPlannerMap({
   selectedCells,
@@ -110,18 +89,20 @@ export function CampaignPlannerMap({
         setWorkerUrl("/api/autonomy/map-worker");
         map = new Map({
           container,
-          style: MAP_STYLE,
+          style: AUTONOMY_MAP_STYLE_URL,
           center: [44.805, 41.713],
           zoom: 11.6,
           attributionControl: { compact: true },
         });
         mapRef.current = map;
+        installMapImageFallback(map);
         map.addControl(
           new NavigationControl({ showCompass: false, showZoom: true }),
           "bottom-right",
         );
         map.once("style.load", () => {
           if (!map || disposed) return;
+          preferEnglishMapLabels(map);
           map.addSource(SOURCE_ID, {
             type: "geojson",
             data: initialData,
@@ -230,7 +211,7 @@ export function CampaignPlannerMap({
           style={{ left: hoveredCell.x, top: hoveredCell.y }}
           role="status"
         >
-          <strong>{coverageRoadLabel(hoveredCell.zone)}</strong>
+          <strong>{coverageZoneLabel(hoveredCell.zone)}</strong>
           <span>{hoveredCell.zone.cell}</span>
           <dl>
             <div>
@@ -280,10 +261,6 @@ export function CampaignPlannerMap({
       </div>
     </div>
   );
-}
-
-function coverageRoadLabel(zone: CoverageZone): string {
-  return zone.roadNames[0] ?? zone.areaLabel;
 }
 
 function formatRoadClass(value: string): string {

@@ -32,6 +32,20 @@ interface DemoViewportProps {
   playbackProgress: number;
 }
 
+const COVERAGE_RADIUS_METERS = 280;
+const COVERAGE_RADII_METERS = [70, 140, 210, COVERAGE_RADIUS_METERS] as const;
+const COVERAGE_SPOKES = Array.from({ length: 12 }, (_, index) => {
+  const angle = (index / 12) * Math.PI * 2;
+  return [
+    [0, -0.49, 0],
+    [
+      Math.sin(angle) * COVERAGE_RADIUS_METERS,
+      -0.49,
+      Math.cos(angle) * COVERAGE_RADIUS_METERS,
+    ],
+  ] as const;
+});
+
 function nearestByTime<T extends { time_s: number }>(
   values: readonly T[],
   timeSeconds: number,
@@ -89,7 +103,7 @@ function Scene({
         args={
           isLocalFrame
             ? [1_200, 48, "#323844", "#171b22"]
-            : [100, 20, "#303945", "#161b22"]
+            : [640, 32, "#303945", "#161b22"]
         }
         position={[0, 0, 0]}
       />
@@ -123,10 +137,7 @@ function Scene({
         rotation={[0, -sceneYaw, 0]}
       >
         <Vehicle ghosted={coordinateFrame === "worldgraph"} showSensorMounts />
-        <SensorCoverageEnvelope
-          timeSeconds={timeSeconds}
-          localScale={isLocalFrame ? 1 : 0.2}
-        />
+        <SensorCoverageEnvelope timeSeconds={timeSeconds} />
         {coordinateFrame === "body" && <BodyFrameAxes />}
         {showLiveReturns && frame && <RadarReturns frame={frame} />}
       </group>
@@ -134,8 +145,12 @@ function Scene({
       {viewMode === "bev" ? (
         <OrthographicCamera
           makeDefault
-          position={[cameraTarget[0], 110, cameraTarget[2]]}
-          zoom={isLocalFrame ? 0.82 : 3.6}
+          position={[
+            cameraTarget[0],
+            isLocalFrame ? 110 : 620,
+            cameraTarget[2],
+          ]}
+          zoom={isLocalFrame ? 0.82 : 0.9}
           near={0.1}
           far={2_000}
           onUpdate={(camera) => camera.lookAt(...cameraTarget)}
@@ -146,7 +161,7 @@ function Scene({
           position={
             isLocalFrame
               ? [cameraTarget[0] + 270, 220, cameraTarget[2] + 310]
-              : [cameraTarget[0] + 54, 42, cameraTarget[2] + 66]
+              : [cameraTarget[0] + 390, 300, cameraTarget[2] + 450]
           }
           fov={44}
           near={0.1}
@@ -159,8 +174,8 @@ function Scene({
         enableDamping
         enablePan={viewMode === "perspective"}
         enableRotate={viewMode === "perspective"}
-        minDistance={12}
-        maxDistance={900}
+        minDistance={40}
+        maxDistance={1_400}
         target={cameraTarget}
       />
     </>
@@ -228,18 +243,15 @@ function Vehicle({
 
 function SensorCoverageEnvelope({
   timeSeconds,
-  localScale,
 }: {
   readonly timeSeconds: number;
-  readonly localScale: number;
 }) {
-  const radii = [75, 150, 225] as const;
-  const pulsePhases = [0, 0.34, 0.68].map(
+  const pulsePhases = [0, 0.5].map(
     (offset) => (timeSeconds * 0.32 + offset) % 1,
   );
   return (
-    <group scale={[localScale, localScale, localScale]}>
-      {radii.map((radius) => (
+    <group>
+      {COVERAGE_RADII_METERS.map((radius) => (
         <mesh
           key={radius}
           rotation={[-Math.PI / 2, 0, 0]}
@@ -249,23 +261,46 @@ function SensorCoverageEnvelope({
           <meshBasicMaterial color="#65e0cf" transparent opacity={0.18} />
         </mesh>
       ))}
-      <mesh position={[0, 0, 0]}>
-        <sphereGeometry args={[225, 48, 20, 0, Math.PI * 2, 0, Math.PI / 2]} />
+      {COVERAGE_SPOKES.map((points, index) => (
+        <Line key={index} points={points} color="#405f5d" lineWidth={0.55} />
+      ))}
+      <mesh position={[0, -0.5, 0]}>
+        <sphereGeometry
+          args={[
+            COVERAGE_RADIUS_METERS,
+            56,
+            24,
+            0,
+            Math.PI * 2,
+            0,
+            Math.PI / 2,
+          ]}
+        />
         <meshBasicMaterial
           color="#65e0cf"
           transparent
-          opacity={0.018}
+          opacity={0.024}
           wireframe
           depthWrite={false}
         />
       </mesh>
       {pulsePhases.map((phase, index) => (
-        <mesh key={index} position={[0, 0, 0]}>
-          <sphereGeometry args={[18 + phase * 207, 40, 20]} />
+        <mesh key={index} position={[0, -0.5, 0]}>
+          <sphereGeometry
+            args={[
+              24 + phase * (COVERAGE_RADIUS_METERS - 24),
+              40,
+              16,
+              0,
+              Math.PI * 2,
+              0,
+              Math.PI / 2,
+            ]}
+          />
           <meshBasicMaterial
             color="#b8fff5"
             transparent
-            opacity={(1 - phase) * 0.1}
+            opacity={(1 - phase) * 0.085}
             wireframe
             depthWrite={false}
           />
@@ -306,7 +341,7 @@ function RadarReturns({ frame }: { readonly frame: DemoRadarFrame }) {
       key={`${frame.time_s}-${index}`}
       position={[
         point.position_radar_m[0],
-        0.35 + point.position_radar_m[2],
+        Math.max(-0.42, 0.35 + point.position_radar_m[2]),
         -point.position_radar_m[1],
       ]}
     >
@@ -406,6 +441,7 @@ export function DemoViewport(props: DemoViewportProps) {
       aria-label="Interactive radar and WorldGraph viewport"
       data-view-mode={props.viewMode}
       data-coordinate-frame={props.coordinateFrame}
+      data-coverage-volume="upper-hemisphere"
     >
       <Canvas
         dpr={[1, 1.5]}
@@ -414,20 +450,19 @@ export function DemoViewport(props: DemoViewportProps) {
         <Scene {...props} />
       </Canvas>
       <div className="autonomy-demo__viewport-label">
-        <span>ENVIRONMENT SENSOR</span>
         <span>{coordinateFrameLabel(props.coordinateFrame)}</span>
         <span>
           {props.viewMode === "bev" ? "ORTHOGRAPHIC BEV" : "PERSPECTIVE 3D"}
+          {" / EXTENDED UPPER-HEMISPHERE COVERAGE"}
         </span>
-        <span>CONFIGURABLE MULTI-HEAD SURROUND</span>
       </div>
       <p className="autonomy-demo__frame-description">
         {coordinateFrameDescription(props.coordinateFrame)}
       </p>
       <div className="autonomy-demo__meter-scale" aria-hidden="true">
-        <span>-40 m</span>
-        <span>0 m</span>
-        <span>+40 m</span>
+        <span>Surround range</span>
+        <span>Vehicle</span>
+        <span>Surround range</span>
       </div>
     </div>
   );

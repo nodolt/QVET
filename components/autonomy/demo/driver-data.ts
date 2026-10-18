@@ -255,6 +255,15 @@ function squaredDistance(start: LngLat, end: LngLat): number {
 export const RIDE_COVERAGE_ZONES = createCoverageZones(RIDE_COVERAGE_CENTERS);
 export const CITY_EARNING_ZONES = createCityCoverageZones();
 
+export function coverageZoneLabel(zone: CoverageZone): string {
+  return zone.areaLabel;
+}
+
+export function coverageZoneDescriptor(zone: CoverageZone): string {
+  const roadClass = zone.roadClass.replaceAll("_", " ");
+  return `${roadClass} corridor / ${Math.round(zone.freshness * 100)}% fresh`;
+}
+
 export function priorityEarningZones(limit: number): readonly CoverageZone[] {
   const rideCells = new Set(RIDE_COVERAGE_ZONES.map((zone) => zone.cell));
   const areaCounts = new Map<string, number>();
