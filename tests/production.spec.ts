@@ -181,6 +181,18 @@ test.describe("production delivery", () => {
     }
 
     for (const path of [
+      "/media/environment/weather-atlas.webp",
+      "/media/autonomy/fusion-hero.webp",
+      "/Prototype-visualization-image.png",
+    ]) {
+      const response = await request.get(path);
+      expect(response.headers()["cross-origin-resource-policy"]).toBe(
+        "same-origin",
+      );
+      expect(response.headers()["x-robots-tag"]).toContain("noimageindex");
+    }
+
+    for (const path of [
       "/hero-section-video-desktop-v1.mp4",
       "/hero-section-video-mobile-v1.mp4",
       "/corridor-v2.mp4",
@@ -206,10 +218,12 @@ test.describe("production delivery", () => {
       "Environmental intelligence / Physical AI / Verifiable networks",
     );
     await expect(page.locator(".hero__title")).toHaveText(
-      /Intelligence for\s*a world in motion/,
+      /Environmental intelligence\s*for physical infrastructure/,
     );
     await expect(page.locator(".hero__brand-line")).toHaveCount(0);
-    await expect(page.locator(".hero__network-marks img")).toHaveCount(2);
+    await expect(
+      page.locator(".hero__network-note .hero__network-marks img"),
+    ).toHaveCount(2);
     await expect(page.locator(".hero__partner-group")).toHaveCount(2);
     await expect(page.locator(".hero__partner-line")).toContainText(
       "Backed by",
@@ -221,25 +235,52 @@ test.describe("production delivery", () => {
     await expect(
       page.locator('.hero__partner-logo[alt="Superteam Georgia logo"]'),
     ).toHaveAttribute("src", /superteam-georgia\.webp/);
+    await expect(page.locator(".hero__partner-name")).toHaveText(
+      "Superteam Georgia",
+    );
     await expect(
-      page.locator('.hero__partner-mark[title="Superteam Georgia"]'),
-    ).toHaveCount(1);
-    await expect(
-      page.locator('.hero__partner-mark[title="Rashi"]'),
-    ).toHaveCount(1);
-    await expect(
-      page.locator('.hero__partner-mark[title="Plug and Play"]'),
+      page.locator('.hero__partner-mark[data-label="Superteam Georgia"]'),
     ).toHaveCount(0);
+    await expect(
+      page.locator('.hero__partner-mark[data-label="Rashi"]'),
+    ).toHaveCount(1);
+    await expect(page.locator(".hero__partner-mark[title]")).toHaveCount(0);
+    await expect(
+      page.locator('.hero__partner-mark[data-label="Plug and Play"]'),
+    ).toHaveCount(0);
+    const rashiMark = page.locator('.hero__partner-mark[data-label="Rashi"]');
+    await rashiMark.hover();
+    await expect
+      .poll(() =>
+        rashiMark.evaluate(
+          (element) => getComputedStyle(element, "::after").content,
+        ),
+      )
+      .toBe('"Rashi"');
     await expect(page.locator(".hero__action")).toHaveCount(2);
     await expect(
       page.locator('.hero__action[href="#system-overview"]'),
     ).toBeVisible();
-    await expect(
-      page.locator('.hero__action[href="#applications"]'),
-    ).toBeVisible();
+    await expect(page.locator('.hero__action[href="/autonomy"]')).toBeVisible();
+    await expect(page.locator('.primary-nav a[href="/autonomy"]')).toHaveText(
+      "Autonomy",
+    );
     const poster = page.locator(".hero__poster");
     const video = page.locator(".hero__video");
     await expect(poster).toBeVisible();
+    await expect
+      .poll(() =>
+        poster.evaluate(
+          (element) =>
+            !element.dispatchEvent(
+              new MouseEvent("contextmenu", {
+                bubbles: true,
+                cancelable: true,
+              }),
+            ),
+        ),
+      )
+      .toBe(true);
     await expect(video).toHaveAttribute(
       "src",
       "/hero-section-video-desktop-v1.mp4",
@@ -327,6 +368,59 @@ test.describe("production delivery", () => {
         heroLayout.every((item) => item.left >= -1 && item.right <= width + 1),
         `${width}px hero item bounds: ${JSON.stringify(heroLayout)}`,
       ).toBe(true);
+
+      if (width === 1440) {
+        const alignment = await page.evaluate(() => {
+          const partnerGroups = [
+            ...document.querySelectorAll(".hero__partner-group"),
+          ].map((group) => group.getBoundingClientRect());
+          const network = document
+            .querySelector(".hero__network-note")
+            ?.getBoundingClientRect();
+          const networkMarks = document
+            .querySelector(".hero__network-marks")
+            ?.getBoundingClientRect();
+          const networkCopy = document
+            .querySelector(".hero__network-note p")
+            ?.getBoundingClientRect();
+          const cards = [
+            ...document.querySelectorAll(".contact-footer__card"),
+          ].map((card) => card.getBoundingClientRect());
+          const cardGroup = document
+            .querySelector(".contact-footer__cards")
+            ?.getBoundingClientRect();
+          return {
+            partnerRowsSeparated:
+              partnerGroups[0] && partnerGroups[1]
+                ? partnerGroups[1].top > partnerGroups[0].top
+                : false,
+            networkCenterDelta:
+              network && networkMarks && networkCopy
+                ? Math.abs(
+                    networkMarks.top +
+                      networkMarks.height / 2 -
+                      (networkCopy.top + networkCopy.height / 2),
+                  )
+                : -1,
+            thirdCardCenterDelta:
+              cards[2] && cardGroup
+                ? Math.abs(
+                    cards[2].left +
+                      cards[2].width / 2 -
+                      (cardGroup.left + cardGroup.width / 2),
+                  )
+                : -1,
+            cardWidthDelta:
+              cards[0] && cards[2]
+                ? Math.abs(cards[0].width - cards[2].width)
+                : -1,
+          };
+        });
+        expect(alignment.partnerRowsSeparated).toBe(true);
+        expect(alignment.networkCenterDelta).toBeLessThanOrEqual(8);
+        expect(alignment.thirdCardCenterDelta).toBeLessThanOrEqual(1);
+        expect(alignment.cardWidthDelta).toBeLessThanOrEqual(1);
+      }
     }
   });
 
@@ -1006,6 +1100,12 @@ test.describe("production delivery", () => {
     await expect(
       page.locator("#applications .application-list li"),
     ).toHaveCount(3);
+    await expect(page.locator("#applications ul.application-list")).toHaveCount(
+      1,
+    );
+    await expect(
+      page.locator("#applications .application-list > li > .mono-label"),
+    ).toHaveCount(0);
     await expect(page.locator("#applications")).toContainText(
       "Moving machines",
     );
@@ -1237,8 +1337,11 @@ test.describe("autonomy product page", () => {
       "A living view of the road.",
     );
     await expect(
-      page.locator('.autonomy-credentials__mark[title="Rashi"]'),
+      page.locator('.autonomy-credentials__mark[data-label="Rashi"]'),
     ).toHaveCount(1);
+    await expect(
+      page.locator(".autonomy-credentials__mark[title]"),
+    ).toHaveCount(0);
     await expect(page.locator("#marketplace")).toContainText(
       "Sensor data, MCAP sessions, and WorldGraph tiles remain off-chain.",
     );
@@ -1315,7 +1418,6 @@ test.describe("autonomy unified demo", () => {
     page,
   }) => {
     await page.goto("/autonomy/demo");
-    await page.getByRole("button", { name: "Environment view" }).click();
     await page.getByRole("button", { name: /Fund \d+ cell campaign/ }).click();
     await page.getByRole("button", { name: "2x" }).click();
     await page.getByRole("button", { name: "Play", exact: true }).click();
@@ -1335,7 +1437,6 @@ test.describe("autonomy unified demo", () => {
     page,
   }) => {
     await page.goto("/autonomy/demo");
-    await page.getByRole("button", { name: "Environment view" }).click();
     await expect(page.getByRole("button", { name: /Radar raw/i })).toHaveCount(
       0,
     );
@@ -1350,6 +1451,10 @@ test.describe("autonomy unified demo", () => {
       "Interactive radar and WorldGraph viewport",
     );
     await expect(viewport).toHaveAttribute("data-coordinate-frame", "body");
+    await expect(viewport).toHaveAttribute(
+      "data-coverage-volume",
+      "upper-hemisphere",
+    );
     await page.getByRole("button", { name: "WorldGraph frame" }).click();
     await expect(
       page.getByLabel("QVET replay on the live road map"),
@@ -1369,7 +1474,6 @@ test.describe("autonomy unified demo", () => {
     page,
   }) => {
     await page.goto("/autonomy/demo");
-    await page.getByRole("button", { name: "Environment view" }).click();
     await page.getByRole("button", { name: "Coverage planner" }).click();
     const planner = page.getByLabel("Enterprise campaign freshness map");
     await expect(planner).toBeVisible();
@@ -1386,6 +1490,7 @@ test.describe("autonomy unified demo", () => {
     page,
   }) => {
     await page.goto("/autonomy/demo");
+    await page.getByRole("button", { name: "Vehicle view" }).click();
     await expect(
       page.getByRole("heading", { name: "Choose your route" }),
     ).toBeVisible();
@@ -1405,6 +1510,7 @@ test.describe("autonomy unified demo", () => {
     page,
   }) => {
     await page.goto("/autonomy/demo");
+    await page.getByRole("button", { name: "Vehicle view" }).click();
     const earnings = page.getByTestId("driver-earnings");
     await expect(earnings).toHaveText("$0.00");
     await page.getByRole("button", { name: "Earn nearby" }).click();
@@ -1425,7 +1531,6 @@ test.describe("autonomy unified demo", () => {
     page,
   }) => {
     await page.goto("/autonomy/demo");
-    await page.getByRole("button", { name: "Environment view" }).click();
     await page.getByRole("button", { name: "Coverage planner" }).click();
     const planner = page.getByLabel("Enterprise campaign freshness map");
     await expect(planner).toBeVisible();
@@ -1466,5 +1571,22 @@ test.describe("autonomy unified demo", () => {
       totalCellCount ?? "",
     );
     await expect(page.getByText("Priority layer 12 of 12")).toBeVisible();
+  });
+
+  test("presents a curated English-first public planner", async ({ page }) => {
+    await page.goto("/autonomy/demo");
+    await expect(
+      page.getByRole("button", { name: "System view" }),
+    ).toHaveAttribute("aria-pressed", "true");
+    await page.getByRole("button", { name: "Coverage planner" }).click();
+    const areaSelect = page.getByRole("combobox", {
+      name: "Add a coverage area",
+    });
+    const optionText = await areaSelect.locator("option").allTextContents();
+    expect(optionText.length).toBeLessThanOrEqual(25);
+    expect(optionText.join(" ")).not.toMatch(/[\u10a0-\u10ff]|áƒ/i);
+    await expect(
+      page.getByRole("button", { name: "Solana devnet" }),
+    ).toHaveCount(0);
   });
 });
