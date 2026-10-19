@@ -89,7 +89,7 @@ export function EditorialTransition() {
         </Reveal>
 
         <Reveal as="div" className="environment-media__rail" variant="media">
-          <figure>
+          <figure id="corridor-direction">
             <DeferredMotionMedia
               posterSrc="/media/rail/corridor-visualization-poster.webp"
               motionSrc="/media/rail/corridor-visualization.webp"

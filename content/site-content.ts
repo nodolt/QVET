@@ -97,19 +97,24 @@ export const siteContent = {
     { label: "Contact", href: "#contact" },
   ],
   hero: {
-    eyebrow: "Environmental intelligence / Physical AI / Verifiable networks",
-    headline: "Environmental intelligence for physical infrastructure",
+    headline:
+      "Environmental-intelligence network for critical infrastructure and autonomous machines",
     headlineLines: [
-      "Environmental intelligence",
-      "for physical infrastructure",
+      "Environmental-intelligence network",
+      "for critical infrastructure and",
+      "autonomous machines",
     ] as const,
     supporting:
       "QVET observes change in the physical world and turns it into usable state for machines, infrastructure, and operators.",
-    networkLine:
-      "Solana provides shared verification, programmable funding, and settlement where distributed participation matters.",
+    networkLines: [
+      "Solana provides shared verification,",
+      "programmable funding, and settlement",
+      "where distributed participation matters.",
+    ] as const,
     actions: [
-      { label: "Explore the platform", href: "#system-overview" },
-      { label: "Explore autonomy", href: "/autonomy" },
+      { label: "Traffic", href: "#benchmark" },
+      { label: "Autonomy", href: "/autonomy" },
+      { label: "Corridors", href: "#corridor-direction" },
     ],
     partnerGroups: [
       {
