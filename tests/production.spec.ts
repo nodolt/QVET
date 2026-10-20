@@ -209,21 +209,39 @@ test.describe("production delivery", () => {
     }
   });
 
-  test("keeps a valid poster until hero playback is confirmed", async ({
+  test("renders a static black hero without requesting background media", async ({
     page,
   }) => {
+    const backgroundMediaRequests: string[] = [];
+    page.on("request", (request) => {
+      if (
+        request.url().includes("hero-section-video") ||
+        request.url().includes("hero-section-poster")
+      ) {
+        backgroundMediaRequests.push(request.url());
+      }
+    });
+
     await page.goto("/");
 
-    await expect(page.locator(".hero__eyebrow")).toHaveText(
-      "Environmental intelligence / Physical AI / Verifiable networks",
+    await expect(page.locator(".hero")).toHaveCSS(
+      "background-color",
+      "rgb(5, 5, 5)",
     );
+    await expect(
+      page.locator(
+        ".hero__media, .hero__poster, .hero__video, .hero__play-control",
+      ),
+    ).toHaveCount(0);
+    await expect(page.locator(".hero__eyebrow")).toHaveCount(0);
     await expect(page.locator(".hero__title")).toHaveText(
-      /Environmental intelligence\s*for physical infrastructure/,
+      /Environmental-intelligence network\s*for critical infrastructure and\s*autonomous machines/,
     );
     await expect(page.locator(".hero__brand-line")).toHaveCount(0);
     await expect(
       page.locator(".hero__network-note .hero__network-marks img"),
     ).toHaveCount(2);
+    await expect(page.locator(".hero__network-note p span")).toHaveCount(3);
     await expect(page.locator(".hero__partner-group")).toHaveCount(2);
     await expect(page.locator(".hero__partner-line")).toContainText(
       "Backed by",
@@ -257,20 +275,26 @@ test.describe("production delivery", () => {
         ),
       )
       .toBe('"Rashi"');
-    await expect(page.locator(".hero__action")).toHaveCount(2);
+    await expect(page.locator(".hero__application-visual img")).toHaveAttribute(
+      "src",
+      /visual-03/,
+    );
+    await expect(page.locator(".hero__action")).toHaveCount(3);
     await expect(
-      page.locator('.hero__action[href="#system-overview"]'),
+      page.locator('.hero__action[href="#benchmark"]'),
     ).toBeVisible();
     await expect(page.locator('.hero__action[href="/autonomy"]')).toBeVisible();
+    await expect(
+      page.locator('.hero__action[href="#corridor-direction"]'),
+    ).toBeVisible();
+    await expect(page.locator("#corridor-direction")).toBeAttached();
     await expect(page.locator('.primary-nav a[href="/autonomy"]')).toHaveText(
       "Autonomy",
     );
-    const poster = page.locator(".hero__poster");
-    const video = page.locator(".hero__video");
-    await expect(poster).toBeVisible();
+    const applicationVisual = page.locator(".hero__application-visual img");
     await expect
       .poll(() =>
-        poster.evaluate(
+        applicationVisual.evaluate(
           (element) =>
             !element.dispatchEvent(
               new MouseEvent("contextmenu", {
@@ -281,40 +305,76 @@ test.describe("production delivery", () => {
         ),
       )
       .toBe(true);
-    await expect(video).toHaveAttribute(
-      "src",
-      "/hero-section-video-desktop-v1.mp4",
-    );
-    await expect
-      .poll(() => video.getAttribute("data-state"))
-      .toMatch(/^(playing|blocked|error|loading|poster)$/);
-
-    const state = await video.getAttribute("data-state");
-    if (state !== "playing") {
-      await expect
-        .poll(async () => {
-          const currentState = await video.getAttribute("data-state");
-          const opacity = await video.evaluate(
-            (element) => getComputedStyle(element).opacity,
-          );
-          return currentState === "playing" || opacity === "0";
-        })
-        .toBe(true);
-      if ((await video.getAttribute("data-state")) !== "playing") {
-        await expect(poster).toBeVisible();
-      }
-    }
+    const actionBackgrounds = await page
+      .locator(".hero__action")
+      .evaluateAll((actions) =>
+        actions.map((action) => getComputedStyle(action).backgroundColor),
+      );
+    expect(new Set(actionBackgrounds).size).toBe(1);
+    expect(backgroundMediaRequests).toEqual([]);
   });
 
-  test("selects the smaller hero film on narrow viewports", async ({
+  test("keeps homepage background media detached on narrow viewports", async ({
     page,
   }) => {
+    const backgroundMediaRequests: string[] = [];
+    page.on("request", (request) => {
+      if (
+        request.url().includes("hero-section-video") ||
+        request.url().includes("hero-section-poster")
+      ) {
+        backgroundMediaRequests.push(request.url());
+      }
+    });
+
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto("/");
 
-    await expect(page.locator(".hero__video")).toHaveAttribute(
-      "src",
-      "/hero-section-video-mobile-v1.mp4",
+    await expect(
+      page.locator(".hero__media, .hero__poster, .hero__video"),
+    ).toHaveCount(0);
+    expect(backgroundMediaRequests).toEqual([]);
+    await expect(page.locator(".hero__application-visual img")).toBeVisible();
+    await expect(page.locator(".hero__actions")).toBeVisible();
+    await expect(page.locator(".hero__partner-line")).toBeVisible();
+  });
+
+  test("uses one visual treatment for every homepage application action", async ({
+    page,
+  }) => {
+    await page.goto("/");
+
+    const actions = page.locator(".hero__action");
+    await expect(actions).toHaveCount(3);
+    const treatments = await actions.evaluateAll((items) =>
+      items.map((item) => {
+        const style = getComputedStyle(item);
+        return {
+          background: style.backgroundColor,
+          border: style.borderColor,
+          color: style.color,
+          height: item.getBoundingClientRect().height,
+        };
+      }),
+    );
+    expect(new Set(treatments.map((item) => item.background)).size).toBe(1);
+    expect(new Set(treatments.map((item) => item.border)).size).toBe(1);
+    expect(new Set(treatments.map((item) => item.color)).size).toBe(1);
+    expect(
+      Math.max(...treatments.map((item) => item.height)) -
+        Math.min(...treatments.map((item) => item.height)),
+    ).toBeLessThanOrEqual(1);
+
+    const firstAction = actions.first();
+    await firstAction.hover();
+    await expect(firstAction).toHaveCSS(
+      "background-color",
+      "rgb(243, 243, 239)",
+    );
+    await expect(firstAction).toHaveCSS("color", "rgb(5, 5, 5)");
+    await expect(firstAction).toHaveCSS(
+      "transition-timing-function",
+      /cubic-bezier\(0\.23, 1, 0\.32, 1\)/,
     );
   });
 
@@ -340,6 +400,8 @@ test.describe("production delivery", () => {
         .evaluate((heroContent) => {
           const selectors = [
             ".hero__title",
+            ".hero__network-note",
+            ".hero__actions",
             ".hero__partner-line",
             ".hero__aside",
           ];
@@ -369,6 +431,45 @@ test.describe("production delivery", () => {
         `${width}px hero item bounds: ${JSON.stringify(heroLayout)}`,
       ).toBe(true);
 
+      if (width >= 1024) {
+        const lowerHeroClearance = await page.evaluate(() => {
+          const depth = document
+            .querySelector(".viewport-depth")
+            ?.getBoundingClientRect();
+          const elements = [
+            document.querySelector(".hero__actions"),
+            document.querySelector(".hero__partner-line"),
+            document.querySelector(".hero__aside"),
+          ].filter((element): element is HTMLElement =>
+            Boolean(element instanceof HTMLElement),
+          );
+          const transforms = elements.map(
+            (element) => getComputedStyle(element).transform,
+          );
+
+          return {
+            clearsDepth:
+              depth !== undefined &&
+              elements.every(
+                (element) =>
+                  element.getBoundingClientRect().bottom <= depth.top + 1,
+              ),
+            movesTogether:
+              transforms.length === 3 &&
+              transforms[0] !== "none" &&
+              new Set(transforms).size === 1,
+          };
+        });
+        expect(
+          lowerHeroClearance.clearsDepth,
+          `${width}px lower hero content should clear the viewport blur`,
+        ).toBe(true);
+        expect(
+          lowerHeroClearance.movesTogether,
+          `${width}px lower hero content should share one vertical offset`,
+        ).toBe(true);
+      }
+
       if (width === 1440) {
         const alignment = await page.evaluate(() => {
           const partnerGroups = [
@@ -382,6 +483,12 @@ test.describe("production delivery", () => {
             ?.getBoundingClientRect();
           const networkCopy = document
             .querySelector(".hero__network-note p")
+            ?.getBoundingClientRect();
+          const networkIcons = [
+            ...document.querySelectorAll(".hero__network-marks img"),
+          ].map((icon) => icon.getBoundingClientRect());
+          const applicationVisual = document
+            .querySelector(".hero__application-visual")
             ?.getBoundingClientRect();
           const cards = [
             ...document.querySelectorAll(".contact-footer__card"),
@@ -402,6 +509,26 @@ test.describe("production delivery", () => {
                       (networkCopy.top + networkCopy.height / 2),
                   )
                 : -1,
+            networkIconsStacked:
+              networkIcons[0] && networkIcons[1]
+                ? networkIcons[1].top > networkIcons[0].bottom
+                : false,
+            networkIconsEqual:
+              networkIcons[0] && networkIcons[1]
+                ? Math.abs(networkIcons[0].width - networkIcons[1].width) <=
+                    1 &&
+                  Math.abs(networkIcons[0].height - networkIcons[1].height) <= 1
+                : false,
+            networkCopyLeftAligned:
+              document.querySelector(".hero__network-note p") instanceof
+              HTMLElement
+                ? getComputedStyle(
+                    document.querySelector(
+                      ".hero__network-note p",
+                    ) as HTMLElement,
+                  ).textAlign === "left"
+                : false,
+            applicationVisualWidth: applicationVisual?.width ?? 0,
             thirdCardCenterDelta:
               cards[2] && cardGroup
                 ? Math.abs(
@@ -418,6 +545,10 @@ test.describe("production delivery", () => {
         });
         expect(alignment.partnerRowsSeparated).toBe(true);
         expect(alignment.networkCenterDelta).toBeLessThanOrEqual(8);
+        expect(alignment.networkIconsStacked).toBe(true);
+        expect(alignment.networkIconsEqual).toBe(true);
+        expect(alignment.networkCopyLeftAligned).toBe(true);
+        expect(alignment.applicationVisualWidth).toBeGreaterThanOrEqual(560);
         expect(alignment.thirdCardCenterDelta).toBeLessThanOrEqual(1);
         expect(alignment.cardWidthDelta).toBeLessThanOrEqual(1);
       }
@@ -786,10 +917,7 @@ test.describe("production delivery", () => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.goto("/");
 
-    await expect(page.locator(".hero__video")).toHaveAttribute(
-      "data-state",
-      "poster",
-    );
+    await expect(page.locator(".hero__video")).toHaveCount(0);
     await page.locator(".node-experience").scrollIntoViewIfNeeded();
     await expect(page.locator(".node-experience")).toHaveAttribute(
       "data-state",
@@ -1222,11 +1350,6 @@ test.describe("production delivery", () => {
     page.on("requestfailed", (request) => {
       const errorText = request.failure()?.errorText ?? "";
       const url = request.url();
-      const isExpectedHeroAbort =
-        url.endsWith("/hero-section-video-desktop-v1.mp4") &&
-        errorText.includes("ERR_ABORTED");
-      if (isExpectedHeroAbort) return;
-
       failedRequests.push(`${request.method()} ${url} ${errorText}`);
     });
 
