@@ -3,6 +3,7 @@ import { IBM_Plex_Mono, Instrument_Sans } from "next/font/google";
 import type { ReactNode } from "react";
 
 import { MediaDeterrence } from "@/components/shared/MediaDeterrence";
+import { StructuredData } from "@/components/shared/StructuredData";
 import { siteContent } from "@/content/site-content";
 import {
   canonicalSiteUrl,
@@ -65,6 +66,13 @@ export const metadata: Metadata = {
   robots: {
     index: isIndexable,
     follow: isIndexable,
+    googleBot: {
+      index: isIndexable,
+      follow: isIndexable,
+      "max-image-preview": "large",
+      "max-snippet": -1,
+      "max-video-preview": -1,
+    },
   },
 };
 
@@ -73,6 +81,39 @@ export const viewport: Viewport = {
   themeColor: "#050505",
   width: "device-width",
   initialScale: 1,
+};
+
+const organizationJsonLd = {
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "Organization",
+      "@id": new URL("/#organization", canonicalSiteUrl).href,
+      name: "QVET",
+      url: canonicalSiteUrl.href,
+      logo: new URL("/web-app-manifest-512x512.png", canonicalSiteUrl).href,
+      description: siteContent.metadata.description,
+      sameAs: [siteContent.contact.linkedin],
+      knowsAbout: [
+        "Environmental intelligence",
+        "Physical AI",
+        "Autonomous mobility",
+        "Traffic intelligence",
+        "WorldGraph",
+      ],
+    },
+    {
+      "@type": "WebSite",
+      "@id": new URL("/#website", canonicalSiteUrl).href,
+      name: "QVET",
+      url: canonicalSiteUrl.href,
+      description: siteContent.metadata.description,
+      publisher: {
+        "@id": new URL("/#organization", canonicalSiteUrl).href,
+      },
+      inLanguage: "en",
+    },
+  ],
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
@@ -84,6 +125,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       suppressHydrationWarning
     >
       <body>
+        <StructuredData data={organizationJsonLd} />
         <a className="skip-link" href="#main-content">
           Skip to content
         </a>

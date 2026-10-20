@@ -31,17 +31,6 @@ export type TrlLevel = {
   status: "complete" | "current" | "next" | "target" | "upcoming";
 };
 
-export type PlatformStage = {
-  label: string;
-  detail: string;
-};
-
-export type PlatformOutcome = {
-  context: string;
-  output: string;
-  route?: string;
-};
-
 export type PartnerLogo = {
   src: string;
   name: string;
@@ -53,11 +42,6 @@ export type PartnerLogo = {
 export type PartnerGroup = {
   label: string;
   logos: readonly PartnerLogo[];
-};
-
-export type MoatPoint = {
-  label: string;
-  detail: string;
 };
 
 export type DeploymentStage = {
@@ -76,7 +60,7 @@ export const siteContent = {
   metadata: {
     title: "QVET | Environmental intelligence for the physical world",
     description:
-      "QVET turns physical-world change into usable intelligence for machines, infrastructure, and operators, with edge AI, WorldGraph, and Solana-backed coordination.",
+      "QVET is an environmental-intelligence network that turns physical-world change into usable state for critical infrastructure and autonomous machines.",
     keywords: [
       "physical AI",
       "environment intelligence",
@@ -84,7 +68,10 @@ export const siteContent = {
       "WorldGraph",
       "edge intelligence",
       "autonomous systems",
+      "autonomous machine perception",
       "intelligent infrastructure",
+      "critical infrastructure intelligence",
+      "traffic intelligence",
       "Solana DePIN",
     ],
   },
@@ -160,7 +147,7 @@ export const siteContent = {
   commercialProof: {
     eyebrow: "Commercial work",
     headline: "A platform grounded in real operations.",
-    body: "QVET's first commercial program is in municipal transport. That work provides a practical foundation for a broader environmental intelligence platform while additional applications progress through validation.",
+    body: "QVET's first commercial program is in municipal transport. The same sensing and intelligence foundation supports further applications as they validate.",
     metrics: [
       { value: "$140,000", label: "Paid municipal contract value" },
       { value: "6", label: "Signed LOIs" },
@@ -226,14 +213,14 @@ export const siteContent = {
       {
         label: "Monitored corridors",
         detail:
-          "Exploratory direction for rail, logistics, and other long corridors: onboard sensing plus wayside units at curves, tunnels, and crossings, where line of sight ends before a vehicle can stop.",
+          "Onboard sensing and wayside units can extend awareness at curves, tunnels, crossings, and other limited-sight-line environments.",
         status: "Exploratory application",
       },
     ] satisfies ApplicationPoint[],
     conditionExplorer: {
       eyebrow: "Condition sequences",
       introduction:
-        "Switch between the supplied capture sequences to compare what remains usable as optical visibility changes.",
+        "Compare what remains usable as optical visibility changes.",
       conditions: [
         {
           id: "visible",
@@ -291,26 +278,26 @@ export const siteContent = {
   systemOverview: {
     eyebrow: "The QVET system",
     headline: "One intelligence layer across changing environments.",
-    body: "QVET combines distributed sensing, edge processing, and cloud intelligence. The same foundation can support immediate local decisions or produce versioned environment data for other machines and operating systems.",
+    body: "Fixed and mobile nodes observe change. Edge and cloud systems turn it into local decisions or versioned environment data.",
     platforms: [
       {
         label: "Observe",
-        detail:
-          "Fixed and mobile nodes capture movement and physical change without depending on one operating context.",
+        detail: "Fixed and mobile nodes capture movement and physical change.",
       },
       {
         label: "Understand",
         detail:
-          "Quantum Verse resolves observations into local state, persistent features, and coordinated decisions.",
+          "Quantum Verse resolves local state, persistent features, and coordinated decisions.",
       },
       {
         label: "Use",
         detail:
-          "Outputs reach controllers, machine APIs, WorldGraph products, and verifiable network workflows.",
+          "Outputs reach controllers, machine APIs, WorldGraph products, and network workflows.",
       },
     ] satisfies SystemStep[],
     model: {
       caption: "QVET fixed-node hardware concept",
+      action: "Explore the 3D model",
       interactionHint: "Drag to rotate. Use controls to zoom.",
       loading: "Preparing product model",
       unavailable:
@@ -448,7 +435,7 @@ export const siteContent = {
       headline: "From observed state to coordinated action",
       body: "Traffic coordination is one working application of the platform: local state, neighboring context, and a safe response remain synchronized.",
       accessibleLabel:
-        "AI-generated prototype visualization of the QVET sensing and decision concept.",
+        "Prototype visualization of the QVET sensing and decision concept.",
       imageAlt:
         "QVET Node sensing vehicles and pedestrian demand across an urban intersection.",
       stages: [
@@ -463,7 +450,7 @@ export const siteContent = {
   quantumVerse: {
     eyebrow: "Quantum Verse",
     headline: "One intelligence system. Different operating loops.",
-    body: "Quantum Verse turns physical observations into local actions or machine-readable environment products. Each workload runs where its timing, safety, and scale require.",
+    body: "Local control stays at the edge. WorldGraph and network workflows run in the cloud.",
     modes: [
       {
         label: "Time-critical edge",
@@ -510,79 +497,12 @@ export const siteContent = {
     result: {
       value: "34%",
       label: "lower simulated congestion",
-      detail:
-        "Same network, demand, routes, and evaluation period. Simulation result, not a field-deployment claim.",
     },
   },
-  difference: {
-    eyebrow: "Why QVET",
-    headline: "A complete path from physical change to usable state.",
-    body: "QVET is built as one system across sensing, intelligence, delivery, and verification. Applications use the same foundation without forcing every environment into the same control loop.",
-    moats: [
-      {
-        label: "Physical grounding",
-        detail:
-          "Environment state begins with observations from deployed nodes rather than a static software-only model.",
-      },
-      {
-        label: "Flexible compute",
-        detail:
-          "Time-critical work stays local. Larger spatial and historical workloads run in the cloud.",
-      },
-      {
-        label: "Machine-ready outputs",
-        detail:
-          "The platform delivers actions, versioned spatial products, and standard machine interfaces.",
-      },
-      {
-        label: "Verifiable participation",
-        detail:
-          "Solana supports shared identity, funding, proofs, and settlement without placing sensor data on-chain.",
-      },
-    ] satisfies MoatPoint[],
-    stages: [
-      {
-        label: "Observe",
-        detail: "Capture movement and physical change from distributed nodes.",
-      },
-      {
-        label: "Resolve",
-        detail: "Create current local state and persistent spatial features.",
-      },
-      {
-        label: "Reason",
-        detail: "Run the decision or intelligence workload at the right layer.",
-      },
-      {
-        label: "Deliver",
-        detail: "Send actions, WorldGraph products, and machine interfaces.",
-      },
-      {
-        label: "Verify",
-        detail: "Use shared identity, proofs, and settlement where required.",
-      },
-    ] satisfies PlatformStage[],
-    outcomes: [
-      {
-        context: "Moving machines",
-        output: "Fresh environment state and route-level context",
-        route: "/autonomy",
-      },
-      {
-        context: "Managed infrastructure",
-        output: "Local decisions, coordination, and operational monitoring",
-      },
-      {
-        context: "Monitored corridors",
-        output:
-          "Exploratory change and hazard awareness, including wayside coverage",
-      },
-    ] satisfies PlatformOutcome[],
-  },
   businessModel: {
-    eyebrow: "Business model",
-    headline: "Commercial models shaped around the operating need.",
-    body: "QVET can be delivered as environment data, an operational system, or a funded collection network. Solana supports distributed funding and settlement where that model is useful.",
+    eyebrow: "How QVET is bought",
+    headline:
+      "Buy environment data, deploy an operational system, or fund targeted coverage.",
     stages: [
       {
         label: "Environment data",
@@ -591,20 +511,18 @@ export const siteContent = {
           "Versioned spatial products, change signals, and machine interfaces",
       },
       {
-        label: "Operational systems",
+        label: "Operational system",
         scale: "Hardware-enabled software",
         detail:
           "Deployed nodes, integration, recurring intelligence software, monitoring, and support",
       },
       {
-        label: "Directed networks",
-        scale: "Funded participation",
+        label: "Targeted coverage",
+        scale: "Funded collection",
         detail:
           "Targeted collection campaigns with contribution verification and programmable settlement",
       },
     ] satisfies DeploymentStage[],
-    channel:
-      "Engagements are configured around the environment, required output, deployment model, and evidence available for that application.",
   },
   contact: {
     eyebrow: "Work with QVET",

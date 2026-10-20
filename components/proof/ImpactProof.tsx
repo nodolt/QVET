@@ -48,9 +48,6 @@ export function ImpactProof() {
             <p className="impact-proof__result-value">
               <span>{benchmark.result.value}</span> {benchmark.result.label}
             </p>
-            <p className="impact-proof__result-detail">
-              {benchmark.result.detail}
-            </p>
           </div>
         </Reveal>
       </div>

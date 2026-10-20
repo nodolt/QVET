@@ -1,7 +1,5 @@
-import { BusinessModelSection } from "@/components/business/BusinessModelSection";
 import { CommercialProofSection } from "@/components/commercial/CommercialProofSection";
 import { ContactFooter } from "@/components/contact/ContactFooter";
-import { DifferenceSection } from "@/components/difference/DifferenceSection";
 import { EditorialTransition } from "@/components/editorial/EditorialTransition";
 import { Hero } from "@/components/hero/Hero";
 import { Navigation } from "@/components/navigation/Navigation";
@@ -26,8 +24,6 @@ export default function Home() {
         <QuantumVerseSection />
         <ProductStatusSection />
         <ImpactProof />
-        <DifferenceSection />
-        <BusinessModelSection />
       </main>
       <ContactFooter />
       <ViewportDepth />

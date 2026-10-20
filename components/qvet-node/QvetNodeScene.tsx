@@ -1,9 +1,7 @@
 "use client";
 
 import {
-  Environment,
   Html,
-  Lightformer,
   OrbitControls,
   PerformanceMonitor,
   useGLTF,
@@ -74,34 +72,32 @@ function NodeModel({
         ? object.material
         : [object.material];
       const nextMaterials = sourceMaterials.map((sourceMaterial) => {
-        const material = sourceMaterial.clone();
+        const material =
+          sourceMaterial instanceof THREE.MeshStandardMaterial
+            ? new THREE.MeshBasicMaterial({
+                alphaTest: sourceMaterial.alphaTest,
+                color: sourceMaterial.color,
+                map: sourceMaterial.map,
+                opacity: sourceMaterial.opacity,
+                side: sourceMaterial.side,
+                transparent: sourceMaterial.transparent,
+              })
+            : sourceMaterial.clone();
         clonedMaterials.push(material);
 
-        if (material instanceof THREE.MeshStandardMaterial) {
-          material.envMapIntensity = 0.72;
-          material.emissiveIntensity = 1.35;
-          if (material.map) material.map.colorSpace = THREE.SRGBColorSpace;
-          if (material.emissiveMap) {
-            material.emissiveMap.colorSpace = THREE.SRGBColorSpace;
-          }
-          if (material.normalMap) {
-            material.normalMap.colorSpace = THREE.NoColorSpace;
-          }
-          if (material.metalnessMap) {
-            material.metalnessMap.colorSpace = THREE.NoColorSpace;
-          }
-          if (material.roughnessMap) {
-            material.roughnessMap.colorSpace = THREE.NoColorSpace;
-          }
-          material.needsUpdate = true;
+        if (material instanceof THREE.MeshBasicMaterial && material.map) {
+          material.map.colorSpace = THREE.SRGBColorSpace;
         }
 
         return material;
       });
 
+      const firstMaterial = nextMaterials[0];
+      if (!firstMaterial) return;
+
       object.material = Array.isArray(object.material)
         ? nextMaterials
-        : nextMaterials[0]!;
+        : firstMaterial;
     });
 
     return { model: clone, materials: clonedMaterials };
@@ -227,39 +223,6 @@ function Scene({
   return (
     <>
       <ContextLossGuard onFailure={onFailure} />
-      <ambientLight intensity={0.22} />
-      <directionalLight position={[4, 5, 6]} intensity={1.65} color="#ffffff" />
-      <directionalLight
-        position={[-4, 0.5, -3]}
-        intensity={0.38}
-        color="#b7bcc2"
-      />
-      <pointLight position={[0, -2, 2.5]} intensity={0.28} color="#d8d8d8" />
-
-      <Environment resolution={64}>
-        <Lightformer
-          form="rect"
-          intensity={1.8}
-          color="#ffffff"
-          position={[0, 4, 5]}
-          scale={[4, 1, 1]}
-        />
-        <Lightformer
-          form="rect"
-          intensity={0.75}
-          color="#90949a"
-          position={[-4, 0, 1]}
-          rotation={[0, Math.PI / 2, 0]}
-          scale={[3, 1, 1]}
-        />
-        <Lightformer
-          form="ring"
-          intensity={0.45}
-          color="#ffffff"
-          position={[0, -3, -2]}
-          scale={2}
-        />
-      </Environment>
 
       <Suspense fallback={<ModelLoader />}>
         <NodeModel tier={tier} onReady={onReady} />

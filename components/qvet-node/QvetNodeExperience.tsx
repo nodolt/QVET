@@ -71,7 +71,7 @@ function ProductFallback({ showStatus = true }: { showStatus?: boolean }) {
         alt=""
         fill
         sizes="(max-width: 767px) 100vw, 70vw"
-        priority={false}
+        loading="eager"
       />
       {showStatus ? (
         <p>{siteContent.systemOverview.model.unavailable}</p>
@@ -105,19 +105,11 @@ export function QvetNodeExperience() {
         if (!entry) return;
         intersectsRef.current = entry.isIntersecting;
         setIsVisible(entry.isIntersecting && !document.hidden);
-
-        if (!entry.isIntersecting || shouldLoad) return;
-
         if (!canUseWebGL() || prefersReducedMotion() || prefersDataSaver()) {
           setUnsupported(true);
-          observer.disconnect();
-          return;
         }
-
-        setTier(window.innerWidth < 768 ? "mobile" : "desktop");
-        setShouldLoad(true);
       },
-      { rootMargin: "400px 0px", threshold: 0.01 },
+      { threshold: 0.01 },
     );
 
     const handleVisibility = () =>
@@ -129,7 +121,16 @@ export function QvetNodeExperience() {
       observer.disconnect();
       document.removeEventListener("visibilitychange", handleVisibility);
     };
-  }, [shouldLoad]);
+  }, []);
+
+  const activateModel = () => {
+    if (!canUseWebGL() || prefersReducedMotion() || prefersDataSaver()) {
+      setUnsupported(true);
+      return;
+    }
+    setTier(window.innerWidth < 768 ? "mobile" : "desktop");
+    setShouldLoad(true);
+  };
 
   const sendCommand = (action: SceneCommand["action"]) => {
     setCommand((current) => ({ action, nonce: current.nonce + 1 }));
@@ -163,6 +164,16 @@ export function QvetNodeExperience() {
         </p>
         {!isReady || unsupported || hasFailed ? (
           <ProductFallback showStatus={unsupported || hasFailed} />
+        ) : null}
+
+        {!shouldLoad && !unsupported && !hasFailed ? (
+          <button
+            className="node-experience__activate"
+            type="button"
+            onClick={activateModel}
+          >
+            {siteContent.systemOverview.model.action}
+          </button>
         ) : null}
 
         {shouldLoad && !unsupported && !hasFailed ? (
