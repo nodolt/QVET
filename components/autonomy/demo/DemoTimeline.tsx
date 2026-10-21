@@ -9,6 +9,8 @@ interface DemoTimelineProps {
   durationSeconds: number;
   showBehaviorCallouts: boolean;
   trajectory: readonly DemoTrajectorySample[];
+  playbackDisabled?: boolean;
+  disabledReason?: string;
   onTimeChange: (value: number) => void;
   onPlayingChange: (value: boolean) => void;
   onPlaybackRateChange: (value: number) => void;
@@ -38,6 +40,8 @@ export function DemoTimeline({
   durationSeconds,
   showBehaviorCallouts,
   trajectory,
+  playbackDisabled = false,
+  disabledReason,
   onTimeChange,
   onPlayingChange,
   onPlaybackRateChange,
@@ -48,6 +52,11 @@ export function DemoTimeline({
       aria-label="Synchronized session playback"
     >
       <div className="autonomy-demo__timeline-controls">
+        {playbackDisabled && disabledReason ? (
+          <p className="autonomy-demo__timeline-guidance" id="replay-guidance">
+            {disabledReason}
+          </p>
+        ) : null}
         <button
           type="button"
           className="autonomy-demo__timeline-play"
@@ -58,6 +67,10 @@ export function DemoTimeline({
                 ? "Replay"
                 : "Play"
           }
+          aria-describedby={
+            playbackDisabled && disabledReason ? "replay-guidance" : undefined
+          }
+          disabled={playbackDisabled}
           onClick={() => onPlayingChange(!playing)}
         >
           <span aria-hidden="true">{playing ? "Ⅱ" : "▶"}</span>
@@ -152,6 +165,7 @@ export function DemoTimeline({
         onChange={(event) => onTimeChange(Number(event.target.value))}
         aria-label="Session time"
         aria-valuetext={`${timeSeconds.toFixed(1)} seconds`}
+        disabled={playbackDisabled}
       />
     </section>
   );

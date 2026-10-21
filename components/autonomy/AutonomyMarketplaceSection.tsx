@@ -1,5 +1,4 @@
 import Image from "next/image";
-import Link from "next/link";
 
 import { autonomyContent } from "@/content/autonomy-content";
 
@@ -35,7 +34,6 @@ export function AutonomyMarketplaceSection() {
         <p className="autonomy-marketing-marketplace__note">
           {marketplace.note}
         </p>
-        <Link href="/autonomy/demo">Explore the technical prototype</Link>
       </div>
 
       <ol aria-label="Mapping mission settlement flow">

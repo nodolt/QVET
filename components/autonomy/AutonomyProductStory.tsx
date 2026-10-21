@@ -31,19 +31,20 @@ export function AutonomyProductStory() {
             </figcaption>
           </figure>
 
-          <ol className="autonomy-marketing-list">
-            {outputs.items.map((item, index) => (
+          <ul className="autonomy-marketing-list">
+            {outputs.items.map((item) => (
               <li key={item.label}>
-                <span className="mono-label">
-                  {String(index + 1).padStart(2, "0")}
-                </span>
+                <span
+                  className="autonomy-marketing-list__mark"
+                  aria-hidden="true"
+                />
                 <div>
                   <h3>{item.label}</h3>
                   <p>{item.detail}</p>
                 </div>
               </li>
             ))}
-          </ol>
+          </ul>
         </div>
       </section>
 

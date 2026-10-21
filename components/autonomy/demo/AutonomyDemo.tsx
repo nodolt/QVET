@@ -17,6 +17,21 @@ import {
 
 type DemoExperience = "driver" | "system";
 
+const DEMO_STEPS = [
+  "Fund coverage",
+  "Replay capture",
+  "Publish update",
+  "Settle reward",
+] as const;
+
+function demoStepIndex(state: DemoState): number {
+  if (state === "BASELINE") return 0;
+  if (state === "MISSION_FUNDED" || state === "REPLAYING") return 1;
+  if (state === "WORLD_UPDATED") return 2;
+  if (state === "REWARD_QUOTED") return 3;
+  return DEMO_STEPS.length;
+}
+
 function nearestSample(bundle: DemoBundle, timeSeconds: number) {
   return bundle.trajectory.reduce((nearest, sample) =>
     Math.abs(sample.time_s - timeSeconds) <
@@ -77,7 +92,9 @@ export function AutonomyDemo() {
         );
         if (next >= durationSeconds) {
           setPlaying(false);
-          setDemoState("WORLD_UPDATED");
+          if (experience === "system" && demoState !== "BASELINE") {
+            setDemoState("WORLD_UPDATED");
+          }
         }
         return next;
       });
@@ -85,7 +102,7 @@ export function AutonomyDemo() {
     };
     animationFrame = requestAnimationFrame(advance);
     return () => cancelAnimationFrame(animationFrame);
-  }, [durationSeconds, playing, playbackRate]);
+  }, [demoState, durationSeconds, experience, playing, playbackRate]);
 
   useEffect(() => {
     if (demoState !== "WORLD_UPDATED") return;
@@ -141,17 +158,24 @@ export function AutonomyDemo() {
   const changeExperience = (next: DemoExperience) => {
     setPlaying(false);
     lastFrame.current = null;
+    setTimeSeconds(0);
     if (next === "system") {
       setViewMode("perspective");
       setCoordinateFrame("enu");
     }
     setExperience(next);
   };
-  const changePlaying = (next: boolean) => {
+  const changeSystemPlaying = (next: boolean) => {
+    if (next && demoState === "BASELINE") return;
     if (next && timeSeconds >= durationSeconds) setTimeSeconds(0);
     if (next) setDemoState("REPLAYING");
     setPlaying(next);
   };
+  const changeDriverPlaying = (next: boolean) => {
+    if (next && timeSeconds >= durationSeconds) setTimeSeconds(0);
+    setPlaying(next);
+  };
+  const currentStep = demoStepIndex(demoState);
 
   return (
     <main className="autonomy-demo" data-experience={experience}>
@@ -177,7 +201,7 @@ export function AutonomyDemo() {
             aria-pressed={experience === "driver"}
             onClick={() => changeExperience("driver")}
           >
-            Vehicle view
+            Contributor route
           </button>
           <button
             type="button"
@@ -185,7 +209,7 @@ export function AutonomyDemo() {
             aria-pressed={experience === "system"}
             onClick={() => changeExperience("system")}
           >
-            System view
+            Customer workspace
           </button>
         </div>
         {experience === "driver" && (
@@ -224,7 +248,7 @@ export function AutonomyDemo() {
               aria-pressed={systemMode === "replay"}
               onClick={() => setSystemMode("replay")}
             >
-              Scene replay
+              Replay
             </button>
             <button
               type="button"
@@ -232,14 +256,28 @@ export function AutonomyDemo() {
               aria-pressed={systemMode === "campaign"}
               onClick={() => setSystemMode("campaign")}
             >
-              Coverage planner
+              Coverage request
             </button>
           </div>
         )}
-        <div className="autonomy-demo__topbar-status">
-          <span>Guided technical demo</span>
-          <strong>Capture, world update, settlement</strong>
-        </div>
+        <ol className="autonomy-demo__guide" aria-label="Guided demo progress">
+          {DEMO_STEPS.map((step, index) => (
+            <li
+              key={step}
+              data-status={
+                index < currentStep
+                  ? "complete"
+                  : index === currentStep
+                    ? "current"
+                    : "upcoming"
+              }
+              aria-current={index === currentStep ? "step" : undefined}
+            >
+              <span aria-hidden="true" />
+              <span className="autonomy-demo__guide-label">{step}</span>
+            </li>
+          ))}
+        </ol>
       </header>
 
       {experience === "driver" ? (
@@ -249,8 +287,8 @@ export function AutonomyDemo() {
           durationSeconds={missionBundle.session_metadata.duration_s}
           playing={playing}
           viewMode={viewMode}
-          worldUpdated={worldUpdated}
-          onPlayingChange={changePlaying}
+          worldUpdated={timeSeconds >= durationSeconds}
+          onPlayingChange={changeDriverPlaying}
           onTimeChange={(value) => {
             setTimeSeconds(value);
             setPlaying(false);
@@ -276,9 +314,13 @@ export function AutonomyDemo() {
             setTimeSeconds(value);
             setPlaying(false);
           }}
-          onPlayingChange={changePlaying}
+          onPlayingChange={changeSystemPlaying}
           onPlaybackRateChange={setPlaybackRate}
-          onFund={() => setDemoState("MISSION_FUNDED")}
+          onFund={() => {
+            setDemoState("MISSION_FUNDED");
+            setSystemMode("replay");
+            setTimeSeconds(0);
+          }}
           onSettled={() => setDemoState("SETTLED")}
         />
       )}

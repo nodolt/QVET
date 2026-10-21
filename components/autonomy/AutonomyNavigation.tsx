@@ -68,7 +68,7 @@ export function AutonomyNavigation() {
             </a>
           ))}
           <Link href="/autonomy/demo" onClick={() => setIsOpen(false)}>
-            Technical demo
+            Desktop demo
           </Link>
         </nav>
       </div>

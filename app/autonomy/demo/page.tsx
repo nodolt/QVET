@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
+import { headers } from "next/headers";
+import { userAgentFromString } from "next/server";
 
-import { AutonomyDemo } from "@/components/autonomy/demo/AutonomyDemo";
+import { MobileDemoGate } from "@/components/autonomy/demo/MobileDemoGate";
 
 export const metadata: Metadata = {
   title: "QVET Autonomy Operational Demo",
@@ -12,6 +14,13 @@ export const metadata: Metadata = {
   },
 };
 
-export default function AutonomyDemoPage() {
+export default async function AutonomyDemoPage() {
+  const userAgent = (await headers()).get("user-agent") ?? undefined;
+  const isMobilePhone = userAgentFromString(userAgent).device.type === "mobile";
+
+  if (isMobilePhone) return <MobileDemoGate />;
+
+  const { AutonomyDemo } =
+    await import("@/components/autonomy/demo/AutonomyDemo");
   return <AutonomyDemo />;
 }

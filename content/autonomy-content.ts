@@ -2,23 +2,23 @@ export const autonomyContent = {
   metadata: {
     title: "QVET Autonomy | Environment intelligence for moving systems",
     description:
-      "QVET Autonomy converts synchronized mobile observations into versioned WorldGraph products for autonomous mobility, mapping, and robotics teams.",
+      "QVET Autonomy turns synchronized mobile observations into versioned WorldGraph products for autonomous mobility, mapping, and robotics teams.",
   },
   hero: {
     eyebrow: "QVET platform application / Autonomy",
     headline: "A living view of the road.",
-    body: "Vehicle-mounted sensing captures changing street environments. QVET Cloud turns synchronized observations into machine-readable WorldGraph products for AV, robotaxi, mapping, and delivery teams.",
+    body: "Vehicle-mounted sensing turns synchronized observations into versioned WorldGraph products for autonomy, mapping, and robotics teams.",
     note: "Solana coordinates customer-funded mapping missions and contributor payments. Environment data stays off-chain.",
   },
   outputs: {
     eyebrow: "Environment intelligence",
     headline: "One sensing network. Four useful outputs.",
-    body: "WorldGraph is a versioned spatial model, not a photorealistic city mesh. It describes the features and movement patterns machines need to reason about a changing road environment.",
+    body: "WorldGraph is a versioned spatial model of persistent features, movement patterns, and freshness. It is not a photorealistic city mesh.",
     items: [
       {
         label: "Spatial structure",
         detail:
-          "Road edges, curbs, barriers, and persistent physical landmarks in a local ENU coordinate frame.",
+          "Road edges, curbs, barriers, and persistent landmarks in a consistent machine coordinate frame.",
       },
       {
         label: "Change and freshness",
@@ -44,7 +44,7 @@ export const autonomyContent = {
       {
         label: "Fleet sensing",
         detail:
-          "A mobile pod timestamps synchronized sensor and pose data and uploads encrypted capture chunks.",
+          "A mobile pod timestamps synchronized sensor and pose data, then securely uploads each capture segment.",
       },
       {
         label: "Cloud processing",
@@ -54,18 +54,18 @@ export const autonomyContent = {
       {
         label: "WorldGraph",
         detail:
-          "Persistent features, behavior events, tile lineage, and freshness scores become versioned data products.",
+          "Persistent features, movement events, source history, and freshness scores become versioned data products.",
       },
       {
         label: "Enterprise delivery",
         detail:
-          "Customers receive scoped data through APIs and standard robotics or geospatial export formats.",
+          "Customers receive scoped WorldGraph tiles, freshness signals, requested-area exports, and machine APIs.",
       },
     ],
   },
   buyers: {
     eyebrow: "Who uses it",
-    headline: "Built for teams expanding autonomous systems into real places.",
+    headline: "For teams operating autonomous systems in real places.",
     items: [
       {
         label: "Robotaxi and AV teams",
@@ -80,19 +80,25 @@ export const autonomyContent = {
       {
         label: "Mapping providers",
         detail:
-          "Request targeted refreshes and consume versioned features with complete session and chunk lineage.",
+          "Request targeted refreshes and consume versioned features with clear source history.",
       },
     ],
   },
   marketplace: {
     eyebrow: "Solana contribution network",
     headline: "Pay for useful coverage, not undirected collection.",
-    body: "Customers fund mapping missions in integer atomic USDC units. Contributors cover requested cells, QVET verifies accepted observations, and the marketplace program releases payment from escrow. Quote-specific claim accounts prevent the same reward from being settled twice.",
-    note: "Sensor data, MCAP sessions, and WorldGraph tiles remain off-chain. Solana handles escrow and settlement.",
+    body: "Customers fund requested cells in USDC. QVET verifies accepted observations, then the marketplace program releases payment once from escrow.",
+    note: "Sensor captures and WorldGraph products remain off-chain. Solana handles escrow, settlement, and replay protection.",
   },
   status: {
     eyebrow: "Current status",
     headline: "A working system from capture to settlement.",
-    body: "The implementation includes deterministic MCAP capture and replay, WorldGraph construction, behavior extraction, freshness scoring, mapping missions, robotics exports, an x402 data route, and an Anchor USDC marketplace program.",
+    body: "The desktop demonstration uses deterministic fixture data to connect capture replay, WorldGraph updates, coverage requests, and one-time USDC settlement.",
+  },
+  demoMobileGate: {
+    eyebrow: "Desktop technical demo",
+    headline: "Continue on a larger screen.",
+    body: "The operational demo combines 3D scene replay, spatial controls, and a settlement workflow. It is intentionally available on laptops and desktops.",
+    action: "Explore QVET Autonomy",
   },
 } as const;

@@ -103,50 +103,57 @@ export function SystemExperience({
         <div className="autonomy-demo__stage">
           {systemMode === "replay" ? (
             <>
-              <div className="autonomy-demo__viewport-tools">
-                <div role="group" aria-label="Viewport mode">
-                  <button
-                    type="button"
-                    className={viewMode === "bev" ? "is-active" : undefined}
-                    aria-pressed={viewMode === "bev"}
-                    onClick={() => onViewModeChange("bev")}
-                  >
-                    2D BEV
-                  </button>
-                  <button
-                    type="button"
-                    className={
-                      viewMode === "perspective" ? "is-active" : undefined
-                    }
-                    aria-pressed={viewMode === "perspective"}
-                    onClick={() => onViewModeChange("perspective")}
-                  >
-                    3D Perspective
-                  </button>
-                </div>
-                <div role="group" aria-label="Coordinate frame">
-                  {(
-                    [
-                      ["body", "Vehicle 360"],
-                      ["enu", "Road frame"],
-                      ["worldgraph", "WorldGraph"],
-                    ] as const
-                  ).map(([frame, label]) => (
+              <details className="autonomy-demo__viewport-tools">
+                <summary>View controls</summary>
+                <div className="autonomy-demo__viewport-tools-panel">
+                  <div role="group" aria-label="Viewport mode">
+                    <span>Perspective</span>
                     <button
-                      key={frame}
                       type="button"
-                      className={
-                        coordinateFrame === frame ? "is-active" : undefined
-                      }
-                      aria-label={`${label} frame`}
-                      aria-pressed={coordinateFrame === frame}
-                      onClick={() => onCoordinateFrameChange(frame)}
+                      aria-label="2D road view"
+                      className={viewMode === "bev" ? "is-active" : undefined}
+                      aria-pressed={viewMode === "bev"}
+                      onClick={() => onViewModeChange("bev")}
                     >
-                      {label}
+                      2D
                     </button>
-                  ))}
+                    <button
+                      type="button"
+                      aria-label="3D perspective view"
+                      className={
+                        viewMode === "perspective" ? "is-active" : undefined
+                      }
+                      aria-pressed={viewMode === "perspective"}
+                      onClick={() => onViewModeChange("perspective")}
+                    >
+                      3D
+                    </button>
+                  </div>
+                  <div role="group" aria-label="Coordinate frame">
+                    <span>Reference frame</span>
+                    {(
+                      [
+                        ["body", "Vehicle 360"],
+                        ["enu", "Road"],
+                        ["worldgraph", "WorldGraph"],
+                      ] as const
+                    ).map(([frame, label]) => (
+                      <button
+                        key={frame}
+                        type="button"
+                        className={
+                          coordinateFrame === frame ? "is-active" : undefined
+                        }
+                        aria-label={`${label} frame`}
+                        aria-pressed={coordinateFrame === frame}
+                        onClick={() => onCoordinateFrameChange(frame)}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
-              </div>
+              </details>
               {coordinateFrame === "enu" || coordinateFrame === "worldgraph" ? (
                 <SystemReplayMap
                   timeSeconds={timeSeconds}
@@ -213,6 +220,8 @@ export function SystemExperience({
                 durationSeconds={durationSeconds}
                 showBehaviorCallouts
                 trajectory={visualTrajectory}
+                playbackDisabled={demoState === "BASELINE"}
+                disabledReason="Fund the coverage request to unlock replay."
                 onTimeChange={onTimeChange}
                 onPlayingChange={onPlayingChange}
                 onPlaybackRateChange={onPlaybackRateChange}

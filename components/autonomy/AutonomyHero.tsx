@@ -18,7 +18,7 @@ export function AutonomyHero() {
         <p className="autonomy-marketing-hero__body">{hero.body}</p>
         <div className="autonomy-marketing-hero__actions">
           <a href="#workflow">See how it works</a>
-          <Link href="/autonomy/demo">Explore technical demo</Link>
+          <Link href="/autonomy/demo">Open desktop demo</Link>
         </div>
         <p className="autonomy-marketing-hero__note mono-label">{hero.note}</p>
       </div>

@@ -69,6 +69,24 @@ const PRIORITY_LAYER_FRACTIONS = [
   0.0025, 0.0075, 0.015, 0.03, 0.06, 0.12, 0.2, 0.3, 0.45, 0.62, 0.8, 1,
 ] as const;
 
+const STATE_LABELS: Readonly<Record<DemoState, string>> = {
+  BASELINE: "Ready to fund",
+  MISSION_FUNDED: "Coverage funded",
+  REPLAYING: "Capture replaying",
+  WORLD_UPDATED: "WorldGraph updated",
+  REWARD_QUOTED: "Reward ready",
+  SETTLED: "Settlement complete",
+};
+
+const STATE_GUIDANCE: Readonly<Record<DemoState, string>> = {
+  BASELINE: "Fund the selected coverage before replaying the capture.",
+  MISSION_FUNDED: "Play the capture to produce the requested world update.",
+  REPLAYING: "The fixture is updating movement and spatial state.",
+  WORLD_UPDATED: "The new world version is preparing a reward quote.",
+  REWARD_QUOTED: "Review the result, then settle the accepted contribution.",
+  SETTLED: "The contribution settled once and replay protection is active.",
+};
+
 export function DemoMissionRail({
   bundle,
   state,
@@ -263,14 +281,15 @@ export function DemoMissionRail({
     <aside className="autonomy-demo__rail" aria-labelledby="demo-mission-title">
       <div className="autonomy-demo__rail-head">
         <span>Coverage campaign</span>
-        <strong>{state.replaceAll("_", " ")}</strong>
+        <strong id="demo-mission-title">{STATE_LABELS[state]}</strong>
       </div>
+      <p className="autonomy-demo__rail-guidance">{STATE_GUIDANCE[state]}</p>
       {showPlanner && (
         <div className="autonomy-campaign-planner">
           <header>
             <div>
               <span>Selection</span>
-              <h2 id="demo-mission-title">Price coverage by need</h2>
+              <h2>Price coverage by need</h2>
             </div>
             <strong>{selectedCells.size} selected</strong>
           </header>
@@ -502,7 +521,7 @@ export function DemoMissionRail({
               ? "Select coverage cells"
               : overBudget
                 ? "Selection exceeds escrow"
-                : `Fund ${selectedCells.size} cell campaign`}
+                : `Fund ${selectedCells.size}-cell coverage request`}
         </button>
       )}
 
@@ -534,7 +553,7 @@ export function DemoMissionRail({
           className="autonomy-demo__primary"
           onClick={settleMock}
         >
-          Settle Reward
+          Settle reward
         </button>
       )}
       {canSettle && state !== "SETTLED" && mode === "devnet" && !prepared && (
@@ -568,7 +587,7 @@ export function DemoMissionRail({
           type="button"
           onClick={mode === "demo" ? settleMock : sendDevnet}
         >
-          Attempt Duplicate Claim
+          Test replay protection
         </button>
       )}
       {signature && mode === "devnet" && (
