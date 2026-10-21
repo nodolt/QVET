@@ -75,8 +75,6 @@ try {
       "#product-status",
       "#quantum-verse",
       "#benchmark",
-      "#difference",
-      "#business-model",
       "#contact",
     ]) {
       await page.evaluate(
@@ -128,8 +126,6 @@ try {
         ".system-overview__body",
         ".product-status__prototype-body",
         ".intelligence-spread__intro",
-        ".difference-section__body",
-        ".business-model__body",
         ".impact-proof__body",
         ".contact-footer__email",
       ];

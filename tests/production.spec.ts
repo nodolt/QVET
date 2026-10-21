@@ -342,6 +342,7 @@ test.describe("production delivery", () => {
   test("uses one visual treatment for every homepage application action", async ({
     page,
   }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
     await page.goto("/");
 
     const actions = page.locator(".hero__action");
@@ -376,6 +377,12 @@ test.describe("production delivery", () => {
       "transition-timing-function",
       /cubic-bezier\(0\.23, 1, 0\.32, 1\)/,
     );
+
+    const lightAction = page.locator(".application-list__link").first();
+    await lightAction.scrollIntoViewIfNeeded();
+    await lightAction.hover();
+    await expect(lightAction).toHaveCSS("background-color", "rgb(5, 5, 5)");
+    await expect(lightAction).toHaveCSS("color", "rgb(243, 243, 239)");
   });
 
   test("keeps the updated homepage within representative widths", async ({
@@ -816,6 +823,10 @@ test.describe("production delivery", () => {
     await page.goto("/");
     const experience = page.locator(".node-experience");
     await experience.scrollIntoViewIfNeeded();
+    await expect(experience).toHaveAttribute("data-state", "idle");
+    await experience
+      .getByRole("button", { name: "Explore the 3D model" })
+      .click();
     await expect(experience).toHaveAttribute("data-ready", "true", {
       timeout: 20_000,
     });
@@ -890,6 +901,9 @@ test.describe("production delivery", () => {
 
       const experience = page.locator(".node-experience");
       await experience.scrollIntoViewIfNeeded();
+      await experience
+        .getByRole("button", { name: "Explore the 3D model" })
+        .tap();
       await expect(experience).toHaveAttribute("data-ready", "true", {
         timeout: 20_000,
       });
@@ -989,8 +1003,17 @@ test.describe("production delivery", () => {
     );
     await expect(page.locator('meta[name="description"]')).toHaveAttribute(
       "content",
-      /physical-world change.*machines, infrastructure, and operators.*Solana-backed coordination/i,
+      /environmental-intelligence network.*critical infrastructure and autonomous machines/i,
     );
+    await expect(
+      page.locator('link[rel="alternate"][type="text/markdown"]'),
+    ).toHaveCount(0);
+    const organizationData = await page
+      .locator('script[type="application/ld+json"]')
+      .first()
+      .textContent();
+    expect(organizationData).not.toBeNull();
+    expect(JSON.parse(organizationData ?? "{}")["@graph"][0].name).toBe("QVET");
     expect(await page.locator("body").innerText()).not.toContain(
       String.fromCodePoint(0x2014),
     );
@@ -1005,7 +1028,14 @@ test.describe("production delivery", () => {
     expect(sitemap.ok()).toBeTruthy();
     const sitemapBody = await sitemap.text();
     expect(sitemapBody).toContain("https://qvet.ai/autonomy");
+    expect(sitemapBody).not.toContain("https://qvet.ai/for-ai");
     expect(sitemapBody).not.toContain("https://qvet.ai/autonomy/demo");
+
+    const machineProfile = await request.get("/for-ai");
+    expect(machineProfile.status()).toBe(404);
+
+    const llms = await request.get("/llms.txt");
+    expect(llms.status()).toBe(404);
 
     await page.goto("/autonomy/demo");
     await expect(page.locator('meta[name="robots"]')).toHaveAttribute(
@@ -1028,8 +1058,12 @@ test.describe("production delivery", () => {
     await expect(benchmark).toContainText("waiting time and queue pressure");
     await expect(benchmark).not.toContainText("$140,000");
     await expect(benchmark).not.toContainText("$4.6M");
-    await expect(benchmark).not.toContainText("20–35%");
-    await expect(benchmark).not.toContainText("8–12%");
+    await expect(benchmark).not.toContainText(
+      `20${String.fromCodePoint(0x2013)}35%`,
+    );
+    await expect(benchmark).not.toContainText(
+      `8${String.fromCodePoint(0x2013)}12%`,
+    );
     await expect(benchmark.locator(".impact-proof__map").nth(0)).toContainText(
       "Fixed-time baseline",
     );
@@ -1038,6 +1072,9 @@ test.describe("production delivery", () => {
     );
     await expect(benchmark.locator(".impact-proof__result")).toContainText(
       "34%",
+    );
+    await expect(benchmark.locator(".impact-proof__result-detail")).toHaveCount(
+      0,
     );
     await expect(benchmark.locator(".impact-proof__variables")).toHaveCount(0);
     await expect(benchmark.locator(".impact-proof__method")).toHaveCount(0);
@@ -1111,7 +1148,6 @@ test.describe("production delivery", () => {
     for (const selector of [
       ".application-list__link",
       ".marketplace-flow__link",
-      ".platform-outcomes a",
     ]) {
       await expect(page.locator(selector)).toHaveCSS(
         "background-color",
@@ -1216,8 +1252,6 @@ test.describe("production delivery", () => {
         "quantum-verse",
         "product-status",
         "benchmark",
-        "difference",
-        "business-model",
       ]);
     await expect(page.locator("#commercial-proof")).toContainText(
       "A platform grounded in real operations.",
@@ -1242,7 +1276,7 @@ test.describe("production delivery", () => {
     );
     await expect(page.locator("#applications")).toContainText("Exploratory");
     await expect(page.locator("#applications")).toContainText(
-      "onboard sensing plus wayside units",
+      "Onboard sensing and wayside units",
     );
     const applicationActions = page.locator(
       "#applications .application-list__link",
@@ -1272,18 +1306,8 @@ test.describe("production delivery", () => {
     await expect(page.locator("#benchmark")).toContainText(
       "Signals that respond as one corridor.",
     );
-    await expect(page.locator("#difference")).toContainText(
-      "A complete path from physical change to usable state.",
-    );
     await expect(page.locator("#business-model")).toContainText(
-      "Commercial models shaped around the operating need.",
-    );
-    await expect(page.locator("#difference .platform-chain li")).toHaveCount(5);
-    await expect(page.locator("#difference .platform-chain")).toContainText(
-      "Verify",
-    );
-    await expect(page.locator("#difference .platform-outcomes")).toContainText(
-      "Moving machines",
+      "Buy environment data, deploy an operational system, or fund targeted coverage.",
     );
     await expect(page.locator("#business-model")).not.toContainText(
       /token rewards|staking|NFTs|TVL|DAO governance|crypto payments/i,
@@ -1390,7 +1414,7 @@ test.describe("autonomy product page", () => {
       await expect(
         page.locator(".autonomy-canvas, .autonomy-table"),
       ).toHaveCount(0);
-      await expect(page.locator('a[href="/autonomy/demo"]')).toHaveCount(3);
+      await expect(page.locator('a[href="/autonomy/demo"]')).toHaveCount(2);
 
       const layout = await page.evaluate(() => ({
         horizontalOverflow:
@@ -1466,7 +1490,7 @@ test.describe("autonomy product page", () => {
       page.locator(".autonomy-credentials__mark[title]"),
     ).toHaveCount(0);
     await expect(page.locator("#marketplace")).toContainText(
-      "Sensor data, MCAP sessions, and WorldGraph tiles remain off-chain.",
+      "Sensor captures and WorldGraph products remain off-chain.",
     );
     await expect(page.locator("#status")).toContainText(
       "A working system from capture to settlement.",
@@ -1474,6 +1498,30 @@ test.describe("autonomy product page", () => {
     await expect(
       page.getByRole("button", { name: /wallet|settle/i }),
     ).toHaveCount(0);
+  });
+
+  test("reverses both autonomy hero action variants on hover", async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto("/autonomy");
+
+    const lightAction = page
+      .locator(".autonomy-marketing-hero__actions a")
+      .first();
+    await lightAction.hover();
+    await expect(lightAction).toHaveCSS("background-color", "rgb(5, 5, 5)");
+    await expect(lightAction).toHaveCSS("color", "rgb(243, 243, 239)");
+
+    const darkAction = page
+      .locator(".autonomy-marketing-hero__actions a")
+      .nth(1);
+    await darkAction.hover();
+    await expect(darkAction).toHaveCSS(
+      "background-color",
+      "rgb(243, 243, 239)",
+    );
+    await expect(darkAction).toHaveCSS("color", "rgb(5, 5, 5)");
   });
 });
 
@@ -1537,19 +1585,32 @@ test.describe("autonomy unified demo", () => {
     });
   }
 
+  test("gives technical demo controls inverse hover feedback", async ({
+    page,
+  }) => {
+    await page.goto("/autonomy/demo");
+    await page.getByText("View controls", { exact: true }).click();
+    const control = page.getByRole("button", { name: "2D road view" });
+    await control.hover();
+    await expect(control).toHaveCSS("background-color", "rgb(243, 243, 239)");
+    await expect(control).toHaveCSS("color", "rgb(5, 5, 5)");
+  });
+
   test("replays the artifact, settles once, and rejects the duplicate claim", async ({
     page,
   }) => {
     await page.goto("/autonomy/demo");
-    await page.getByRole("button", { name: /Fund \d+ cell campaign/ }).click();
+    await page
+      .getByRole("button", { name: /Fund \d+-cell coverage request/ })
+      .click();
     await page.getByRole("button", { name: "2x" }).click();
     await page.getByRole("button", { name: "Play", exact: true }).click();
-    const settle = page.getByRole("button", { name: "Settle Reward" });
+    const settle = page.getByRole("button", { name: "Settle reward" });
     await expect(settle).toBeVisible({ timeout: 10_000 });
     await expect(page.getByText("100%", { exact: true })).toBeVisible();
     await settle.click();
     const duplicate = page.getByRole("button", {
-      name: "Attempt Duplicate Claim",
+      name: "Test replay protection",
     });
     await expect(duplicate).toBeVisible();
     await duplicate.click();
@@ -1565,9 +1626,10 @@ test.describe("autonomy unified demo", () => {
     );
     const roadMap = page.getByLabel("QVET replay on the live road map");
     await expect(roadMap).toHaveAttribute("data-view-mode", "perspective");
-    await page.getByRole("button", { name: "2D BEV" }).click();
+    await page.getByText("View controls", { exact: true }).click();
+    await page.getByRole("button", { name: "2D road view" }).click();
     await expect(roadMap).toHaveAttribute("data-view-mode", "bev");
-    await page.getByRole("button", { name: "3D Perspective" }).click();
+    await page.getByRole("button", { name: "3D perspective view" }).click();
     await expect(roadMap).toHaveAttribute("data-view-mode", "perspective");
     await page.getByRole("button", { name: "Vehicle 360 frame" }).click();
     const viewport = page.getByLabel(
@@ -1582,6 +1644,9 @@ test.describe("autonomy unified demo", () => {
     await expect(
       page.getByLabel("QVET replay on the live road map"),
     ).toHaveAttribute("data-coordinate-frame", "worldgraph");
+    await page
+      .getByRole("button", { name: /Fund \d+-cell coverage request/ })
+      .click();
     await page.getByRole("button", { name: "Play", exact: true }).click();
     await expect(
       page.getByRole("button", { name: "Pause", exact: true }),
@@ -1597,7 +1662,9 @@ test.describe("autonomy unified demo", () => {
     page,
   }) => {
     await page.goto("/autonomy/demo");
-    await page.getByRole("button", { name: "Coverage planner" }).click();
+    await page
+      .getByRole("button", { name: "Coverage request", exact: true })
+      .click();
     const planner = page.getByLabel("Enterprise campaign freshness map");
     await expect(planner).toBeVisible();
     const cellCount = Number(await planner.getAttribute("data-cell-count"));
@@ -1613,7 +1680,7 @@ test.describe("autonomy unified demo", () => {
     page,
   }) => {
     await page.goto("/autonomy/demo");
-    await page.getByRole("button", { name: "Vehicle view" }).click();
+    await page.getByRole("button", { name: "Contributor route" }).click();
     await expect(
       page.getByRole("heading", { name: "Choose your route" }),
     ).toBeVisible();
@@ -1633,7 +1700,7 @@ test.describe("autonomy unified demo", () => {
     page,
   }) => {
     await page.goto("/autonomy/demo");
-    await page.getByRole("button", { name: "Vehicle view" }).click();
+    await page.getByRole("button", { name: "Contributor route" }).click();
     const earnings = page.getByTestId("driver-earnings");
     await expect(earnings).toHaveText("$0.00");
     await page.getByRole("button", { name: "Earn nearby" }).click();
@@ -1643,7 +1710,9 @@ test.describe("autonomy unified demo", () => {
     const priorityRewards = page.locator(
       ".qvet-driver-map__reward-marker:visible",
     );
-    expect(await priorityRewards.count()).toBeGreaterThan(12);
+    await expect
+      .poll(() => priorityRewards.count(), { timeout: 10_000 })
+      .toBeGreaterThan(12);
     await expect(priorityRewards.first()).toContainText("+$");
     await page.getByRole("button", { name: "Rider pickup" }).click();
     await page.getByRole("button", { name: "Play route preview" }).click();
@@ -1654,7 +1723,9 @@ test.describe("autonomy unified demo", () => {
     page,
   }) => {
     await page.goto("/autonomy/demo");
-    await page.getByRole("button", { name: "Coverage planner" }).click();
+    await page
+      .getByRole("button", { name: "Coverage request", exact: true })
+      .click();
     const planner = page.getByLabel("Enterprise campaign freshness map");
     await expect(planner).toBeVisible();
     await expect(page.getByText("Campaign allocation")).toBeVisible();
@@ -1699,9 +1770,11 @@ test.describe("autonomy unified demo", () => {
   test("presents a curated English-first public planner", async ({ page }) => {
     await page.goto("/autonomy/demo");
     await expect(
-      page.getByRole("button", { name: "System view" }),
+      page.getByRole("button", { name: "Customer workspace" }),
     ).toHaveAttribute("aria-pressed", "true");
-    await page.getByRole("button", { name: "Coverage planner" }).click();
+    await page
+      .getByRole("button", { name: "Coverage request", exact: true })
+      .click();
     const areaSelect = page.getByRole("combobox", {
       name: "Add a coverage area",
     });
@@ -1712,4 +1785,48 @@ test.describe("autonomy unified demo", () => {
       page.getByRole("button", { name: "Solana devnet" }),
     ).toHaveCount(0);
   });
+});
+
+test.describe("autonomy mobile phone gate", () => {
+  test.use({
+    hasTouch: true,
+    isMobile: true,
+    userAgent:
+      "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1",
+    viewport: { width: 390, height: 844 },
+  });
+
+  for (const viewport of [
+    { width: 430, height: 932 },
+    { width: 390, height: 844 },
+    { width: 360, height: 800 },
+    { width: 320, height: 800 },
+  ]) {
+    test(`keeps the operational demo off ${viewport.width}px mobile phones`, async ({
+      page,
+    }) => {
+      const demoDataRequests: string[] = [];
+      page.on("request", (request) => {
+        if (request.url().includes("/autonomy/demo-bundle.json")) {
+          demoDataRequests.push(request.url());
+        }
+      });
+      await page.setViewportSize(viewport);
+      await page.goto("/autonomy/demo");
+
+      await expect(
+        page.getByRole("heading", { name: "Continue on a larger screen." }),
+      ).toBeVisible();
+      await expect(page.locator("canvas")).toHaveCount(0);
+      await expect(
+        page.getByRole("link", { name: "Explore QVET Autonomy" }),
+      ).toHaveAttribute("href", "/autonomy");
+      expect(demoDataRequests).toHaveLength(0);
+
+      const horizontalOverflow = await page.evaluate(
+        () => document.documentElement.scrollWidth - window.innerWidth,
+      );
+      expect(horizontalOverflow).toBeLessThanOrEqual(1);
+    });
+  }
 });
