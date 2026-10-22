@@ -69,7 +69,6 @@ try {
       .waitForLoadState("networkidle", { timeout: 10_000 })
       .catch(() => undefined);
     for (const selector of [
-      "#commercial-proof",
       "#applications",
       "#system-overview",
       "#product-status",
@@ -122,7 +121,6 @@ try {
         : 0;
       const bodySelectors = [
         ".editorial-transition__body",
-        ".commercial-proof__body",
         ".system-overview__body",
         ".product-status__prototype-body",
         ".intelligence-spread__intro",
@@ -157,16 +155,12 @@ try {
       ].some(
         (element) => Number.parseFloat(getComputedStyle(element).fontSize) < 14,
       );
-      const pairedMedia = [
-        ...document.querySelectorAll(".prototype-media-pair__item"),
-      ].map((element) => element.getBoundingClientRect());
-      const mediaPairMismatch =
-        pairedMedia.length !== 2 ||
-        Math.abs(pairedMedia[0].width - pairedMedia[1].width) > 1 ||
-        Math.abs(pairedMedia[0].height - pairedMedia[1].height) > 1 ||
-        (window.innerWidth > 640
-          ? Math.abs(pairedMedia[0].top - pairedMedia[1].top) > 1
-          : pairedMedia[1].top < pairedMedia[0].bottom);
+      const removedSurfacesAbsent = [
+        "#commercial-proof",
+        ".node-experience",
+        ".prototype-media-pair",
+        ".corridor-media",
+      ].every((selector) => document.querySelector(selector) === null);
 
       const heroActionsLargeEnough = [
         ...document.querySelectorAll(".hero__action"),
@@ -226,7 +220,7 @@ try {
         heroActionsLargeEnough,
         criticalBodyTooSmall,
         importantTextTooSmall,
-        mediaPairMismatch,
+        removedSurfacesAbsent,
         navigationTooSmall,
         marketplaceSteps,
         systemCopyOverlap: overlap,
@@ -238,7 +232,7 @@ try {
       layout.horizontalOverflow > 1 ||
       layout.criticalBodyTooSmall ||
       layout.importantTextTooSmall ||
-      layout.mediaPairMismatch ||
+      !layout.removedSurfacesAbsent ||
       layout.navigationTooSmall ||
       !layout.heroActionsLargeEnough ||
       layout.applicationItems !== 3 ||

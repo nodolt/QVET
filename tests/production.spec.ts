@@ -23,21 +23,6 @@ test.describe("production delivery", () => {
         cache: "immutable",
       },
       {
-        path: "/corridor-v2.mp4",
-        type: "video/mp4",
-        cache: "immutable",
-      },
-      {
-        path: "/corridor-poster-v1.webp",
-        type: "image/webp",
-        cache: "immutable",
-      },
-      {
-        path: "/Prototype-visualization-image.png",
-        type: "image/png",
-        cache: "max-age=86400",
-      },
-      {
         path: "/web-app-manifest-192x192.png",
         type: "image/png",
         cache: "max-age=86400",
@@ -55,21 +40,6 @@ test.describe("production delivery", () => {
       {
         path: "/solana-logo-mark.svg",
         type: "image/svg+xml",
-        cache: "immutable",
-      },
-      {
-        path: "/qvet-node-desktop-v1.glb",
-        type: "model/gltf-binary",
-        cache: "immutable",
-      },
-      {
-        path: "/qvet-node-mobile-v1.glb",
-        type: "model/gltf-binary",
-        cache: "immutable",
-      },
-      {
-        path: "/qvet-node-poster-v1.webp",
-        type: "image/webp",
         cache: "immutable",
       },
       ...[
@@ -159,9 +129,6 @@ test.describe("production delivery", () => {
         cache: "immutable",
       })),
       ...[
-        "/Delta.png",
-        "/AzRy.png",
-        "/Tbilisi-city-hall.png",
         "/Balcom-Group.png",
         "/sergek-group.png",
         "/Qaztech.png",
@@ -183,7 +150,6 @@ test.describe("production delivery", () => {
     for (const path of [
       "/media/environment/weather-atlas.webp",
       "/media/autonomy/fusion-hero.webp",
-      "/Prototype-visualization-image.png",
     ]) {
       const response = await request.get(path);
       expect(response.headers()["cross-origin-resource-policy"]).toBe(
@@ -195,7 +161,6 @@ test.describe("production delivery", () => {
     for (const path of [
       "/hero-section-video-desktop-v1.mp4",
       "/hero-section-video-mobile-v1.mp4",
-      "/corridor-v2.mp4",
     ]) {
       const rangeResponse = await request.get(path, {
         headers: { Range: "bytes=0-1023" },
@@ -628,41 +593,12 @@ test.describe("production delivery", () => {
     });
   });
 
-  test("loads prototype media near the viewport and retains its poster fallback", async ({
+  test("keeps product readiness and system principles without removed showcase media", async ({
     page,
   }) => {
     await page.goto("/");
     const productStatus = page.locator("#product-status");
-    const corridor = productStatus.locator(".corridor-media");
-    const video = corridor.locator("video");
-    const poster = corridor.locator(".corridor-media__poster");
-    const prototypeImage = productStatus.locator(
-      ".prototype-media-pair__image img",
-    );
-
-    await expect(video).not.toHaveAttribute("src", /corridor-v2\.mp4/);
     await productStatus.scrollIntoViewIfNeeded();
-    await expect(video).toHaveAttribute("src", "/corridor-v2.mp4");
-    await expect(poster).toBeVisible();
-    await expect
-      .poll(() => corridor.getAttribute("data-state"))
-      .toMatch(/^(playing|blocked|error|loading|poster)$/);
-
-    const state = await corridor.getAttribute("data-state");
-    if (state !== "playing") {
-      await expect
-        .poll(async () => {
-          const currentState = await corridor.getAttribute("data-state");
-          const opacity = await video.evaluate(
-            (element) => getComputedStyle(element).opacity,
-          );
-          return currentState === "playing" || opacity === "0";
-        })
-        .toBe(true);
-      if ((await corridor.getAttribute("data-state")) !== "playing") {
-        await expect(poster).toBeVisible();
-      }
-    }
     await expect(productStatus).toContainText(
       "Working software. Hardware validation in progress.",
     );
@@ -688,19 +624,11 @@ test.describe("production delivery", () => {
     await expect(system).toContainText("Platform design principles");
     await expect(system.locator(".node-specs__item")).toHaveCount(7);
     await expect(system).not.toContainText("Published figures below");
-    await expect(prototypeImage).toBeVisible();
-    await expect(prototypeImage).toHaveAttribute(
-      "alt",
-      /QVET Node sensing vehicles and pedestrian demand/i,
-    );
-    const videoBox = await corridor.boundingBox();
-    const imageBox = await page
-      .locator(".prototype-media-pair__image")
-      .boundingBox();
-    expect(videoBox).not.toBeNull();
-    expect(imageBox).not.toBeNull();
-    expect(videoBox!.width).toBeCloseTo(imageBox!.width, 0);
-    expect(videoBox!.height).toBeCloseTo(imageBox!.height, 0);
+    await expect(system.locator(".node-experience, canvas")).toHaveCount(0);
+    await expect(
+      productStatus.locator(".prototype-media-pair, .corridor-media"),
+    ).toHaveCount(0);
+    await expect(productStatus.locator("img, video")).toHaveCount(0);
   });
 
   test("presents Quantum Verse as edge intelligence and a Solana marketplace", async ({
@@ -796,135 +724,6 @@ test.describe("production delivery", () => {
     await expect(page.locator("body")).not.toHaveAttribute("data-nav-open");
   });
 
-  test("preserves native wheel scrolling over the Node stage", async ({
-    page,
-  }) => {
-    await page.emulateMedia({ reducedMotion: "reduce" });
-    await page.goto("/");
-    const stage = page.locator(".node-experience__frame");
-    await stage.scrollIntoViewIfNeeded();
-    await stage.hover();
-    const before = await page.evaluate(() => window.scrollY);
-
-    await page.mouse.wheel(0, 420);
-    await expect
-      .poll(() => page.evaluate(() => window.scrollY))
-      .toBeGreaterThan(before);
-  });
-
-  test("uses conventional plus and minus camera-distance semantics", async ({
-    page,
-  }, testInfo) => {
-    test.skip(
-      testInfo.project.name === "webkit",
-      "Windows WebKit headless WebGL is unstable; other engines cover camera semantics.",
-    );
-    test.setTimeout(60_000);
-    await page.goto("/");
-    const experience = page.locator(".node-experience");
-    await experience.scrollIntoViewIfNeeded();
-    await expect(experience).toHaveAttribute("data-state", "idle");
-    await experience
-      .getByRole("button", { name: "Explore the 3D model" })
-      .click();
-    await expect(experience).toHaveAttribute("data-ready", "true", {
-      timeout: 20_000,
-    });
-    await expect(
-      experience.getByRole("button", { name: "Live Radar Feed" }),
-    ).toHaveCount(0);
-    await expect(experience).not.toContainText("Replay fallback");
-
-    const reset = page.locator('button[aria-label="Reset QVET Node view"]');
-    await reset.click();
-    await expect(experience).toHaveAttribute("data-camera-distance", /\d/);
-    const resetDistance = Number(
-      await experience.getAttribute("data-camera-distance"),
-    );
-
-    const zoomIn = page.locator('button[aria-label="Zoom in on QVET Node"]');
-    await zoomIn.focus();
-    await page.keyboard.press("Enter");
-    await expect
-      .poll(
-        async () =>
-          Number(await experience.getAttribute("data-camera-distance")),
-        { timeout: 10_000, intervals: [200, 500, 1000] },
-      )
-      .toBeLessThan(resetDistance);
-
-    const zoomedInDistance = Number(
-      await experience.getAttribute("data-camera-distance"),
-    );
-    const zoomOut = page.locator(
-      'button[aria-label="Zoom out from QVET Node"]',
-    );
-    await zoomOut.focus();
-    await page.keyboard.press("Enter");
-    await expect
-      .poll(
-        async () =>
-          Number(await experience.getAttribute("data-camera-distance")),
-        { timeout: 10_000, intervals: [200, 500, 1000] },
-      )
-      .toBeGreaterThan(zoomedInDistance);
-
-    await zoomOut.focus();
-    await page.keyboard.press("Enter");
-    await expect
-      .poll(
-        async () =>
-          Number(await experience.getAttribute("data-camera-distance")),
-        { timeout: 10_000, intervals: [200, 500, 1000] },
-      )
-      .toBeGreaterThan(resetDistance);
-  });
-
-  test("keeps zoom controls operable with touch input", async ({
-    browser,
-    baseURL,
-  }, testInfo) => {
-    test.skip(
-      testInfo.project.name !== "chromium",
-      "Chromium provides the mobile touch interaction evidence.",
-    );
-    test.setTimeout(60_000);
-
-    const context = await browser.newContext({
-      hasTouch: true,
-      isMobile: true,
-      viewport: { width: 390, height: 844 },
-    });
-    try {
-      const page = await context.newPage();
-      await page.goto(baseURL ?? "http://127.0.0.1:3000");
-
-      const experience = page.locator(".node-experience");
-      await experience.scrollIntoViewIfNeeded();
-      await experience
-        .getByRole("button", { name: "Explore the 3D model" })
-        .tap();
-      await expect(experience).toHaveAttribute("data-ready", "true", {
-        timeout: 20_000,
-      });
-
-      await page.locator('button[aria-label="Reset QVET Node view"]').tap();
-      await expect(experience).toHaveAttribute("data-camera-distance", /\d/);
-      const resetDistance = Number(
-        await experience.getAttribute("data-camera-distance"),
-      );
-
-      await page.locator('button[aria-label="Zoom in on QVET Node"]').tap();
-      await expect
-        .poll(async () =>
-          Number(await experience.getAttribute("data-camera-distance")),
-        )
-        .toBeLessThan(resetDistance);
-    } finally {
-      await context.close();
-    }
-  });
-
   test("uses static media states when reduced motion is requested", async ({
     page,
   }) => {
@@ -932,19 +731,11 @@ test.describe("production delivery", () => {
     await page.goto("/");
 
     await expect(page.locator(".hero__video")).toHaveCount(0);
-    await page.locator(".node-experience").scrollIntoViewIfNeeded();
-    await expect(page.locator(".node-experience")).toHaveAttribute(
-      "data-state",
-      "unsupported",
-    );
-    await expect(page.locator(".corridor-media")).toHaveAttribute(
-      "data-state",
-      "poster",
-    );
-    await expect(page.locator(".corridor-media__video")).toHaveCSS(
-      "display",
-      "none",
-    );
+    await page.locator("#applications").scrollIntoViewIfNeeded();
+    await expect(page.locator(".deferred-motion-media__motion")).toHaveCount(0);
+    await expect(
+      page.locator(".deferred-motion-media__poster").first(),
+    ).toBeVisible();
     await expect(page.locator(".reveal").first()).not.toHaveAttribute(
       "data-reveal",
       "pending",
@@ -961,22 +752,19 @@ test.describe("production delivery", () => {
       });
     });
     await page.goto("/");
-    await page.locator(".corridor-media").scrollIntoViewIfNeeded();
+    await page.locator("#applications").scrollIntoViewIfNeeded();
 
-    await expect(page.locator(".corridor-media")).toHaveAttribute(
-      "data-state",
-      "poster",
-    );
-    await expect(page.locator(".corridor-media__video")).not.toHaveAttribute(
-      "src",
-    );
+    await expect(page.locator(".deferred-motion-media__motion")).toHaveCount(0);
+    await expect(
+      page.locator(".deferred-motion-media__poster").first(),
+    ).toBeVisible();
   });
 
   test("reveals content once without changing native scroll behavior", async ({
     page,
   }) => {
     await page.goto("/");
-    const reveal = page.locator(".prototype-media-pair");
+    const reveal = page.locator(".product-status__prototype-heading");
     await reveal.scrollIntoViewIfNeeded();
     await expect(reveal).toHaveAttribute("data-reveal", "visible");
     await expect(reveal).toHaveCSS("opacity", "1");
@@ -1246,16 +1034,14 @@ test.describe("production delivery", () => {
       )
       .toEqual([
         "top",
-        "commercial-proof",
         "applications",
         "system-overview",
         "quantum-verse",
         "product-status",
         "benchmark",
       ]);
-    await expect(page.locator("#commercial-proof")).toContainText(
-      "A platform grounded in real operations.",
-    );
+    await expect(page.locator("#commercial-proof")).toHaveCount(0);
+    await expect(page.locator("main")).not.toContainText("Commercial work");
     await expect(page.locator("#applications")).toContainText(
       "Digital systems lose value when their view of the physical world goes stale.",
     );
@@ -1314,52 +1100,10 @@ test.describe("production delivery", () => {
     );
   });
 
-  test("showcases commercial proof", async ({ page }) => {
+  test("omits the retired commercial proof surface", async ({ page }) => {
     await page.goto("/");
-    const commercial = page.locator("#commercial-proof");
-    await commercial.scrollIntoViewIfNeeded();
-
-    await expect(commercial).toContainText("Commercial work");
-    await expect(commercial).toContainText("$140,000");
-    await expect(commercial).toContainText("Signed LOIs");
-    await expect(commercial).toContainText("Paying customer");
-    await expect(commercial).toContainText("Implementation partners");
-    await expect(commercial).not.toContainText("Regional partners");
-    await expect(commercial).not.toContainText(
-      "LOIs are nonbinding and are not recognized revenue",
-    );
-    await expect(
-      commercial.locator('img[alt="Tbilisi City Hall logo"]'),
-    ).toBeVisible();
-    await expect(
-      commercial.locator(".commercial-proof__role").first(),
-    ).toBeVisible();
-    await expect(
-      commercial.locator(".commercial-proof__group").nth(0),
-    ).toBeVisible();
-    await expect(
-      commercial.locator(".commercial-proof__group").nth(1),
-    ).toBeVisible();
-    const groups = commercial.locator(".commercial-proof__group");
-    const groupCount = await groups.count();
-    expect(groupCount).toBe(2);
-    const viewportWidth = (await page.viewportSize())?.width ?? 0;
-    if (viewportWidth >= 901) {
-      const firstBox = await groups.nth(0).boundingBox();
-      const secondBox = await groups.nth(1).boundingBox();
-      expect(firstBox).not.toBeNull();
-      expect(secondBox).not.toBeNull();
-      expect(Math.abs(firstBox!.y - secondBox!.y)).toBeLessThan(8);
-    }
-
-    const cards = commercial.locator(".commercial-proof__logos li");
-    const cardHeights = await cards.evaluateAll((items) =>
-      items.map((item) => item.getBoundingClientRect().height),
-    );
-    expect(cardHeights.length).toBeGreaterThan(1);
-    const tallest = Math.max(...cardHeights);
-    const shortest = Math.min(...cardHeights);
-    expect(tallest - shortest).toBeLessThan(2);
+    await expect(page.locator("#commercial-proof")).toHaveCount(0);
+    await expect(page.locator("main")).not.toContainText("Commercial work");
   });
 
   test("loads the complete page without failed requests or console errors", async ({
