@@ -12,7 +12,7 @@ QVET builds radar-powered environment intelligence for autonomous mobility and t
 
 ## Information architecture
 
-- The homepage uses seven primary sections: company position, commercial work, applications, system, operating loops, product status, and traffic evidence. Commercial models sit with the contact footer instead of repeating the system story in another standalone section.
+- The homepage uses six primary sections: company position, applications, system, operating loops, product status, and traffic evidence. Commercial models sit with the contact footer instead of repeating the system story in another standalone section.
 - The autonomy page has one primary desktop-demo path in the hero and one persistent navigation link. Marketing copy explains customer outputs in plain language; engineering formats remain in technical documentation and the demo.
 - The desktop autonomy demo presents the deterministic workflow as coverage funding, capture replay, WorldGraph publication, and settlement. Secondary viewport controls remain available through progressive disclosure.
 
@@ -22,7 +22,7 @@ QVET builds radar-powered environment intelligence for autonomous mobility and t
 - Instrument Sans for editorial copy and IBM Plex Mono for technical labels.
 - Square edges, fine rules, strong alignment, generous negative space, and restrained reveal motion.
 - Hardware, maps, simulation output, and system diagrams must explain a real part of the product.
-- The fixed-node 3D model uses a static poster until a visitor explicitly requests the interactive scene. Reduced-motion, data-saving, and unavailable-WebGL states remain static.
+- Marketing media stays compact and poster-first. Motion loads only when its evidence is visible, and reduced-motion or data-saving preferences keep the static frame.
 - Avoid gradients, neon crypto decoration, glass effects, generic card grids, stock icon walls, and decorative motion.
 
 ## Product language

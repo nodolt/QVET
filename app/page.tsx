@@ -1,4 +1,3 @@
-import { CommercialProofSection } from "@/components/commercial/CommercialProofSection";
 import { ContactFooter } from "@/components/contact/ContactFooter";
 import { EditorialTransition } from "@/components/editorial/EditorialTransition";
 import { Hero } from "@/components/hero/Hero";
@@ -18,7 +17,6 @@ export default function Home() {
       <RevealController />
       <main id="main-content">
         <Hero />
-        <CommercialProofSection />
         <EditorialTransition />
         <SystemOverviewSection />
         <QuantumVerseSection />

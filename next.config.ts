@@ -45,18 +45,6 @@ const nextConfig: NextConfig = {
         ],
       },
       {
-        source: "/qvet-node-desktop-v1.glb",
-        headers: immutableAssetHeaders,
-      },
-      {
-        source: "/qvet-node-mobile-v1.glb",
-        headers: immutableAssetHeaders,
-      },
-      {
-        source: "/qvet-node-poster-v1.webp",
-        headers: immutableAssetHeaders,
-      },
-      {
         source: "/solana-logo-mark.svg",
         headers: immutableAssetHeaders,
       },
@@ -64,14 +52,9 @@ const nextConfig: NextConfig = {
         source: "/media/:path*",
         headers: immutableAssetHeaders,
       },
-      {
-        source: "/corridor-poster-v1.webp",
-        headers: immutableAssetHeaders,
-      },
       ...[
         "/hero-section-video-desktop-v1.mp4",
         "/hero-section-video-mobile-v1.mp4",
-        "/corridor-v2.mp4",
         "/quantum-decision-queue-v1.mp4",
         "/quantum-decision-lanes-v1.mp4",
         "/quantum-decision-queue-v1.webp",
@@ -87,15 +70,6 @@ const nextConfig: NextConfig = {
       ].map((source) => ({ source, headers: immutableAssetHeaders })),
       {
         source: "/hero-section-video-3.mp4",
-        headers: [
-          {
-            key: "Cache-Control",
-            value: "public, max-age=3600, stale-while-revalidate=86400",
-          },
-        ],
-      },
-      {
-        source: "/corridor.mp4",
         headers: [
           {
             key: "Cache-Control",
@@ -132,16 +106,6 @@ const nextConfig: NextConfig = {
         ],
       },
       {
-        source: "/Prototype-visualization-image.png",
-        headers: [
-          {
-            key: "Cache-Control",
-            value: "public, max-age=86400, stale-while-revalidate=604800",
-          },
-          ...mediaDeterrenceHeaders,
-        ],
-      },
-      {
         source: "/web-app-manifest-:size.png",
         headers: [
           {
@@ -151,9 +115,6 @@ const nextConfig: NextConfig = {
         ],
       },
       ...[
-        "/Delta.png",
-        "/AzRy.png",
-        "/Tbilisi-city-hall.png",
         "/Balcom-Group.png",
         "/sergek-group.png",
         "/Qaztech.png",

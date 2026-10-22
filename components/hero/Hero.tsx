@@ -98,7 +98,7 @@ export function Hero() {
               src="/visual-03.jpg"
               alt="Machine-readable view of street geometry and persistent physical features."
               fill
-              loading="eager"
+              preload
               sizes="(max-width: 900px) calc(100vw - 3rem), 39rem"
             />
           </figure>

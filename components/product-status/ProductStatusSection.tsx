@@ -1,8 +1,5 @@
-import Image from "next/image";
-
 import { siteContent } from "@/content/site-content";
 
-import { CorridorMedia } from "../quantum-verse/CorridorMedia";
 import { Reveal } from "../shared/Reveal";
 import { TechnologyReadiness } from "./TechnologyReadiness";
 
@@ -53,22 +50,6 @@ export function ProductStatusSection() {
             <p>{productStatus.prototype.body}</p>
           </Reveal>
         </div>
-
-        <Reveal className="prototype-media-pair" variant="media">
-          <div className="prototype-media-pair__item">
-            <CorridorMedia />
-          </div>
-          <div className="prototype-media-pair__item prototype-media-pair__image">
-            <Image
-              src="/Prototype-visualization-image.png"
-              alt={productStatus.prototype.imageAlt}
-              fill
-              sizes="(max-width: 640px) calc(100vw - 2rem), 28rem"
-              loading="lazy"
-              decoding="async"
-            />
-          </div>
-        </Reveal>
       </div>
     </section>
   );

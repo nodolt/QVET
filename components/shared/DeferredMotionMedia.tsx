@@ -28,7 +28,7 @@ export function DeferredMotionMedia({
 
     const observer = new IntersectionObserver(
       ([entry]) => setIsNearViewport(Boolean(entry?.isIntersecting)),
-      { rootMargin: "220px 0px", threshold: 0.01 },
+      { rootMargin: "0px", threshold: 0.18 },
     );
     observer.observe(root);
     return () => observer.disconnect();

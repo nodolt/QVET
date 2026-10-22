@@ -1,7 +1,6 @@
 import { siteContent } from "@/content/site-content";
 
 import { DesignTargets } from "../qvet-node/DesignTargets";
-import { QvetNodeExperience } from "../qvet-node/QvetNodeExperience";
 import { Reveal } from "../shared/Reveal";
 
 export function SystemOverviewSection() {
@@ -17,7 +16,7 @@ export function SystemOverviewSection() {
         <p className="eyebrow">{systemOverview.eyebrow}</p>
       </div>
 
-      <div className="system-overview__composition editorial-grid">
+      <div className="system-overview__composition">
         <div className="system-overview__copy">
           <Reveal variant="heading">
             <h2 id="system-overview-title">{systemOverview.headline}</h2>
@@ -35,10 +34,6 @@ export function SystemOverviewSection() {
             ))}
           </dl>
         </div>
-
-        <Reveal className="system-overview__stage" variant="media">
-          <QvetNodeExperience />
-        </Reveal>
       </div>
 
       <Reveal>

@@ -28,7 +28,7 @@ export function AutonomyHero() {
           src="/media/autonomy/fusion-hero.webp"
           alt="Daylight street scene with vehicles, pedestrians, tracked objects, and sparse spatial returns."
           fill
-          priority
+          preload
           sizes="(max-width: 900px) calc(100vw - 3rem), 28rem"
         />
       </figure>

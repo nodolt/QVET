@@ -1,8 +1,3 @@
-export type ProofPoint = {
-  value: string;
-  label: string;
-};
-
 export type ApplicationPoint = {
   label: string;
   detail: string;
@@ -144,49 +139,6 @@ export const siteContent = {
       },
     ] satisfies PartnerGroup[],
   },
-  commercialProof: {
-    eyebrow: "Commercial work",
-    headline: "A platform grounded in real operations.",
-    body: "QVET's first commercial program is in municipal transport. The same sensing and intelligence foundation supports further applications as they validate.",
-    metrics: [
-      { value: "$140,000", label: "Paid municipal contract value" },
-      { value: "6", label: "Signed LOIs" },
-      { value: "$4.6M", label: "Potential value represented by signed LOIs" },
-    ] satisfies ProofPoint[],
-    groups: [
-      {
-        label: "Paying customer",
-        logos: [
-          {
-            src: "/Tbilisi-city-hall.png",
-            name: "Tbilisi City Hall",
-            role: "Municipal government, Georgia",
-            width: 200,
-            height: 200,
-          },
-        ],
-      },
-      {
-        label: "Implementation partners",
-        logos: [
-          {
-            src: "/Delta.png",
-            name: "Delta",
-            role: "State scientific-technical center, Georgia",
-            width: 633,
-            height: 634,
-          },
-          {
-            src: "/AzRy.png",
-            name: "AzRy",
-            role: "Tbilisi transit technology modernization",
-            width: 600,
-            height: 300,
-          },
-        ],
-      },
-    ] satisfies PartnerGroup[],
-  },
   editorial: {
     eyebrow: "The problem",
     statement:
@@ -295,14 +247,6 @@ export const siteContent = {
           "Outputs reach controllers, machine APIs, WorldGraph products, and network workflows.",
       },
     ] satisfies SystemStep[],
-    model: {
-      caption: "QVET fixed-node hardware concept",
-      action: "Explore the 3D model",
-      interactionHint: "Drag to rotate. Use controls to zoom.",
-      loading: "Preparing product model",
-      unavailable:
-        "The interactive model is unavailable on this device. This static view shows one QVET fixed-node hardware concept.",
-    },
   },
   productStatus: {
     eyebrow: "Product status",
@@ -434,17 +378,6 @@ export const siteContent = {
     prototype: {
       headline: "From observed state to coordinated action",
       body: "Traffic coordination is one working application of the platform: local state, neighboring context, and a safe response remain synchronized.",
-      accessibleLabel:
-        "Prototype visualization of the QVET sensing and decision concept.",
-      imageAlt:
-        "QVET Node sensing vehicles and pedestrian demand across an urban intersection.",
-      stages: [
-        { index: "01", label: "Sense" },
-        { index: "02", label: "Track" },
-        { index: "03", label: "Estimate" },
-        { index: "04", label: "Coordinate" },
-        { index: "05", label: "Decide" },
-      ],
     },
   },
   quantumVerse: {
