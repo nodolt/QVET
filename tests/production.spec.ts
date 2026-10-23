@@ -1329,6 +1329,34 @@ test.describe("autonomy unified demo", () => {
     });
   }
 
+  test("loads the MapLibre worker from a bundled client asset", async ({
+    page,
+  }) => {
+    const workerResponses: Array<{
+      readonly status: number;
+      readonly url: string;
+    }> = [];
+    page.on("response", (response) => {
+      if (/map(?:libre-gl)?-worker/i.test(response.url())) {
+        workerResponses.push({
+          status: response.status(),
+          url: response.url(),
+        });
+      }
+    });
+
+    await page.goto("/autonomy/demo");
+    const map = page.getByLabel("QVET replay on the live road map");
+    await expect(map).toHaveAttribute("data-map-state", "ready");
+    await expect.poll(() => workerResponses.length).toBeGreaterThan(0);
+
+    expect(workerResponses).toHaveLength(1);
+    expect(workerResponses[0]?.status).toBe(200);
+    expect(workerResponses[0]?.url).toMatch(
+      /\/_next\/static\/media\/maplibre-gl-worker[^/]*\.mjs(?:\?|$)/,
+    );
+  });
+
   test("gives technical demo controls inverse hover feedback", async ({
     page,
   }) => {
