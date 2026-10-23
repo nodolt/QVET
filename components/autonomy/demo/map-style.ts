@@ -2,6 +2,10 @@ import type { Map as MapLibreMap } from "maplibre-gl";
 
 export const AUTONOMY_MAP_STYLE_URL =
   "https://tiles.openfreemap.org/styles/dark";
+export const AUTONOMY_MAP_WORKER_URL = new URL(
+  "maplibre-gl/dist/maplibre-gl-worker.mjs",
+  import.meta.url,
+).toString();
 
 const TRANSPARENT_PIXEL = {
   width: 1,

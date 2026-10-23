@@ -28,6 +28,7 @@ import {
 } from "./driver-data";
 import {
   AUTONOMY_MAP_STYLE_URL,
+  AUTONOMY_MAP_WORKER_URL,
   installMapImageFallback,
   preferEnglishMapLabels,
 } from "./map-style";
@@ -113,7 +114,7 @@ export function DriverMap({
     import("maplibre-gl")
       .then(({ Map, Marker: MapMarker, NavigationControl, setWorkerUrl }) => {
         if (disposed) return;
-        setWorkerUrl("/api/autonomy/map-worker");
+        setWorkerUrl(AUTONOMY_MAP_WORKER_URL);
         map = new Map({
           container,
           style: AUTONOMY_MAP_STYLE_URL,
