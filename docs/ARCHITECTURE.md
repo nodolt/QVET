@@ -121,9 +121,16 @@ Emergency routes use deterministic Ed25519 priority tokens issued by a trusted m
 - normalized receiver backpressure
 - emergency preemption status
 
-Messages use validated canonical JSON over asynchronous UDP. `PeerStateTable` rejects reordered packets and monitors age and exponentially weighted jitter. Missing, stale, or over-jitter peers switch the decision mode to `local_max_pressure`; local sensing and cabinet safety continue.
+Messages use strictly validated canonical JSON over asynchronous UDP. Boolean values,
+numeric strings, and fractional values are rejected from integer fields. `PeerStateTable`
+rejects reordered packets and monitors age and exponentially weighted jitter. Missing,
+stale, or over-jitter peers switch the decision mode to `local_max_pressure`; local
+sensing and cabinet safety continue.
 
-Corridor messages use structured transport schemas designed for low-latency edge-to-edge mesh links, with sequence tracking, jitter fallback, and cryptographic peer identity verification.
+The direct `CorridorSyncMessage` UDP path does not authenticate peers and remains an
+isolated-network prototype. The separate deterministic `GossipMeshSimulator` signs and
+verifies packets with Ed25519 node identities. Do not treat simulation signatures as
+authentication for the UDP transport.
 
 `CityGraph` supports square grids, linear arterials, and explicitly supplied irregular road networks. Directed segments carry coordinates, lane capacity, lane count, speed limit, distance, and derived travel time. `GossipMeshSimulator` uses seeded packet loss and 5 to 50 ms latency distributions so results remain reproducible. Nodes discover temporary coordinated corridors by connecting neighbors whose platoon velocities remain correlated and whose pressure gradient stays within the configured operating band.
 
@@ -140,9 +147,14 @@ The command state machine enforces:
 - pedestrian clearance holdoff
 - release of every remote control object after a 500 ms heartbeat timeout
 
-On watchdog expiry, the gateway writes zero to remote phase controls and declares `local_fallback`. Cabinet configuration, not QVET, determines the local actuated or fixed-time plan that then operates.
+Starting the gateway seeds the watchdog from the monotonic clock. A stale command request,
+a heartbeat gap at or beyond the configured threshold, or clock regression releases every
+remote phase control and declares `local_fallback`. Cabinet configuration, not QVET,
+determines the local actuated or fixed-time plan that then operates.
 
-The gateway is designed to interface with municipal NEMA TS2 and Type 170/2070 traffic controller cabinets via standard NTCIP 1202 protocols, verified through hardware-in-the-loop (HIL) bench test suites before live intersection commissioning.
+The gateway targets municipal NEMA TS2 and Type 170/2070 traffic controller cabinets via
+NTCIP 1202 protocols. Repository tests cover deterministic and loopback behavior. Physical
+cabinet compatibility and live commissioning remain external verification requirements.
 
 ### Cabinet relay and BIU adapter
 

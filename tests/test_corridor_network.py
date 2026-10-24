@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import unittest
 
 from qvet_demo.network.coordination import CoordinationMode, PeerStateTable
@@ -26,6 +27,27 @@ class CorridorNetworkTests(unittest.TestCase):
 
         self.assertEqual(restored, message)
         self.assertEqual(payload, restored.to_bytes())
+
+    def test_wire_parser_rejects_type_confused_fields(self) -> None:
+        message = CorridorSyncMessage(
+            "node-a", 1_000_000, 4, (2, 6), 7_500,
+            (PlatoonArrival("east_out", 12, 1_140_000, 13.5),),
+            {"east_out": 0.65}, False,
+        )
+        baseline = json.loads(message.to_bytes())
+        malformed = (
+            {**baseline, "timestampUs": True},
+            {**baseline, "activePhases": [True, 6]},
+            {**baseline, "emergencyPreemption": "false"},
+            {**baseline, "backpressureQueues": {"east_out": True}},
+        )
+
+        for payload in malformed:
+            with self.subTest(payload=payload):
+                with self.assertRaises((TypeError, ValueError)):
+                    CorridorSyncMessage.from_bytes(
+                        json.dumps(payload, separators=(",", ":")).encode("utf-8")
+                    )
 
     def test_stale_or_jittery_peers_trigger_local_fallback(self) -> None:
         table = PeerStateTable(maximum_age_ms=500.0, maximum_jitter_ms=200.0)

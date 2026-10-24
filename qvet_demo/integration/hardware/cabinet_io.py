@@ -206,11 +206,28 @@ class CabinetIoAdapter:
     def heartbeat(self, *, now_ms: int) -> None:
         if now_ms < 0:
             raise ValueError("heartbeat time must be non-negative")
+        if self.last_heartbeat_ms is not None:
+            elapsed = now_ms - self.last_heartbeat_ms
+            if elapsed < 0:
+                raise ValueError("heartbeat time must not move backward")
+            if not self.local_fallback_active and elapsed >= self.watchdog_timeout_ms:
+                self.release_to_local_control()
         self.last_heartbeat_ms = now_ms
 
     def apply_phase_extension(
         self, phases: tuple[int, int], *, now_ms: int
     ) -> CabinetOutputReceipt:
+        if now_ms < 0:
+            raise ValueError("output time must be non-negative")
+        if self.last_heartbeat_ms is None:
+            self.last_heartbeat_ms = now_ms
+        else:
+            elapsed = now_ms - self.last_heartbeat_ms
+            if elapsed < 0:
+                raise ValueError("output time must not precede the heartbeat")
+            if elapsed >= self.watchdog_timeout_ms:
+                self.release_to_local_control()
+                raise RuntimeError("cabinet watchdog heartbeat is stale")
         try:
             pair = self._validate_pair(phases)
         except HardwareConflictError:
@@ -226,6 +243,8 @@ class CabinetIoAdapter:
         if self.last_heartbeat_ms is None or self.local_fallback_active:
             return None
         elapsed = now_ms - self.last_heartbeat_ms
+        if elapsed < 0:
+            raise ValueError("watchdog time must not precede the heartbeat")
         if elapsed < self.watchdog_timeout_ms:
             return None
         self.release_to_local_control()

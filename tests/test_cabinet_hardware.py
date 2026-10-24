@@ -69,6 +69,17 @@ class CabinetHardwareTests(unittest.TestCase):
         self.assertEqual(backend.closed_gpio_channels, ())
         self.assertTrue(adapter.local_fallback_active)
 
+    def test_first_remote_output_starts_watchdog_without_explicit_heartbeat(self) -> None:
+        backend = InMemoryCabinetBackend()
+        adapter = CabinetIoAdapter(backend)
+        adapter.apply_phase_extension((1, 5), now_ms=10)
+
+        event = adapter.tick(now_ms=510)
+
+        self.assertIsNotNone(event)
+        self.assertEqual(backend.closed_gpio_channels, ())
+        self.assertTrue(adapter.local_fallback_active)
+
     def test_accelerated_hil_run_recovers_every_injected_watchdog_fault(self) -> None:
         report = run_hil_simulation(hours=72, seed=42, fail_safe_check=True)
 

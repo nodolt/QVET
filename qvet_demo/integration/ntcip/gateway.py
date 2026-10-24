@@ -89,6 +89,8 @@ class NtcipControllerGateway:
 
     def start(self, phases: tuple[int, int], *, now: float | None = None) -> None:
         timestamp = self._clock() if now is None else now
+        if timestamp < 0.0:
+            raise ValueError("controller timestamp must be non-negative")
         pair = self._validate_pair(phases)
         self._state = GatewayState(
             active_phases=pair,
@@ -98,10 +100,23 @@ class NtcipControllerGateway:
             mode=ControllerMode.REMOTE_COORDINATION,
             pedestrian_clearance_until=timestamp,
         )
+        self._last_heartbeat = timestamp
         self._write_control(NtcipObject.PHASE_CONTROL_HOLD, pair)
 
     def heartbeat(self, *, now: float | None = None) -> None:
-        self._last_heartbeat = self._clock() if now is None else now
+        timestamp = self._clock() if now is None else now
+        if timestamp < 0.0:
+            raise ValueError("heartbeat timestamp must be non-negative")
+        if self._last_heartbeat is not None:
+            elapsed = timestamp - self._last_heartbeat
+            if elapsed < 0.0:
+                raise ValueError("heartbeat timestamp must not move backward")
+            if (
+                self._state.mode == ControllerMode.REMOTE_COORDINATION
+                and elapsed >= self._timing.watchdog_seconds
+            ):
+                self.release_to_local_control(now=timestamp)
+        self._last_heartbeat = timestamp
 
     def preserve_pedestrian_clearance(self, *, until: float) -> None:
         self._state = GatewayState(
@@ -125,6 +140,9 @@ class NtcipControllerGateway:
         timestamp = self._clock() if now is None else now
         pair = self._validate_pair(phases)
         if self._state.mode != ControllerMode.REMOTE_COORDINATION:
+            return False
+        if self._heartbeat_is_stale(timestamp):
+            self.release_to_local_control(now=timestamp)
             return False
         if self._state.interval != Interval.GREEN or pair == self._state.active_phases:
             return False
@@ -151,8 +169,8 @@ class NtcipControllerGateway:
     def tick(self, *, now: float | None = None) -> GatewayState:
         timestamp = self._clock() if now is None else now
         if (
-            self._last_heartbeat is not None
-            and timestamp - self._last_heartbeat > self._timing.watchdog_seconds
+            self._state.mode == ControllerMode.REMOTE_COORDINATION
+            and self._heartbeat_is_stale(timestamp)
         ):
             self.release_to_local_control(now=timestamp)
             return self._state
@@ -186,6 +204,12 @@ class NtcipControllerGateway:
                 pedestrian_clearance_until=timestamp,
             )
         return self._state
+
+    def _heartbeat_is_stale(self, timestamp: float) -> bool:
+        if self._last_heartbeat is None:
+            return True
+        elapsed = timestamp - self._last_heartbeat
+        return elapsed < 0.0 or elapsed >= self._timing.watchdog_seconds
 
     def release_to_local_control(self, *, now: float | None = None) -> None:
         timestamp = self._clock() if now is None else now

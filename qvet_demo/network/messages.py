@@ -105,16 +105,27 @@ class CorridorSyncMessage:
         queues_raw = raw["backpressureQueues"]
         platoons_raw = raw["outgoingPlatoons"]
         if not isinstance(phases_raw, list) or not all(
-            isinstance(value, int) for value in phases_raw
+            type(value) is int for value in phases_raw
         ):
             raise ValueError("activePhases must be an integer list")
+        for field in ("timestampUs", "sequence", "timeInPhaseMs", "schemaVersion"):
+            if type(raw[field]) is not int:
+                raise TypeError(f"{field} must be an integer")
+        if not isinstance(raw["nodeId"], str):
+            raise TypeError("nodeId must be a string")
+        if type(raw["emergencyPreemption"]) is not bool:
+            raise TypeError("emergencyPreemption must be a boolean")
         if not isinstance(queues_raw, dict):
             raise TypeError("backpressureQueues must be an object")
         if not isinstance(platoons_raw, list):
             raise TypeError("outgoingPlatoons must be a list")
         queues: dict[str, float] = {}
         for key, value in queues_raw.items():
-            if not isinstance(key, str) or not isinstance(value, (int, float)):
+            if (
+                not isinstance(key, str)
+                or isinstance(value, bool)
+                or not isinstance(value, (int, float))
+            ):
                 raise TypeError("invalid backpressure queue entry")
             queues[key] = float(value)
         platoons: list[PlatoonArrival] = []
@@ -128,22 +139,28 @@ class CorridorSyncMessage:
                 raise ValueError("invalid platoon prediction")
             if not isinstance(item["laneId"], str):
                 raise TypeError("laneId must be a string")
+            for field in ("platoonSize", "estimatedArrivalUs"):
+                if type(item[field]) is not int:
+                    raise TypeError(f"{field} must be an integer")
+            velocity = item["meanSpeedMps"]
+            if isinstance(velocity, bool) or not isinstance(velocity, (int, float)):
+                raise TypeError("meanSpeedMps must be numeric")
             platoons.append(
                 PlatoonArrival(
                     lane_id=item["laneId"],
-                    platoon_size=int(item["platoonSize"]),
-                    estimated_arrival_us=int(item["estimatedArrivalUs"]),
-                    mean_speed_mps=float(item["meanSpeedMps"]),
+                    platoon_size=item["platoonSize"],
+                    estimated_arrival_us=item["estimatedArrivalUs"],
+                    mean_speed_mps=float(velocity),
                 )
             )
         return cls(
-            node_id=str(raw["nodeId"]),
-            timestamp_us=int(raw["timestampUs"]),
-            sequence=int(raw["sequence"]),
+            node_id=raw["nodeId"],
+            timestamp_us=raw["timestampUs"],
+            sequence=raw["sequence"],
             active_phases=tuple(phases_raw),
             time_in_phase_ms=int(raw["timeInPhaseMs"]),
             outgoing_platoons=tuple(platoons),
             backpressure_queues=queues,
-            emergency_preemption=bool(raw["emergencyPreemption"]),
-            schema_version=int(raw["schemaVersion"]),
+            emergency_preemption=raw["emergencyPreemption"],
+            schema_version=raw["schemaVersion"],
         )
