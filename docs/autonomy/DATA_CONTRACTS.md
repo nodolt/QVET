@@ -1,6 +1,6 @@
 # QVET Autonomy Data Contracts
 
-Status: schema design guide. Exact JSON Schema or Protobuf definitions should be generated in code only after the first implementation task confirms the fields required by the vertical slice.
+Status: implementation guide aligned with the Python contracts and JSON Schemas under `schemas/autonomy/`.
 
 ## 1. Contract rules
 
@@ -285,7 +285,7 @@ Coverage is not the canonical lane/road geometry model.
 ```json
 {
   "schema": "qvet.mapping_mission/1",
-  "mission_id": "86a4840cded3300f",
+  "mission_id": "86a4840cded3300f86a4840cded3300f",
   "campaign_id": "campaign-qvet-autonomy-demo",
   "target_h3_cells": ["tile:enu:41.715100:44.827100"],
   "valid_from_ns": 1800000000000000000,
@@ -299,8 +299,10 @@ Coverage is not the canonical lane/road geometry model.
 }
 ```
 
-Mission identifiers are deterministic SHA-256 prefixes over the campaign ID, sorted
-target cells, and valid-from timestamp. Money fields use integer atomic units.
+Mission identifiers use the first 32 lowercase hexadecimal characters of SHA-256 over
+the schema namespace, a null separator, and canonical JSON for every mission-defining
+field. JSON money fields use positive integer atomic units within both the JavaScript
+safe-integer range and the unsigned 64-bit range.
 
 ## 14. ContributionV1
 
@@ -335,9 +337,9 @@ Purpose: deterministic off-chain reward calculation result.
 ```json
 {
   "schema": "qvet.reward_quote/1",
-  "reward_quote_id": "ea777638f2090e03",
-  "contribution_id": "a2344004745a1cef",
-  "mission_id": "86a4840cded3300f",
+  "reward_quote_id": "ea777638f2090e03ea777638f2090e03",
+  "contribution_id": "a2344004745a1cefa2344004745a1cef",
+  "mission_id": "86a4840cded3300f86a4840cded3300f",
   "session_id": "session-3cd8859c9491127a",
   "chunk_ids": ["session-3cd8859c9491127a:chunk:000000"],
   "currency": "USDC",
@@ -351,9 +353,11 @@ Purpose: deterministic off-chain reward calculation result.
 }
 ```
 
-Reward identifiers are deterministic SHA-256 prefixes over mission, session, and
-creation time. Factor values are converted to exact decimal representations before
-atomic bounty multiplication. Final approved amounts remain non-negative integers.
+Contribution identifiers bind the session and ordered chunk list. Reward identifiers
+bind the contribution, mission, amount, pricing factors, pricing version, and validity
+times. Factor values use exact decimal representations before atomic bounty
+multiplication. Final approved JSON amounts remain positive safe integers. Solana
+instruction encoding retains unsigned 64-bit accounting.
 
 ## 16. SettlementReceiptV1
 
@@ -375,7 +379,9 @@ Fields:
 - confirmed-at;
 - idempotency key.
 
-A settlement ID can pay at most once.
+A settlement ID can pay at most once. Receipts require positive JSON-safe atomic amounts
+that also fit the Solana program's unsigned 64-bit fields. A mock receipt proves local
+idempotency and serialization only; it does not prove an on-chain transfer.
 
 ## 17. API versioning
 
