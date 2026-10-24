@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import hashlib
 import json
 import subprocess
 import sys
@@ -53,16 +52,9 @@ class RewardQuoteTests(unittest.TestCase):
 
         quote = quote_reward(**kwargs)
         repeated = quote_reward(**kwargs)
-        expected_id = hashlib.sha256(
-            (
-                mission.mission_id
-                + "session-001"
-                + "1800000100000000000"
-            ).encode("utf-8")
-        ).hexdigest()[:16]
-
         self.assertEqual(quote, repeated)
-        self.assertEqual(quote.reward_quote_id, expected_id)
+        self.assertEqual(len(quote.reward_quote_id), 32)
+        self.assertEqual(len(quote.contribution_id), 32)
         self.assertEqual(quote.amount_atomic, 1_080_000)
         self.assertIs(type(quote.amount_atomic), int)
         self.assertEqual(quote.session_id, "session-001")
@@ -81,20 +73,18 @@ class RewardQuoteTests(unittest.TestCase):
             base_bounty_atomic=1_000_000,
             created_at_ns=1_800_000_100_000_000_000,
         )
-        rounded = quote_reward(
-            mission=_mission(max_bounty_atomic=10),
-            session_id="session-001",
-            chunk_ids=("chunk-001",),
-            coverage_score=0.5,
-            quality_score=1.0,
-            freshness_multiplier=1.0,
-            base_bounty_atomic=1,
-            created_at_ns=1_800_000_100_000_000_000,
-        )
-
         self.assertEqual(clamped.amount_atomic, 500_000)
-        self.assertEqual(rounded.amount_atomic, 0)
-        self.assertIs(type(rounded.amount_atomic), int)
+        with self.assertRaisesRegex(ValueError, "positive atomic amount"):
+            quote_reward(
+                mission=_mission(max_bounty_atomic=10),
+                session_id="session-001",
+                chunk_ids=("chunk-001",),
+                coverage_score=0.5,
+                quality_score=1.0,
+                freshness_multiplier=1.0,
+                base_bounty_atomic=1,
+                created_at_ns=1_800_000_100_000_000_000,
+            )
 
     def test_quote_rejects_factor_and_eligibility_violations(self) -> None:
         with self.assertRaisesRegex(ValueError, "freshness_multiplier"):
@@ -108,6 +98,24 @@ class RewardQuoteTests(unittest.TestCase):
                 base_bounty_atomic=1,
                 created_at_ns=1_800_000_100_000_000_000,
             )
+
+    def test_quote_identity_binds_chunk_lineage(self) -> None:
+        common = {
+            "mission": _mission(),
+            "coverage_score": 1.0,
+            "quality_score": 1.0,
+            "freshness_multiplier": 1.0,
+            "base_bounty_atomic": 100,
+            "created_at_ns": 1_800_000_100_000_000_000,
+        }
+        first = quote_reward(session_id="ab", chunk_ids=("c",), **common)
+        second = quote_reward(session_id="a", chunk_ids=("bc",), **common)
+        changed = quote_reward(
+            session_id="ab", chunk_ids=("different",), **common
+        )
+
+        self.assertNotEqual(first.contribution_id, second.contribution_id)
+        self.assertNotEqual(first.reward_quote_id, changed.reward_quote_id)
         with self.assertRaisesRegex(ValueError, "minimum quality"):
             quote_reward(
                 mission=_mission(),

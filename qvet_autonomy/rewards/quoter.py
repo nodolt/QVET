@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 from decimal import Decimal, ROUND_HALF_EVEN
 from pathlib import Path
@@ -10,10 +9,11 @@ from pathlib import Path
 from jsonschema import Draft202012Validator
 from jsonschema.exceptions import ValidationError
 
+from qvet_autonomy.contracts._base import deterministic_id
 from qvet_autonomy.contracts._validation import (
-    require_atomic,
     require_confidence,
     require_identifier,
+    require_positive_atomic,
 )
 from qvet_autonomy.contracts.mission import MappingMissionV1
 from qvet_autonomy.contracts.reward_quote import RewardQuoteV1
@@ -47,7 +47,7 @@ def quote_reward(
     require_confidence(quality_score, "quality_score")
     if not 0.5 <= freshness_multiplier <= 2.0:
         raise ValueError("freshness_multiplier must be within [0.5, 2.0]")
-    base_amount = require_atomic(base_bounty_atomic, "base_bounty_atomic")
+    base_amount = require_positive_atomic(base_bounty_atomic, "base_bounty_atomic")
     if mission.status != "OPEN":
         raise ValueError("reward quotes require an open mission")
     if not mission.valid_from_ns <= created_at_ns < mission.valid_until_ns:
@@ -61,13 +61,31 @@ def quote_reward(
         freshness_multiplier,
     )
     amount_atomic = min(mission.max_bounty_atomic, max(0, raw_amount))
-    contribution_identity = session_id + "".join(chunk_ids)
-    contribution_id = hashlib.sha256(
-        contribution_identity.encode("utf-8")
-    ).hexdigest()[:16]
-    quote_identity = mission.mission_id + session_id + str(created_at_ns)
+    if amount_atomic == 0:
+        raise ValueError("reward factors must produce a positive atomic amount")
+    contribution_id = deterministic_id(
+        "qvet.contribution/1",
+        {"chunk_ids": list(chunk_ids), "session_id": session_id},
+    )
+    expires_at_ns = min(
+        mission.valid_until_ns, created_at_ns + QUOTE_LIFETIME_NS
+    )
+    reward_quote_id = deterministic_id(
+        "qvet.reward_quote/1",
+        {
+            "amount_atomic": amount_atomic,
+            "contribution_id": contribution_id,
+            "coverage_score": coverage_score,
+            "created_at_ns": created_at_ns,
+            "expires_at_ns": expires_at_ns,
+            "freshness_multiplier": freshness_multiplier,
+            "mission_id": mission.mission_id,
+            "pricing_version": PRICING_VERSION,
+            "quality_score": quality_score,
+        },
+    )
     quote = RewardQuoteV1(
-        reward_quote_id=hashlib.sha256(quote_identity.encode("utf-8")).hexdigest()[:16],
+        reward_quote_id=reward_quote_id,
         contribution_id=contribution_id,
         mission_id=mission.mission_id,
         session_id=session_id,
@@ -79,9 +97,7 @@ def quote_reward(
         amount_atomic=amount_atomic,
         pricing_version=PRICING_VERSION,
         created_at_ns=created_at_ns,
-        expires_at_ns=min(
-            mission.valid_until_ns, created_at_ns + QUOTE_LIFETIME_NS
-        ),
+        expires_at_ns=expires_at_ns,
     )
     _validate_reward_schema(quote)
     return quote

@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import hashlib
 import json
 import tempfile
 import unittest
@@ -46,23 +45,39 @@ class MappingMissionTests(unittest.TestCase):
     def test_generation_is_deterministic_canonical_and_schema_valid(self) -> None:
         mission = _mission()
         repeated = _mission()
-        expected_id = hashlib.sha256(
-            (
-                "campaign-001"
-                + "cell-a"
-                + "cell-b"
-                + "1800000000000000000"
-            ).encode("utf-8")
-        ).hexdigest()[:16]
-
         self.assertEqual(mission, repeated)
-        self.assertEqual(mission.mission_id, expected_id)
+        self.assertEqual(len(mission.mission_id), 32)
         self.assertEqual(mission.target_h3_cells, ("cell-a", "cell-b"))
         self.assertEqual(mission.currency, "USDC")
         self.assertEqual(USDC_ATOMIC_UNITS, 1_000_000)
         self.assertIs(type(mission.budget_atomic), int)
         schema = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
         Draft202012Validator(schema).validate(mission.to_dict())
+
+    def test_mission_identity_is_unambiguous(self) -> None:
+        common = {
+            "valid_from_ns": 12,
+            "valid_until_ns": 100,
+            "minimum_quality": 0.8,
+            "budget_atomic": 100,
+            "max_bounty_atomic": 10,
+            "created_at_ns": 1,
+        }
+        first = generate_mapping_mission(
+            campaign_id="ab", target_cells=("c",), **common
+        )
+        second = generate_mapping_mission(
+            campaign_id="a", target_cells=("bc",), **common
+        )
+        self.assertNotEqual(first.mission_id, second.mission_id)
+
+    def test_mission_rejects_invalid_atomic_ranges(self) -> None:
+        with self.assertRaisesRegex(ValueError, "positive"):
+            _mission(budget_atomic=0, max_bounty_atomic=0)
+        with self.assertRaisesRegex(ValueError, "unsigned 64-bit"):
+            _mission(budget_atomic=2**64, max_bounty_atomic=1)
+        with self.assertRaisesRegex(ValueError, "JSON safe-integer"):
+            _mission(budget_atomic=2**53, max_bounty_atomic=1)
 
     def test_contract_rejects_budget_and_expiration_invariants(self) -> None:
         with self.assertRaisesRegex(ValueError, "budget"):

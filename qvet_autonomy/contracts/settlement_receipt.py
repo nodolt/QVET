@@ -7,7 +7,11 @@ from dataclasses import dataclass
 from typing import ClassVar
 
 from ._base import AutonomyContract
-from ._validation import require_atomic, require_identifier, require_non_negative
+from ._validation import (
+    require_identifier,
+    require_non_negative,
+    require_positive_atomic,
+)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -41,7 +45,7 @@ class SettlementReceiptV1(AutonomyContract):
             (self.idempotency_key, "idempotency_key"),
         ):
             require_identifier(value, name)
-        require_atomic(self.amount_atomic, "amount_atomic")
+        require_positive_atomic(self.amount_atomic, "amount_atomic")
         require_non_negative(self.submitted_at_ns, "submitted_at_ns")
         if self.confirmation_status == "CONFIRMED":
             if self.transaction_signature is None or self.confirmed_at_ns is None:
@@ -64,7 +68,7 @@ class SettlementReceiptV1(AutonomyContract):
         signature = payload.get("transaction_signature")
         confirmed = payload.get("confirmed_at_ns")
         slot = payload.get("slot")
-        amount = require_atomic(payload["amount_atomic"], "amount_atomic")
+        amount = require_positive_atomic(payload["amount_atomic"], "amount_atomic")
         return cls(
             settlement_id=str(payload["settlement_id"]),
             contribution_id=str(payload["contribution_id"]),

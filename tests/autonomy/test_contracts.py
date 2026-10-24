@@ -121,7 +121,7 @@ class AutonomyContractTests(unittest.TestCase):
             algorithm_version="behavior-rules/1.0.0",
         )
         mission = MappingMissionV1(
-            mission_id="mis_001",
+            mission_id="m" * 32,
             campaign_id="cmp_001",
             target_h3_cells=("8928308280fffff",),
             valid_from_ns=1_800_000_000_000_000_000,
@@ -134,9 +134,9 @@ class AutonomyContractTests(unittest.TestCase):
             created_at_ns=1_799_999_000_000_000_000,
         )
         reward = RewardQuoteV1(
-            reward_quote_id="rq_001",
-            contribution_id="contrib_001",
-            mission_id="mis_001",
+            reward_quote_id="q" * 32,
+            contribution_id="c" * 32,
+            mission_id="m" * 32,
             session_id="sess_001",
             chunk_ids=("chunk_0001",),
             currency="USDC",
@@ -149,10 +149,10 @@ class AutonomyContractTests(unittest.TestCase):
             expires_at_ns=1_800_003_600_000_000_000,
         )
         receipt = SettlementReceiptV1(
-            settlement_id="set_001",
-            contribution_id="contrib_001",
+            settlement_id="s" * 32,
+            contribution_id="c" * 32,
             campaign_id="cmp_001",
-            mission_id="mis_001",
+            mission_id="m" * 32,
             recipient="Recipient11111111111111111111111111111111",
             mint="UsdcMint111111111111111111111111111111111",
             amount_atomic=1_840_000,
@@ -233,6 +233,17 @@ class AutonomyContractTests(unittest.TestCase):
                 clock_confidence=0.0,
                 quality_confidence=0.0,
             )
+
+    def test_world_tile_rejects_invalid_feature_entries_without_data_loss(self) -> None:
+        tile = self.build_contracts()[3]
+        self.assertIsInstance(tile, WorldTileV1)
+        payload = tile.to_dict()
+        features = payload["features"]
+        self.assertIsInstance(features, list)
+        features.append("invalid-feature")
+
+        with self.assertRaisesRegex(TypeError, "feature"):
+            WorldTileV1.from_dict(payload)
 
     def test_money_uses_integer_atomic_units(self) -> None:
         _, _, _, _, _, mission, reward, receipt = self.build_contracts()

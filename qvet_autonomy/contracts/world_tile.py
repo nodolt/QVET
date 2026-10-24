@@ -125,6 +125,8 @@ class WorldTileV1(AutonomyContract):
         raw_features = payload["features"]
         if not isinstance(raw_features, list):
             raise TypeError("features must be an array")
+        if not all(isinstance(item, Mapping) for item in raw_features):
+            raise TypeError("every world tile feature must be an object")
         latest = payload.get("latest_useful_observation_ns")
         parent = payload.get("parent_version")
         return cls(
@@ -136,9 +138,7 @@ class WorldTileV1(AutonomyContract):
             observation_to_ns=int(payload["observation_to_ns"]),
             coordinate_frame=str(payload["coordinate_frame"]),
             features=tuple(
-                WorldFeatureV1.from_dict(item)
-                for item in raw_features
-                if isinstance(item, Mapping)
+                WorldFeatureV1.from_dict(item) for item in raw_features
             ),
             freshness_score=float(payload["freshness_score"]),
             latest_useful_observation_ns=None if latest is None else int(latest),

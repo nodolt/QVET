@@ -486,7 +486,7 @@ pub enum MarketplaceError {
 
 fn validate_identifier(value: &str) -> Result<()> {
     require!(
-        !value.is_empty() && value.as_bytes().len() <= MAX_IDENTIFIER_BYTES,
+        !value.is_empty() && value.len() <= MAX_IDENTIFIER_BYTES,
         MarketplaceError::InvalidIdentifier
     );
     Ok(())

@@ -8,6 +8,7 @@ from pathlib import Path
 from jsonschema import Draft202012Validator
 from jsonschema.exceptions import ValidationError
 
+from qvet_autonomy.contracts._base import deterministic_id
 from qvet_autonomy.contracts.reward_quote import RewardQuoteV1
 from qvet_autonomy.contracts.settlement_receipt import SettlementReceiptV1
 from qvet_autonomy.replay.channel_registry import load_schema_document
@@ -32,9 +33,13 @@ def create_mock_settlement_receipt(
     signature = _base58_encode(hashlib.sha512(identity).digest())
     recipient = _base58_encode(hashlib.sha256(keypair_path.encode("utf-8")).digest())
     slot = 100_000 + int.from_bytes(digest[:4], "big") % 900_000
-    settlement_id = hashlib.sha256(
-        f"settlement:{quote.reward_quote_id}".encode("utf-8")
-    ).hexdigest()[:16]
+    settlement_id = deterministic_id(
+        "qvet.settlement_receipt/1",
+        {
+            "network": rpc_url,
+            "reward_quote_id": quote.reward_quote_id,
+        },
+    )
     receipt = SettlementReceiptV1(
         settlement_id=settlement_id,
         contribution_id=quote.contribution_id,

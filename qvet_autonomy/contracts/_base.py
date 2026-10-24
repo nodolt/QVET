@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from collections.abc import Mapping
 from dataclasses import fields, is_dataclass
+from hashlib import sha256
 from math import isfinite
 from typing import ClassVar, Self, TypeAlias, cast
 
@@ -50,6 +51,19 @@ def canonical_json(value: JsonValue) -> str:
         for key in sorted(value)
     )
     return f"{{{','.join(members)}}}"
+
+
+def deterministic_id(namespace: str, value: JsonValue, *, length: int = 32) -> str:
+    if not namespace.strip():
+        raise ValueError("identifier namespace must not be empty")
+    if not 1 <= length <= 64:
+        raise ValueError("identifier length must be within [1, 64]")
+    material = (
+        namespace.encode("utf-8")
+        + b"\x00"
+        + canonical_json(value).encode("utf-8")
+    )
+    return sha256(material).hexdigest()[:length]
 
 
 def serialize_value(value: object) -> JsonValue:

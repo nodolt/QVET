@@ -8,10 +8,10 @@ from typing import ClassVar
 
 from ._base import AutonomyContract
 from ._validation import (
-    require_atomic,
     require_confidence,
     require_identifier,
     require_non_negative,
+    require_positive_atomic,
 )
 
 
@@ -52,7 +52,7 @@ class RewardQuoteV1(AutonomyContract):
         require_confidence(self.quality_score, "quality_score")
         if not 0.5 <= self.freshness_multiplier <= 2.0:
             raise ValueError("freshness_multiplier must be within [0.5, 2.0]")
-        require_atomic(self.amount_atomic, "amount_atomic")
+        require_positive_atomic(self.amount_atomic, "amount_atomic")
         require_non_negative(self.created_at_ns, "created_at_ns")
         require_non_negative(self.expires_at_ns, "expires_at_ns")
         if self.expires_at_ns <= self.created_at_ns:
@@ -61,7 +61,7 @@ class RewardQuoteV1(AutonomyContract):
     @classmethod
     def from_dict(cls, payload: Mapping[str, object]) -> RewardQuoteV1:
         cls.check_header(payload)
-        amount = require_atomic(payload["amount_atomic"], "amount_atomic")
+        amount = require_positive_atomic(payload["amount_atomic"], "amount_atomic")
         return cls(
             reward_quote_id=str(payload["reward_quote_id"]),
             contribution_id=str(payload["contribution_id"]),

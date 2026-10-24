@@ -20,7 +20,7 @@
   "properties": {
     "schema": { "const": "qvet.mapping_mission/1" },
     "schema_version": { "const": 1 },
-    "mission_id": { "type": "string", "minLength": 1 },
+    "mission_id": { "type": "string", "minLength": 32, "maxLength": 32 },
     "campaign_id": { "type": "string", "minLength": 1 },
     "target_h3_cells": {
       "type": "array",
@@ -32,8 +32,16 @@
     "valid_until_ns": { "type": "integer", "minimum": 0 },
     "minimum_quality": { "type": "number", "minimum": 0, "maximum": 1 },
     "currency": { "const": "USDC" },
-    "budget_atomic": { "type": "integer", "minimum": 0 },
-    "max_bounty_atomic": { "type": "integer", "minimum": 0 },
+    "budget_atomic": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    },
+    "max_bounty_atomic": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    },
     "status": { "enum": ["DRAFT", "OPEN", "PAUSED", "COMPLETED", "CANCELLED"] },
     "created_at_ns": { "type": "integer", "minimum": 0 }
   },

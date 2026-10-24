@@ -22,13 +22,17 @@
   "properties": {
     "schema": { "const": "qvet.settlement_receipt/1" },
     "schema_version": { "const": 1 },
-    "settlement_id": { "type": "string", "minLength": 1 },
+    "settlement_id": { "type": "string", "minLength": 32, "maxLength": 32 },
     "contribution_id": { "type": "string", "minLength": 1 },
     "campaign_id": { "type": "string", "minLength": 1 },
     "mission_id": { "type": "string", "minLength": 1 },
     "recipient": { "type": "string", "minLength": 1 },
     "mint": { "type": "string", "minLength": 1 },
-    "amount_atomic": { "type": "integer", "minimum": 0 },
+    "amount_atomic": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    },
     "network": { "type": "string", "minLength": 1 },
     "transaction_signature": { "type": ["string", "null"] },
     "confirmation_status": {

@@ -22,8 +22,8 @@
   "properties": {
     "schema": { "const": "qvet.reward_quote/1" },
     "schema_version": { "const": 1 },
-    "reward_quote_id": { "type": "string", "minLength": 1 },
-    "contribution_id": { "type": "string", "minLength": 1 },
+    "reward_quote_id": { "type": "string", "minLength": 32, "maxLength": 32 },
+    "contribution_id": { "type": "string", "minLength": 32, "maxLength": 32 },
     "mission_id": { "type": "string", "minLength": 1 },
     "session_id": { "type": "string", "minLength": 1 },
     "chunk_ids": {
@@ -36,7 +36,11 @@
     "coverage_score": { "type": "number", "minimum": 0, "maximum": 1 },
     "freshness_multiplier": { "type": "number", "minimum": 0.5, "maximum": 2 },
     "quality_score": { "type": "number", "minimum": 0, "maximum": 1 },
-    "amount_atomic": { "type": "integer", "minimum": 0 },
+    "amount_atomic": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    },
     "pricing_version": { "type": "string", "minLength": 1 },
     "created_at_ns": { "type": "integer", "minimum": 0 },
     "expires_at_ns": { "type": "integer", "minimum": 0 }

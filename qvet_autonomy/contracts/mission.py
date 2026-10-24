@@ -8,10 +8,10 @@ from typing import ClassVar
 
 from ._base import AutonomyContract
 from ._validation import (
-    require_atomic,
     require_confidence,
     require_identifier,
     require_non_negative,
+    require_positive_atomic,
 )
 
 MISSION_STATUSES = frozenset(("DRAFT", "OPEN", "PAUSED", "COMPLETED", "CANCELLED"))
@@ -56,16 +56,18 @@ class MappingMissionV1(AutonomyContract):
         if self.valid_until_ns <= self.valid_from_ns:
             raise ValueError("mission expiration must follow its start")
         require_confidence(self.minimum_quality, "minimum_quality")
-        require_atomic(self.budget_atomic, "budget_atomic")
-        require_atomic(self.max_bounty_atomic, "max_bounty_atomic")
+        require_positive_atomic(self.budget_atomic, "budget_atomic")
+        require_positive_atomic(self.max_bounty_atomic, "max_bounty_atomic")
         if self.max_bounty_atomic > self.budget_atomic:
             raise ValueError("max_bounty_atomic cannot exceed mission budget")
 
     @classmethod
     def from_dict(cls, payload: Mapping[str, object]) -> MappingMissionV1:
         cls.check_header(payload)
-        budget = require_atomic(payload["budget_atomic"], "budget_atomic")
-        bounty = require_atomic(payload["max_bounty_atomic"], "max_bounty_atomic")
+        budget = require_positive_atomic(payload["budget_atomic"], "budget_atomic")
+        bounty = require_positive_atomic(
+            payload["max_bounty_atomic"], "max_bounty_atomic"
+        )
         return cls(
             mission_id=str(payload["mission_id"]),
             campaign_id=str(payload["campaign_id"]),

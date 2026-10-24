@@ -50,6 +50,7 @@ pub mod qvet_protocol {
         Ok(())
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn register_node(
         ctx: Context<RegisterNode>,
         hardware_id_hash: [u8; 32],
@@ -245,8 +246,7 @@ pub mod qvet_protocol {
 
         let node = &mut ctx.accounts.node_account;
         let slashable_balance = ctx.accounts.vault.amount.min(node.stake_amount);
-        let (slash_amount, bounty_amount, reserve_amount) =
-            split_slash_amount(slashable_balance)?;
+        let (slash_amount, bounty_amount, reserve_amount) = split_slash_amount(slashable_balance)?;
 
         let node_pubkey = node.node_pubkey;
         let node_bump = [node.bump];
@@ -329,6 +329,7 @@ pub mod qvet_protocol {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn transfer_from_vault<'info>(
     token_program: &Program<'info, Token>,
     vault: &Account<'info, TokenAccount>,

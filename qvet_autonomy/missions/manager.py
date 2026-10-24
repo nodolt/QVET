@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 from pathlib import Path
 
@@ -10,7 +9,11 @@ from jsonschema import Draft202012Validator
 from jsonschema.exceptions import ValidationError
 
 from qvet_autonomy.contracts.mission import MappingMissionV1
-from qvet_autonomy.contracts._validation import require_atomic, require_identifier
+from qvet_autonomy.contracts._base import deterministic_id
+from qvet_autonomy.contracts._validation import (
+    require_identifier,
+    require_positive_atomic,
+)
 from qvet_autonomy.replay.channel_registry import (
     load_schema_document,
     normalize_json_value,
@@ -34,9 +37,22 @@ def generate_mapping_mission(
     status: str = "OPEN",
 ) -> MappingMissionV1:
     normalized_cells = tuple(sorted(target_cells))
-    identity = campaign_id + "".join(normalized_cells) + str(valid_from_ns)
+    mission_id = deterministic_id(
+        "qvet.mapping_mission/1",
+        {
+            "budget_atomic": budget_atomic,
+            "campaign_id": campaign_id,
+            "created_at_ns": created_at_ns,
+            "max_bounty_atomic": max_bounty_atomic,
+            "minimum_quality": minimum_quality,
+            "status": status,
+            "target_h3_cells": list(normalized_cells),
+            "valid_from_ns": valid_from_ns,
+            "valid_until_ns": valid_until_ns,
+        },
+    )
     mission = MappingMissionV1(
-        mission_id=hashlib.sha256(identity.encode("utf-8")).hexdigest()[:16],
+        mission_id=mission_id,
         campaign_id=campaign_id,
         target_h3_cells=normalized_cells,
         valid_from_ns=valid_from_ns,
@@ -91,7 +107,7 @@ class MappingCampaignManager:
     def __init__(self, *, campaign_id: str, total_budget_atomic: int) -> None:
         require_identifier(campaign_id, "campaign_id")
         self._campaign_id = campaign_id
-        self._total_budget_atomic = require_atomic(
+        self._total_budget_atomic = require_positive_atomic(
             total_budget_atomic, "total_budget_atomic"
         )
         self._missions: list[MappingMissionV1] = []
@@ -116,7 +132,7 @@ class MappingCampaignManager:
         max_bounty_atomic: int,
         created_at_ns: int,
     ) -> MappingMissionV1:
-        normalized_budget = require_atomic(budget_atomic, "budget_atomic")
+        normalized_budget = require_positive_atomic(budget_atomic, "budget_atomic")
         if normalized_budget > self.remaining_budget_atomic:
             raise ValueError("mission exceeds remaining campaign budget")
         mission = generate_mapping_mission(

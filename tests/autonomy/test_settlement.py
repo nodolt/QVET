@@ -20,8 +20,8 @@ RECEIPT_SCHEMA = ROOT / "schemas" / "autonomy" / "qvet.settlement_receipt.v1.jso
 class SettlementCliTests(unittest.TestCase):
     def test_mock_settlement_is_deterministic_and_schema_valid(self) -> None:
         quote = RewardQuoteV1(
-            reward_quote_id="quote-001",
-            contribution_id="contribution-001",
+            reward_quote_id="q" * 32,
+            contribution_id="c" * 32,
             mission_id="mission-001",
             session_id="session-001",
             chunk_ids=("chunk-001",),

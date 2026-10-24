@@ -4,6 +4,9 @@ from __future__ import annotations
 
 from math import isfinite
 
+U64_MAX = (1 << 64) - 1
+JSON_SAFE_INTEGER_MAX = (1 << 53) - 1
+
 
 def require_identifier(value: str, name: str) -> None:
     if not value.strip():
@@ -26,6 +29,17 @@ def require_atomic(value: object, name: str) -> int:
     amount = int(value)
     if amount < 0:
         raise ValueError(f"{name} must be non-negative")
+    if amount > U64_MAX:
+        raise ValueError(f"{name} must fit in an unsigned 64-bit integer")
+    if amount > JSON_SAFE_INTEGER_MAX:
+        raise ValueError(f"{name} must fit in the JSON safe-integer range")
+    return amount
+
+
+def require_positive_atomic(value: object, name: str) -> int:
+    amount = require_atomic(value, name)
+    if amount == 0:
+        raise ValueError(f"{name} must be positive")
     return amount
 
 
