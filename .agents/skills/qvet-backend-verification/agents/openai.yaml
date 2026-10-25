@@ -1,0 +1,4 @@
+interface:
+  display_name: "QVET Backend Verification"
+  short_description: "Verify QVET backend safety and contracts"
+  default_prompt: "Use $qvet-backend-verification to audit and verify a QVET backend change."

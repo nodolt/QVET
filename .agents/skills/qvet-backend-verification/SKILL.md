@@ -1,0 +1,72 @@
+---
+name: qvet-backend-verification
+description: Verify and review QVET backend changes across qvet_autonomy, qvet_demo, solana, schemas, lib, tests, and scripts. Use for backend implementation, contract changes, traffic safety logic, Solana settlement work, dependency changes, or technical due diligence.
+---
+
+# QVET backend verification
+
+## Establish scope
+
+1. Read `AGENTS.md` and the nearest architecture or subsystem document.
+2. Inspect `git status`, the changed files, adjacent tests, and shared schemas.
+3. Classify each change as autonomy, traffic, Solana, or shared infrastructure.
+4. Keep marketing routes and components out of scope unless the request names them.
+
+## Preserve invariants
+
+### Autonomy
+
+- Use canonical JSON and domain-separated deterministic identifiers.
+- Preserve observation lineage from session through chunk, contribution, quote, and receipt.
+- Keep JSON USDC values in positive safe integer atomic units that also fit unsigned 64-bit limits.
+- Reject malformed collections instead of filtering invalid entries.
+- Update Python contracts, JSON schemas, fixtures, and consumers together.
+
+### Traffic
+
+- Keep deterministic safety controls above learned or adaptive decisions.
+- Release remote control at the configured watchdog boundary.
+- Reject clock regression, stale heartbeats, malformed network values, and Python booleans in integer fields.
+- Preserve local cabinet fallback when communication or coordination fails.
+- Distinguish signed mesh simulation from unsigned UDP corridor transport.
+
+### Solana
+
+- Read `.agents/skills/qvet-solana-boundaries/SKILL.md` before settlement or program changes.
+- Preserve signer, PDA seed, mint, vault, token authority, replay, and arithmetic checks.
+- Keep off-chain IDs compatible with the 32-byte on-chain identifier limit.
+- Never broadcast, fund wallets, or execute live settlement during verification.
+
+## Run focused checks first
+
+```powershell
+.\.venv\Scripts\python.exe -m unittest tests.autonomy.test_contracts tests.autonomy.test_missions tests.autonomy.test_rewards tests.autonomy.test_settlement
+.\.venv\Scripts\python.exe -m unittest tests.test_corridor_network tests.test_ntcip_gateway tests.test_cabinet_hardware
+pnpm test:solana
+```
+
+For Rust or Anchor changes:
+
+```powershell
+cargo fmt --all --manifest-path solana\Cargo.toml -- --check
+cargo test --workspace --all-targets --manifest-path solana\Cargo.toml
+cargo clippy --workspace --all-targets --manifest-path solana\Cargo.toml -- -D warnings
+```
+
+## Run repository gates
+
+```powershell
+pnpm install --frozen-lockfile
+pnpm audit --audit-level moderate
+pnpm format:check
+pnpm lint
+pnpm typecheck
+pnpm build
+.\.venv\Scripts\python.exe -m unittest discover -s tests -p "test_*.py"
+```
+
+Run browser tests only when integration contracts, dependency updates, or public routes changed. Keep hardware, live-chain, and external-service checks separate from local passes.
+
+## Report evidence
+
+List passed, failed, blocked, skipped, and externally unverified checks separately. Name the exact command and failure boundary. Do not infer production readiness from deterministic tests or mocks.
