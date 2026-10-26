@@ -91,14 +91,9 @@ pub mod qvet_marketplace {
         quote_id: String,
         amount_atomic: u64,
         expires_at: i64,
-        signature: [u8; 64],
     ) -> Result<()> {
         validate_identifier(&quote_id)?;
         require!(amount_atomic > 0, MarketplaceError::InvalidAmount);
-        require!(
-            signature.iter().any(|byte| *byte != 0),
-            MarketplaceError::InvalidApprovalSignature
-        );
 
         let now = Clock::get()?.unix_timestamp;
         let campaign = &ctx.accounts.campaign;
@@ -470,8 +465,6 @@ pub enum MarketplaceError {
     BountyCapExceeded,
     #[msg("Reward amount exceeds remaining campaign budget")]
     InsufficientCampaignBudget,
-    #[msg("Settlement approval signature is invalid")]
-    InvalidApprovalSignature,
     #[msg("Settlement authority did not authorize this reward")]
     UnauthorizedSettlementAuthority,
     #[msg("Campaign mint does not match the allowed stablecoin mint")]

@@ -75,13 +75,17 @@ export interface DemoBundle {
   };
   mission_and_reward: {
     mission: {
+      mission_id: string;
       campaign_id: string;
       budget_atomic: number;
       max_bounty_atomic: number;
     };
     reward_quote: {
       reward_quote_id: string;
+      contribution_id: string;
+      mission_id: string;
       amount_atomic: number;
+      created_at_ns: number;
       expires_at_ns: number;
     };
     fee_bps: number;
@@ -238,6 +242,7 @@ export function parseDemoBundle(value: unknown): DemoBundle {
     },
     mission_and_reward: {
       mission: {
+        mission_id: stringValue(mission.mission_id, "mission_id"),
         campaign_id: stringValue(mission.campaign_id, "campaign_id"),
         budget_atomic: numberValue(mission.budget_atomic, "budget_atomic"),
         max_bounty_atomic: numberValue(
@@ -247,7 +252,10 @@ export function parseDemoBundle(value: unknown): DemoBundle {
       },
       reward_quote: {
         reward_quote_id: stringValue(quote.reward_quote_id, "reward_quote_id"),
+        contribution_id: stringValue(quote.contribution_id, "contribution_id"),
+        mission_id: stringValue(quote.mission_id, "reward_quote.mission_id"),
         amount_atomic: numberValue(quote.amount_atomic, "amount_atomic"),
+        created_at_ns: numberValue(quote.created_at_ns, "created_at_ns"),
         expires_at_ns: numberValue(quote.expires_at_ns, "expires_at_ns"),
       },
       fee_bps: numberValue(market.fee_bps, "fee_bps"),

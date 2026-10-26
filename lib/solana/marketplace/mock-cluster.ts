@@ -57,7 +57,6 @@ interface SettleRewardInput {
   readonly amountAtomic: bigint;
   readonly now: number;
   readonly expiresAt: number;
-  readonly signature: Uint8Array;
 }
 
 export class MarketplaceMockCluster {
@@ -150,12 +149,6 @@ export class MarketplaceMockCluster {
     }
     assertIdentifier(input.quoteId, "quote ID");
     requirePositive(input.amountAtomic);
-    if (
-      input.signature.length !== 64 ||
-      !input.signature.some((byte) => byte !== 0)
-    ) {
-      throw new Error("invalid settlement signature");
-    }
     if (input.now > input.expiresAt) {
       throw new Error("reward quote has expired");
     }

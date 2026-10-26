@@ -207,15 +207,7 @@ async function encodeSettleRewardInstructionData(
     ),
   ).slice(0, 8);
   const quoteId = textEncoder.encode(request.quoteId);
-  const approval = new Uint8Array(
-    await crypto.subtle.digest(
-      "SHA-512",
-      textEncoder.encode(
-        `${request.campaignId}:${request.quoteId}:${request.contributor}:${request.amountAtomic.toString()}:${request.expiresAtUnixSeconds.toString()}`,
-      ),
-    ),
-  );
-  const data = new Uint8Array(8 + 4 + quoteId.length + 8 + 8 + 64);
+  const data = new Uint8Array(8 + 4 + quoteId.length + 8 + 8);
   const view = new DataView(data.buffer);
   let offset = 0;
   data.set(discriminator, offset);
@@ -227,8 +219,6 @@ async function encodeSettleRewardInstructionData(
   view.setBigUint64(offset, request.amountAtomic, true);
   offset += 8;
   view.setBigInt64(offset, request.expiresAtUnixSeconds, true);
-  offset += 8;
-  data.set(approval, offset);
   return data;
 }
 

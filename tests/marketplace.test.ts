@@ -14,6 +14,10 @@ import {
 } from "../lib/autonomy/demo-data.ts";
 import { formatUsdcAtomic, parseUsdcAtomic } from "../lib/autonomy/format.ts";
 import {
+  createAutonomyMarketplaceSession,
+  executeSettlement,
+} from "../lib/autonomy/settlement.ts";
+import {
   findCampaignPda,
   findCampaignVaultPda,
   findMarketplaceConfigPda,
@@ -94,7 +98,6 @@ describe("QVET Autonomy marketplace", () => {
       amountAtomic: BigInt(2_500_000),
       now: 1_100,
       expiresAt: 1_200,
-      signature: new Uint8Array(64).fill(7),
     });
 
     assert.equal(claim.amountAtomic, BigInt(2_500_000));
@@ -115,7 +118,6 @@ describe("QVET Autonomy marketplace", () => {
       amountAtomic: BigInt(1_000_000),
       now: 1_100,
       expiresAt: 1_200,
-      signature: new Uint8Array(64).fill(8),
     };
 
     cluster.settleReward(settlement);
@@ -133,7 +135,6 @@ describe("QVET Autonomy marketplace", () => {
       contributor,
       now: 1_100,
       expiresAt: 1_200,
-      signature: new Uint8Array(64).fill(9),
     };
 
     assert.throws(
@@ -184,7 +185,6 @@ describe("QVET Autonomy marketplace", () => {
       campaignId: "campaign-001",
       contributor,
       amountAtomic: BigInt(1_000_000),
-      signature: new Uint8Array(64).fill(10),
     };
 
     assert.throws(
@@ -233,8 +233,33 @@ describe("QVET Autonomy marketplace", () => {
       QVET_MARKETPLACE_PROGRAM_ADDRESS,
     );
     assert.equal(prepared.instruction.accounts?.length, 11);
-    assert.equal(prepared.instruction.data?.length, 101);
+    assert.equal(prepared.instruction.data?.length, 37);
     assert.ok(prepared.summary.includes("Cluster: Solana devnet"));
+  });
+
+  it("binds a local settlement receipt to its mission lineage", async () => {
+    const session = await createAutonomyMarketplaceSession({
+      campaignId: MAPPING_MISSION.campaign_id,
+      budgetAtomic: BigInt(MAPPING_MISSION.budget_atomic),
+      maxBountyAtomic: BigInt(MAPPING_MISSION.max_bounty_atomic),
+      quoteId: REWARD_QUOTE.reward_quote_id,
+    });
+    const result = await executeSettlement(session, {
+      quoteId: REWARD_QUOTE.reward_quote_id,
+      contributionId: REWARD_QUOTE.contribution_id,
+      missionId: REWARD_QUOTE.mission_id,
+      amountAtomic: BigInt(REWARD_QUOTE.amount_atomic),
+      createdAtNs: REWARD_QUOTE.created_at_ns,
+      expiresAtNs: REWARD_QUOTE.expires_at_ns,
+    });
+
+    assert.equal(result.success, true);
+    assert.equal(result.receipt?.campaign_id, MAPPING_MISSION.campaign_id);
+    assert.equal(result.receipt?.mission_id, REWARD_QUOTE.mission_id);
+    assert.equal(result.receipt?.contribution_id, REWARD_QUOTE.contribution_id);
+    assert.equal(result.receipt?.idempotency_key, REWARD_QUOTE.reward_quote_id);
+    assert.equal(result.receipt?.network, "mock://localnet");
+    assert.ok((result.receipt?.transaction_signature ?? "").length >= 80);
   });
 });
 

@@ -178,13 +178,19 @@ export function DemoMissionRail({
     }
   };
 
-  const settleMock = () => {
+  const settleMock = async () => {
     if (!session) return;
-    const result = executeSettlement(
-      session,
-      bundle.mission_and_reward.reward_quote.reward_quote_id,
-      BigInt(bundle.mission_and_reward.reward_quote.amount_atomic),
-    );
+    setBusy(true);
+    const quote = bundle.mission_and_reward.reward_quote;
+    const result = await executeSettlement(session, {
+      quoteId: quote.reward_quote_id,
+      contributionId: quote.contribution_id,
+      missionId: quote.mission_id,
+      amountAtomic: BigInt(quote.amount_atomic),
+      createdAtNs: quote.created_at_ns,
+      expiresAtNs: quote.expires_at_ns,
+    });
+    setBusy(false);
     if (!result.success) {
       setStatus(
         `Claim rejected: ${result.error ?? "claim PDA already exists"}`,
@@ -551,9 +557,10 @@ export function DemoMissionRail({
         <button
           type="button"
           className="autonomy-demo__primary"
+          disabled={busy}
           onClick={settleMock}
         >
-          Settle reward
+          {busy ? "Settling reward..." : "Settle reward"}
         </button>
       )}
       {canSettle && state !== "SETTLED" && mode === "devnet" && !prepared && (

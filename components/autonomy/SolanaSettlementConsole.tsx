@@ -38,7 +38,12 @@ export function SolanaSettlementConsole() {
 
   useEffect(() => {
     let isCurrent = true;
-    createAutonomyMarketplaceSession()
+    createAutonomyMarketplaceSession({
+      campaignId: MAPPING_MISSION.campaign_id,
+      budgetAtomic: BigInt(MAPPING_MISSION.budget_atomic),
+      maxBountyAtomic: BigInt(MAPPING_MISSION.max_bounty_atomic),
+      quoteId: REWARD_QUOTE.reward_quote_id,
+    })
       .then((marketplaceSession) => {
         if (isCurrent) {
           setSession(marketplaceSession);
@@ -58,14 +63,21 @@ export function SolanaSettlementConsole() {
     };
   }, []);
 
-  const handleSettle = () => {
+  const handleSettle = async () => {
     if (!session) {
       return;
     }
     setIsSettling(true);
     setSettleError(null);
 
-    const result = executeSettlement(session, REWARD_QUOTE.reward_quote_id);
+    const result = await executeSettlement(session, {
+      quoteId: REWARD_QUOTE.reward_quote_id,
+      contributionId: REWARD_QUOTE.contribution_id,
+      missionId: REWARD_QUOTE.mission_id,
+      amountAtomic: BigInt(REWARD_QUOTE.amount_atomic),
+      createdAtNs: REWARD_QUOTE.created_at_ns,
+      expiresAtNs: REWARD_QUOTE.expires_at_ns,
+    });
     if (result.success && result.receipt) {
       setReceipt(result.receipt);
       setHasSettled(true);
