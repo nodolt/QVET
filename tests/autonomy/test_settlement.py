@@ -68,6 +68,8 @@ class SettlementCliTests(unittest.TestCase):
                 "settle-reward",
                 "--quote",
                 str(quote_path),
+                "--campaign-id",
+                "campaign-001",
                 "--keypair",
                 "offline-settlement-authority.json",
                 "--rpc",

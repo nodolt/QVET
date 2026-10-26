@@ -9,6 +9,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from qvet_autonomy import __version__
+from qvet_autonomy.contracts._base import canonical_json
 from qvet_autonomy.adapters.geojson_export import (
     load_world_tile,
     world_tile_to_geojson,
@@ -47,6 +48,11 @@ from qvet_autonomy.world.tile_builder import (
     build_world_tile,
     world_tile_summary,
     write_world_tile,
+)
+from qvet_autonomy.workflow import (
+    AutonomyWorkflowStore,
+    run_deterministic_workflow,
+    write_workflow_execution,
 )
 
 SCHEMA_VERSIONS = (
@@ -195,6 +201,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     settle_reward_parser.add_argument("--quote", required=True, help="Reward quote JSON")
     settle_reward_parser.add_argument(
+        "--campaign-id",
+        required=True,
+        help="Campaign identifier that owns the reward quote",
+    )
+    settle_reward_parser.add_argument(
         "--keypair", required=True, help="Settlement authority keypair path"
     )
     settle_reward_parser.add_argument("--rpc", required=True, help="Solana RPC URL")
@@ -226,6 +237,34 @@ def build_parser() -> argparse.ArgumentParser:
     demo_bundle_parser.add_argument("--input", required=True, help="Source .mcap path")
     demo_bundle_parser.add_argument(
         "--output", required=True, help="Destination demo bundle JSON"
+    )
+    run_workflow_parser = subcommands.add_parser(
+        "run-workflow",
+        help="Run and persist the deterministic autonomy product workflow",
+    )
+    run_workflow_parser.add_argument("--input", required=True, help="Source .mcap path")
+    run_workflow_parser.add_argument(
+        "--state-db", required=True, help="Persistent SQLite workflow state"
+    )
+    run_workflow_parser.add_argument(
+        "--output", required=True, help="Destination workflow execution JSON"
+    )
+    run_workflow_parser.add_argument(
+        "--keypair",
+        default="offline-settlement-authority.json",
+        help="Deterministic local settlement identity",
+    )
+    run_workflow_parser.add_argument(
+        "--rpc", default="mock://localnet", help="Must use a mock:// RPC URL"
+    )
+    workflow_status_parser = subcommands.add_parser(
+        "workflow-status", help="Read a persisted autonomy campaign workflow"
+    )
+    workflow_status_parser.add_argument(
+        "--state-db", required=True, help="Persistent SQLite workflow state"
+    )
+    workflow_status_parser.add_argument(
+        "--campaign-id", required=True, help="Campaign identifier"
     )
     export_geojson_parser.add_argument(
         "--output", required=True, help="Destination GeoJSON"
@@ -490,6 +529,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
     if command == "settle-reward":
         quote_path = _string_argument(args, "quote")
+        campaign_id = _string_argument(args, "campaign_id")
         keypair_path = _string_argument(args, "keypair")
         rpc_url = _string_argument(args, "rpc")
         output_path = _string_argument(args, "output")
@@ -499,6 +539,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             quote = load_reward_quote(quote_path)
             receipt = create_mock_settlement_receipt(
                 quote=quote,
+                campaign_id=campaign_id,
                 keypair_path=keypair_path,
                 rpc_url=rpc_url,
             )
@@ -581,6 +622,34 @@ def main(argv: Sequence[str] | None = None) -> int:
                 sort_keys=True,
             )
         )
+        return 0
+    if command == "run-workflow":
+        input_path = _string_argument(args, "input")
+        state_path = _string_argument(args, "state_db")
+        output_path = _string_argument(args, "output")
+        keypair_path = _string_argument(args, "keypair")
+        rpc_url = _string_argument(args, "rpc")
+        try:
+            execution = run_deterministic_workflow(
+                input_path=input_path,
+                state_path=state_path,
+                keypair_path=keypair_path,
+                rpc_url=rpc_url,
+            )
+            write_workflow_execution(execution, output_path)
+        except (OSError, TypeError, ValueError) as exc:
+            parser.error(str(exc))
+        print(canonical_json(execution.to_dict()))
+        return 0
+    if command == "workflow-status":
+        state_path = _string_argument(args, "state_db")
+        campaign_id = _string_argument(args, "campaign_id")
+        try:
+            with AutonomyWorkflowStore(state_path) as store:
+                snapshot = store.snapshot(campaign_id)
+        except (OSError, TypeError, ValueError) as exc:
+            parser.error(str(exc))
+        print(canonical_json(snapshot.to_dict()))
         return 0
     phases = {"missions": 5}
     return _stub(command, phases[command])

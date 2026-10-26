@@ -9,6 +9,7 @@ from jsonschema import Draft202012Validator
 from jsonschema.exceptions import ValidationError
 
 from qvet_autonomy.contracts._base import deterministic_id
+from qvet_autonomy.contracts._validation import require_identifier, require_non_negative
 from qvet_autonomy.contracts.reward_quote import RewardQuoteV1
 from qvet_autonomy.contracts.settlement_receipt import SettlementReceiptV1
 from qvet_autonomy.replay.channel_registry import load_schema_document
@@ -19,14 +20,26 @@ _BASE58_ALPHABET = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
 
 
 def create_mock_settlement_receipt(
-    *, quote: RewardQuoteV1, keypair_path: str, rpc_url: str
+    *,
+    quote: RewardQuoteV1,
+    campaign_id: str,
+    keypair_path: str,
+    rpc_url: str,
+    settled_at_ns: int | None = None,
 ) -> SettlementReceiptV1:
+    require_identifier(campaign_id, "campaign_id")
     if not keypair_path.strip():
         raise ValueError("keypair path must not be empty")
     if not rpc_url.startswith("mock://"):
         raise ValueError("mock settlement requires a mock:// RPC URL")
+    settlement_time_ns = (
+        quote.created_at_ns if settled_at_ns is None else settled_at_ns
+    )
+    require_non_negative(settlement_time_ns, "settled_at_ns")
+    if settlement_time_ns > quote.expires_at_ns:
+        raise ValueError("reward quote has expired")
     identity = (
-        f"qvet-marketplace:{quote.reward_quote_id}:{quote.amount_atomic}:"
+        f"qvet-marketplace:{campaign_id}:{quote.reward_quote_id}:{quote.amount_atomic}:"
         f"{quote.expires_at_ns}:{keypair_path}:{rpc_url}"
     ).encode("utf-8")
     digest = hashlib.sha256(identity).digest()
@@ -36,6 +49,7 @@ def create_mock_settlement_receipt(
     settlement_id = deterministic_id(
         "qvet.settlement_receipt/1",
         {
+            "campaign_id": campaign_id,
             "network": rpc_url,
             "reward_quote_id": quote.reward_quote_id,
         },
@@ -43,7 +57,7 @@ def create_mock_settlement_receipt(
     receipt = SettlementReceiptV1(
         settlement_id=settlement_id,
         contribution_id=quote.contribution_id,
-        campaign_id=f"campaign:{quote.mission_id}",
+        campaign_id=campaign_id,
         mission_id=quote.mission_id,
         recipient=recipient,
         mint=MOCK_USDC_MINT,
@@ -51,8 +65,8 @@ def create_mock_settlement_receipt(
         network=rpc_url,
         transaction_signature=signature,
         confirmation_status="CONFIRMED",
-        submitted_at_ns=quote.created_at_ns,
-        confirmed_at_ns=quote.created_at_ns,
+        submitted_at_ns=settlement_time_ns,
+        confirmed_at_ns=settlement_time_ns,
         idempotency_key=quote.reward_quote_id,
         slot=slot,
     )
