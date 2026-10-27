@@ -31,6 +31,21 @@ def build_world_tile(
     device_to_vehicle: RigidTransform = RigidTransform(),
 ) -> WorldTileV1:
     events = tuple(SessionReader(input_path).iter_events())
+    return build_world_tile_from_events(
+        events,
+        radar_to_device=radar_to_device,
+        device_to_vehicle=device_to_vehicle,
+    )
+
+
+def build_world_tile_from_events(
+    events: tuple[SessionEvent, ...],
+    *,
+    radar_to_device: RigidTransform = RigidTransform(),
+    device_to_vehicle: RigidTransform = RigidTransform(),
+) -> WorldTileV1:
+    """Build one tile from an already validated replay event sequence."""
+
     if not events:
         raise ValueError("WorldGraph construction requires a non-empty session")
     config = _single_topic_event(events, "/qvet/device_config")

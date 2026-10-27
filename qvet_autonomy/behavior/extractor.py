@@ -61,6 +61,14 @@ class BehaviorExtractionResult:
 
 def extract_behavior(input_path: str | Path) -> BehaviorExtractionResult:
     events = tuple(SessionReader(input_path).iter_events())
+    return extract_behavior_from_events(events)
+
+
+def extract_behavior_from_events(
+    events: tuple[SessionEvent, ...],
+) -> BehaviorExtractionResult:
+    """Extract behavior from an already validated replay event sequence."""
+
     if not events:
         raise ValueError("behavior extraction requires a non-empty session")
     config = _single_topic_event(events, "/qvet/device_config")

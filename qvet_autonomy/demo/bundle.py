@@ -11,7 +11,7 @@ from pathlib import Path
 
 import h3
 
-from qvet_autonomy.behavior.extractor import extract_behavior
+from qvet_autonomy.behavior.extractor import extract_behavior_from_events
 from qvet_autonomy.contracts._base import JsonValue, canonical_json
 from qvet_autonomy.contracts.mobile_pose import MobilePoseV1
 from qvet_autonomy.freshness.decay import (
@@ -25,7 +25,7 @@ from qvet_autonomy.missions.manager import generate_mapping_mission
 from qvet_autonomy.replay.session_reader import SessionEvent, SessionReader
 from qvet_autonomy.rewards.fees import split_protocol_fee
 from qvet_autonomy.rewards.quoter import quote_reward
-from qvet_autonomy.world.tile_builder import build_world_tile
+from qvet_autonomy.world.tile_builder import build_world_tile_from_events
 
 DEMO_ORIGIN_LAT = 41.7151
 DEMO_ORIGIN_LON = 44.8271
@@ -51,8 +51,8 @@ def build_demo_bundle(input_path: str | Path) -> dict[str, JsonValue]:
         sensor_config_hash=_required_string(config.payload, "sensor_config_hash"),
         firmware_version=_required_string(config.payload, "firmware_version"),
     )
-    tile = build_world_tile(source)
-    behavior = extract_behavior(source)
+    tile = build_world_tile_from_events(events)
+    behavior = extract_behavior_from_events(events)
     end_ns = events[-1].log_time_ns
     start_ns = events[0].log_time_ns
     target_h3 = h3.latlng_to_cell(

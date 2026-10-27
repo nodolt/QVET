@@ -4,6 +4,7 @@ import hashlib
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import h3
 
@@ -48,6 +49,21 @@ class DemoBundleTests(unittest.TestCase):
         public_root = Path(__file__).resolve().parents[2] / "public" / "autonomy"
         self.assertFalse((public_root / "boreas-demo-bundle.json").exists())
         self.assertFalse((public_root / "boreas-ros-radar.json").exists())
+
+    def test_bundle_reads_the_mcap_session_once(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            session = Path(directory) / "session.mcap"
+            generate_deterministic_fixture(session, duration_s=10.0, seed=42)
+            from qvet_autonomy.demo import bundle as bundle_module
+
+            with patch.object(
+                bundle_module,
+                "SessionReader",
+                wraps=bundle_module.SessionReader,
+            ) as reader_factory:
+                build_demo_bundle(session)
+
+            self.assertEqual(reader_factory.call_count, 1)
 
 
 if __name__ == "__main__":
