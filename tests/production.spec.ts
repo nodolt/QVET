@@ -1559,7 +1559,7 @@ test.describe("autonomy unified demo", () => {
   });
 });
 
-test.describe("autonomy mobile phone gate", () => {
+test.describe("autonomy mobile experience", () => {
   test.use({
     hasTouch: true,
     isMobile: true,
@@ -1574,7 +1574,7 @@ test.describe("autonomy mobile phone gate", () => {
     { width: 360, height: 800 },
     { width: 320, height: 800 },
   ]) {
-    test(`keeps the operational demo off ${viewport.width}px mobile phones`, async ({
+    test(`keeps the operational workflow usable at ${viewport.width}px`, async ({
       page,
     }) => {
       const demoDataRequests: string[] = [];
@@ -1587,13 +1587,16 @@ test.describe("autonomy mobile phone gate", () => {
       await page.goto("/autonomy/demo");
 
       await expect(
-        page.getByRole("heading", { name: "Continue on a larger screen." }),
-      ).toBeVisible();
-      await expect(page.locator("canvas")).toHaveCount(0);
+        page.getByRole("heading", { name: "QVET Autonomy operational demo" }),
+      ).toBeAttached();
+      await expect(page.locator("canvas").first()).toBeVisible();
       await expect(
-        page.getByRole("link", { name: "Explore QVET Autonomy" }),
-      ).toHaveAttribute("href", "/autonomy");
-      expect(demoDataRequests).toHaveLength(0);
+        page.getByRole("button", { name: "Customer workspace" }),
+      ).toHaveAttribute("aria-pressed", "true");
+      await expect(
+        page.getByRole("button", { name: /Fund \d+-cell coverage request/ }),
+      ).toBeVisible();
+      expect(demoDataRequests).toHaveLength(1);
 
       const horizontalOverflow = await page.evaluate(
         () => document.documentElement.scrollWidth - window.innerWidth,

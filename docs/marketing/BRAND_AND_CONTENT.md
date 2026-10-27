@@ -8,7 +8,7 @@ QVET builds radar-powered environment intelligence for autonomous mobility and t
 
 - `/`: company overview, verified proof, shared technology, product status, and contact.
 - `/autonomy`: commercial explanation for autonomous-mobility, mapping, and robotics teams.
-- `/autonomy/demo`: desktop deterministic technical demonstration with explicit fixture and settlement provenance. Mobile phones receive a lightweight route notice instead of the interactive demo.
+- `/autonomy/demo`: responsive deterministic technical demonstration with explicit fixture and settlement provenance. Small screens use a stacked workflow with touch-sized controls.
 
 ## Information architecture
 

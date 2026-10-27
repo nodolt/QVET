@@ -1,11 +1,10 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useCallback, useMemo, useState } from "react";
 
-import { CampaignPlannerMap } from "./CampaignPlannerMap";
 import { DemoMissionRail, type DemoState } from "./DemoMissionRail";
 import { DemoTimeline } from "./DemoTimeline";
-import { DemoViewport } from "./DemoViewport";
 import { SystemReplayMap } from "./SystemReplayMap";
 import {
   DRIVER_ROUTES,
@@ -19,6 +18,31 @@ import type {
   DemoTrajectorySample,
   DemoViewMode,
 } from "./types";
+
+const CampaignPlannerMap = dynamic(
+  () =>
+    import("./CampaignPlannerMap").then((module) => module.CampaignPlannerMap),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="autonomy-demo__visual-loading" aria-busy="true">
+        Preparing coverage map
+      </div>
+    ),
+  },
+);
+
+const DemoViewport = dynamic(
+  () => import("./DemoViewport").then((module) => module.DemoViewport),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="autonomy-demo__visual-loading" aria-busy="true">
+        Preparing vehicle view
+      </div>
+    ),
+  },
+);
 
 interface SystemExperienceProps {
   readonly missionBundle: DemoBundle;

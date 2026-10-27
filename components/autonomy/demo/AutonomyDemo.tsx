@@ -2,9 +2,9 @@
 
 import Image from "next/image";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { useEffect, useMemo, useRef, useState } from "react";
 
-import { DriverExperience } from "./DriverExperience";
 import type { DemoState } from "./DemoMissionRail";
 import { SystemExperience } from "./SystemExperience";
 import {
@@ -16,6 +16,18 @@ import {
 } from "./types";
 
 type DemoExperience = "driver" | "system";
+
+const DriverExperience = dynamic(
+  () => import("./DriverExperience").then((module) => module.DriverExperience),
+  {
+    ssr: false,
+    loading: () => (
+      <section className="autonomy-demo__visual-loading" aria-busy="true">
+        Preparing contributor map
+      </section>
+    ),
+  },
+);
 
 const DEMO_STEPS = [
   "Fund coverage",
