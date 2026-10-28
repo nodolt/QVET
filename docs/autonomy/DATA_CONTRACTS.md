@@ -261,6 +261,8 @@ Fields:
 
 Customers should be able to request deltas instead of re-downloading full tiles.
 
+The persistent adapter stores complete immutable `WorldTileV1` payloads for each version. Consumers retrieve a current tile or an explicit historical version and compute deltas client-side.
+
 ## 12. CoverageCellV1
 
 Purpose: marketplace/freshness representation, typically keyed by H3.
