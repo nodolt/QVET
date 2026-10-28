@@ -191,6 +191,8 @@ contribution_reference
 
 The program enforces financial rules and transfers from the campaign vault.
 
+The current Anchor instruction authorizes settlement through the configured `settlement_authority` signer and the campaign/config account relationships. The instruction carries the quote ID, atomic amount, and expiry. It does not accept a separate opaque approval-signature byte array. Off-chain services must validate quote lineage before the authorized signer submits the transaction.
+
 This is honest architecture:
 
 - QVET controls data-quality scoring;

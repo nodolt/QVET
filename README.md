@@ -114,6 +114,7 @@ deploy/                                 Hardened edge container, Compose, and sy
 | **x402 V2 Paid WorldGraph Route**   | `app/api/autonomy/v1/world/tiles/[tileId]/`    | Exact atomic USDC challenge, mock/devnet settlement, bounded replay protection      |
 | **ROS 2 Radar Export**              | `qvet_autonomy/adapters/ros_radar.py`          | `RadarScan` and `RadarTracks` JSON with explicit six-element covariance             |
 | **GeoJSON WorldGraph Export**       | `qvet_autonomy/adapters/geojson_export.py`     | Local ENU to WGS84 FeatureCollection conversion with tile lineage                   |
+| **Persistent Workflow State**       | `qvet_autonomy/workflow/`                      | Transactional local campaign, mission, quote, contribution, and receipt state       |
 | **CLI Dispatcher**                  | `qvet_autonomy/cli/main.py`                    | Capture, intelligence, settlement, and distribution commands                        |
 
 ---
@@ -126,7 +127,7 @@ The edge and autonomy engine runs on Python 3.12. The web platform uses Node.js 
 
 ```bash
 # Node dependencies
-npm ci
+pnpm install --frozen-lockfile
 
 # Python virtual environment
 python -m venv .venv
@@ -157,8 +158,8 @@ python -m qvet_autonomy.cli.main dispatch-mission --budget-atomic 50000000 --max
 # 6. Calculate coverage, freshness gain, and quote deterministic contributor reward
 python -m qvet_autonomy.cli.main quote-reward --input outputs/autonomy/sample_session.mcap --mission outputs/autonomy/sample_mission.json --output outputs/autonomy/sample_reward_quote.json
 
-# 7. Settle contributor reward against on-chain Solana marketplace contract
-python -m qvet_autonomy.cli.main settle-reward --quote outputs/autonomy/sample_reward_quote.json --mock --output outputs/autonomy/sample_settlement_receipt.json
+# 7. Create a deterministic local settlement receipt with explicit campaign lineage
+python -m qvet_autonomy.cli.main settle-reward --quote outputs/autonomy/sample_reward_quote.json --campaign-id qvet-demo-campaign --mock --output outputs/autonomy/sample_settlement_receipt.json
 
 # 8. Export replayed radar observations as ROS 2 radar_msgs JSON
 python -m qvet_autonomy.cli export-ros --input outputs/autonomy/sample_session.mcap --output outputs/autonomy/sample_ros_radar.json
@@ -168,7 +169,15 @@ python -m qvet_autonomy.cli export-geojson --input-tile outputs/autonomy/sample_
 
 # 10. Build the canonical artifact consumed by /autonomy/demo
 python -m qvet_autonomy.cli demo-bundle --input outputs/autonomy/sample_session.mcap --output public/autonomy/demo-bundle.json
+
+# 11. Execute and persist the complete local mission-to-settlement workflow
+python -m qvet_autonomy.cli run-workflow --input outputs/autonomy/sample_session.mcap --state-db outputs/autonomy/workflow.sqlite3 --output outputs/autonomy/workflow.json
+
+# 12. Read the persisted campaign state without recomputing the session
+python -m qvet_autonomy.cli workflow-status --state-db outputs/autonomy/workflow.sqlite3 --campaign-id qvet-demo-campaign
 ```
+
+`run-workflow` is deterministic and mock-only. Repeating the command returns the prior receipt and marks the execution as replayed instead of allocating funds twice. The SQLite state file preserves contribution lineage and updates campaign accounting in one transaction.
 
 ### Devnet marketplace settlement
 
@@ -210,13 +219,13 @@ Run the full validation suite locally:
 python -m unittest discover -s tests -p "test_*.py"
 
 # 2. Solana TypeScript Marketplace, x402, and Protocol Tests
-npm run test:solana
+pnpm test:solana
 
 # 3. Code formatting, linter, and typecheck gates
-npm run format:check
-npm run lint
-npm run typecheck
-npm run build
+pnpm format:check
+pnpm lint
+pnpm typecheck
+pnpm build
 ```
 
 ---
@@ -224,10 +233,10 @@ npm run build
 ## 7. Web Application and Digital Twin
 
 ```bash
-npm run dev
+pnpm dev
 ```
 
-The browser application is built with Next.js 16.2.10 and React 19.2.7. It provides an interactive 3D WebGL digital twin, corridor state explorer, and real-time telemetry streaming interface.
+The browser application is built with Next.js 16.4.5 and React 19.2.8. It provides an interactive 3D WebGL digital twin, corridor state explorer, and real-time telemetry streaming interface.
 
 The operator-facing autonomy cockpit is `/autonomy/demo`. It switches between a driver-facing Tbilisi MapLibre city view and a system-proof replay with authentic H3 freshness polygons, coverage campaign planning, x402 WorldGraph access, and Solana USDC settlement.
 

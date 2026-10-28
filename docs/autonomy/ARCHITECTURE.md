@@ -518,6 +518,12 @@ Mission output:
 
 Drivers should not need to manually choose every micro-task. Assignment/routing can become smarter later.
 
+### Implemented local workflow state
+
+`qvet_autonomy/workflow/` provides the current durable product slice for deterministic development and review. Its SQLite adapter stores campaigns, missions, contribution lineage, reward quotes, and mock settlement receipts. It uses immediate write transactions for allocation and settlement, rejects conflicting idempotency keys, and updates receipt state with campaign accounting atomically.
+
+`run-workflow` executes the canonical MCAP-to-WorldGraph-to-reward path and persists the result. `workflow-status` reads that state without replaying the sensor pipeline. This adapter is local operational state, not an on-chain indexer or a production multi-tenant database.
+
 ## 15. Reliability
 
 ### Ingest
