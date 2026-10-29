@@ -1,0 +1,682 @@
+"""Tenant access and durable capture-ingestion persistence."""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import hmac
+import itertools
+import json
+import os
+import re
+import secrets
+import sqlite3
+import time
+from dataclasses import dataclass
+from pathlib import Path
+from types import TracebackType
+from typing import Self
+
+from qvet_autonomy.contracts.observation_chunk import ObservationChunkV1
+from qvet_autonomy.contracts.world_tile import WorldTileV1
+from qvet_autonomy.world.store import WorldGraphStore, WorldTilePublishResult
+
+ENTERPRISE_SCHEMA_VERSION = 1
+MAX_CHUNK_BYTES = 4 * 1024 * 1024
+_IDENTIFIER = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
+_ROLES = frozenset(("CUSTOMER", "CONTRIBUTOR", "SETTLEMENT_OPERATOR"))
+_SCOPES = frozenset(
+    (
+        "world:read",
+        "campaigns:read",
+        "campaigns:write",
+        "captures:read",
+        "captures:write",
+        "settlements:reconcile",
+    )
+)
+_ROLE_SCOPES = {
+    "CUSTOMER": frozenset(("world:read", "campaigns:read", "campaigns:write")),
+    "CONTRIBUTOR": frozenset(("captures:read", "captures:write")),
+    "SETTLEMENT_OPERATOR": frozenset(("campaigns:read", "settlements:reconcile")),
+}
+
+
+@dataclass(frozen=True, slots=True)
+class Principal:
+    key_id: str
+    tenant_id: str
+    role: str
+    scopes: frozenset[str]
+
+
+@dataclass(frozen=True, slots=True)
+class IssuedApiKey:
+    key_id: str
+    token: str
+
+
+@dataclass(frozen=True, slots=True)
+class CaptureSession:
+    session_id: str
+    tenant_id: str
+    device_id: str
+    status: str
+    expected_chunk_count: int
+    received_chunk_count: int
+    sensor_config_hash: str
+    firmware_version: str
+    created_at_ns: int
+    completed_at_ns: int | None
+    processed_at_ns: int | None
+    published_tile_id: str | None
+    published_tile_version: int | None
+
+
+@dataclass(frozen=True, slots=True)
+class ChunkStoreResult:
+    session: CaptureSession
+    replayed: bool
+
+
+@dataclass(frozen=True, slots=True)
+class CapturePublishResult:
+    session: CaptureSession
+    tile: WorldTileV1
+    replayed: bool
+
+
+class EnterpriseStore:
+    def __init__(self, database_path: str | Path, capture_root: str | Path) -> None:
+        self.path = Path(database_path)
+        self.capture_root = Path(capture_root)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.capture_root.mkdir(parents=True, exist_ok=True)
+        self._connection = sqlite3.connect(self.path, timeout=5.0)
+        self._connection.row_factory = sqlite3.Row
+        self._connection.execute("PRAGMA foreign_keys = ON")
+        self._connection.execute("PRAGMA busy_timeout = 5000")
+        self._connection.execute("PRAGMA journal_mode = WAL")
+        self._initialize_schema()
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_value: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
+        del exc_type, exc_value, traceback
+        self.close()
+
+    def close(self) -> None:
+        self._connection.close()
+
+    def create_tenant(self, tenant_id: str, display_name: str) -> None:
+        _require_identifier(tenant_id, "tenant_id")
+        if not display_name.strip() or len(display_name) > 200:
+            raise ValueError("display_name must contain 1 to 200 characters")
+        existing = self._connection.execute(
+            "SELECT display_name FROM tenants WHERE tenant_id = ?", (tenant_id,)
+        ).fetchone()
+        if existing is not None:
+            if str(existing["display_name"]) != display_name:
+                raise ValueError("tenant identifier is already assigned")
+            return
+        with self._connection:
+            self._connection.execute(
+                "INSERT INTO tenants (tenant_id, display_name, created_at_ns) VALUES (?, ?, ?)",
+                (tenant_id, display_name, time.time_ns()),
+            )
+
+    def issue_api_key(
+        self,
+        *,
+        tenant_id: str,
+        role: str,
+        scopes: tuple[str, ...],
+        label: str,
+    ) -> IssuedApiKey:
+        _require_identifier(tenant_id, "tenant_id")
+        if role not in _ROLES:
+            raise ValueError("API key role is not supported")
+        normalized_scopes = tuple(sorted(set(scopes)))
+        if not normalized_scopes or any(
+            scope not in _SCOPES for scope in normalized_scopes
+        ):
+            raise ValueError("API key scopes are invalid")
+        if not set(normalized_scopes).issubset(_ROLE_SCOPES[role]):
+            raise ValueError("API key scopes exceed the selected role")
+        if not label.strip() or len(label) > 100:
+            raise ValueError("API key label must contain 1 to 100 characters")
+        self._require_tenant(tenant_id)
+        key_id = secrets.token_hex(12)
+        secret = secrets.token_urlsafe(32)
+        salt = secrets.token_bytes(16)
+        secret_hash = hashlib.sha256(salt + secret.encode()).digest()
+        with self._connection:
+            self._connection.execute(
+                """INSERT INTO api_keys (
+                    key_id, tenant_id, label, role, scopes_json, salt,
+                    secret_hash, created_at_ns
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                (
+                    key_id,
+                    tenant_id,
+                    label,
+                    role,
+                    json.dumps(normalized_scopes),
+                    salt,
+                    secret_hash,
+                    time.time_ns(),
+                ),
+            )
+        return IssuedApiKey(key_id=key_id, token=f"qvet_{key_id}.{secret}")
+
+    def authenticate(self, token: str) -> Principal:
+        key_id, secret = _parse_token(token)
+        row = self._connection.execute(
+            "SELECT * FROM api_keys WHERE key_id = ? AND revoked_at_ns IS NULL",
+            (key_id,),
+        ).fetchone()
+        if row is None:
+            raise PermissionError("invalid API credential")
+        actual = hashlib.sha256(bytes(row["salt"]) + secret.encode()).digest()
+        if not hmac.compare_digest(actual, bytes(row["secret_hash"])):
+            raise PermissionError("invalid API credential")
+        scopes = json.loads(str(row["scopes_json"]))
+        if not isinstance(scopes, list) or not all(
+            isinstance(item, str) for item in scopes
+        ):
+            raise RuntimeError("stored API key scopes are invalid")
+        return Principal(
+            key_id=key_id,
+            tenant_id=str(row["tenant_id"]),
+            role=str(row["role"]),
+            scopes=frozenset(scopes),
+        )
+
+    def grant_tile(self, tenant_id: str, tile_id: str) -> None:
+        self._require_tenant(tenant_id)
+        _require_identifier(tile_id, "tile_id")
+        with self._connection:
+            self._connection.execute(
+                "INSERT OR IGNORE INTO tile_entitlements (tenant_id, tile_id) VALUES (?, ?)",
+                (tenant_id, tile_id),
+            )
+
+    def has_tile_access(self, tenant_id: str, tile_id: str) -> bool:
+        return (
+            self._connection.execute(
+                "SELECT 1 FROM tile_entitlements WHERE tenant_id = ? AND tile_id = ?",
+                (tenant_id, tile_id),
+            ).fetchone()
+            is not None
+        )
+
+    def entitled_tile_ids(self, tenant_id: str) -> frozenset[str]:
+        return frozenset(
+            str(row["tile_id"])
+            for row in self._connection.execute(
+                "SELECT tile_id FROM tile_entitlements WHERE tenant_id = ?",
+                (tenant_id,),
+            )
+        )
+
+    def assign_campaign(self, tenant_id: str, campaign_id: str) -> None:
+        self._require_tenant(tenant_id)
+        _require_identifier(campaign_id, "campaign_id")
+        with self._connection:
+            self._connection.execute(
+                "INSERT OR IGNORE INTO campaign_ownership (tenant_id, campaign_id) VALUES (?, ?)",
+                (tenant_id, campaign_id),
+            )
+
+    def owns_campaign(self, tenant_id: str, campaign_id: str) -> bool:
+        return (
+            self._connection.execute(
+                "SELECT 1 FROM campaign_ownership WHERE tenant_id = ? AND campaign_id = ?",
+                (tenant_id, campaign_id),
+            ).fetchone()
+            is not None
+        )
+
+    def register_device(self, tenant_id: str, device_id: str) -> None:
+        self._require_tenant(tenant_id)
+        _require_identifier(device_id, "device_id")
+        existing = self._connection.execute(
+            "SELECT tenant_id FROM devices WHERE device_id = ?", (device_id,)
+        ).fetchone()
+        if existing is not None:
+            if str(existing["tenant_id"]) != tenant_id:
+                raise ValueError("device identifier is assigned to another tenant")
+            return
+        with self._connection:
+            self._connection.execute(
+                "INSERT INTO devices (device_id, tenant_id, registered_at_ns) VALUES (?, ?, ?)",
+                (device_id, tenant_id, time.time_ns()),
+            )
+
+    def start_capture_session(
+        self,
+        *,
+        tenant_id: str,
+        device_id: str,
+        session_id: str,
+        expected_chunk_count: int,
+        sensor_config_hash: str,
+        firmware_version: str,
+        created_at_ns: int,
+    ) -> CaptureSession:
+        for value, name in (
+            (tenant_id, "tenant_id"),
+            (device_id, "device_id"),
+            (session_id, "session_id"),
+            (sensor_config_hash, "sensor_config_hash"),
+            (firmware_version, "firmware_version"),
+        ):
+            _require_identifier(value, name)
+        if (
+            type(expected_chunk_count) is not int
+            or not 1 <= expected_chunk_count <= 100_000
+        ):
+            raise ValueError("expected_chunk_count must be within [1, 100000]")
+        if type(created_at_ns) is not int or created_at_ns < 0:
+            raise ValueError("created_at_ns must be a non-negative integer")
+        device = self._connection.execute(
+            "SELECT tenant_id FROM devices WHERE device_id = ?", (device_id,)
+        ).fetchone()
+        if device is None or str(device["tenant_id"]) != tenant_id:
+            raise PermissionError("device is not registered to the tenant")
+        existing = self._connection.execute(
+            "SELECT * FROM capture_sessions WHERE session_id = ?", (session_id,)
+        ).fetchone()
+        if existing is not None:
+            session = self._capture_session(existing)
+            expected = (
+                session.tenant_id,
+                session.device_id,
+                session.expected_chunk_count,
+                session.sensor_config_hash,
+                session.firmware_version,
+                session.created_at_ns,
+            )
+            supplied = (
+                tenant_id,
+                device_id,
+                expected_chunk_count,
+                sensor_config_hash,
+                firmware_version,
+                created_at_ns,
+            )
+            if expected != supplied:
+                raise ValueError("capture session identifier has conflicting metadata")
+            return session
+        with self._connection:
+            self._connection.execute(
+                """INSERT INTO capture_sessions (
+                    session_id, tenant_id, device_id, status, expected_chunk_count,
+                    sensor_config_hash, firmware_version, created_at_ns
+                ) VALUES (?, ?, ?, 'OPEN', ?, ?, ?, ?)""",
+                (
+                    session_id,
+                    tenant_id,
+                    device_id,
+                    expected_chunk_count,
+                    sensor_config_hash,
+                    firmware_version,
+                    created_at_ns,
+                ),
+            )
+        return self.capture_session(tenant_id, session_id)
+
+    def capture_session(self, tenant_id: str, session_id: str) -> CaptureSession:
+        row = self._connection.execute(
+            """SELECT capture_sessions.*, COUNT(capture_chunks.chunk_id) AS received_chunk_count
+               FROM capture_sessions
+               LEFT JOIN capture_chunks USING (session_id)
+               WHERE capture_sessions.tenant_id = ? AND session_id = ?
+               GROUP BY capture_sessions.session_id""",
+            (tenant_id, session_id),
+        ).fetchone()
+        if row is None:
+            raise ValueError("capture session does not exist")
+        return self._capture_session(row)
+
+    def store_chunk(
+        self, tenant_id: str, chunk: ObservationChunkV1
+    ) -> ChunkStoreResult:
+        _require_identifier(tenant_id, "tenant_id")
+        _require_identifier(chunk.session_id, "session_id")
+        _require_identifier(chunk.chunk_id, "chunk_id")
+        try:
+            payload = base64.b64decode(chunk.payload_base64, validate=True)
+        except ValueError as error:
+            raise ValueError("chunk payload is not valid base64") from error
+        if len(payload) > MAX_CHUNK_BYTES:
+            raise ValueError("chunk payload exceeds the configured size limit")
+        if len(payload) != chunk.compressed_size_bytes:
+            raise ValueError("chunk payload size does not match its contract")
+        if not hmac.compare_digest(
+            hashlib.sha256(payload).hexdigest(), chunk.checksum_sha256
+        ):
+            raise ValueError("chunk payload checksum does not match its contract")
+        contract_json = chunk.to_json()
+        contract_digest = hashlib.sha256(contract_json.encode()).hexdigest()
+        session = self.capture_session(tenant_id, chunk.session_id)
+        if session.status != "OPEN":
+            raise ValueError("capture session no longer accepts chunks")
+        if (
+            chunk.sensor_config_hash != session.sensor_config_hash
+            or chunk.firmware_version != session.firmware_version
+        ):
+            raise ValueError("chunk device metadata does not match the capture session")
+        existing = self._connection.execute(
+            "SELECT contract_sha256 FROM capture_chunks WHERE session_id = ? AND chunk_id = ?",
+            (chunk.session_id, chunk.chunk_id),
+        ).fetchone()
+        if existing is not None:
+            if hmac.compare_digest(str(existing["contract_sha256"]), contract_digest):
+                return ChunkStoreResult(session=session, replayed=True)
+            raise ValueError(
+                "chunk identifier was already stored with a different payload"
+            )
+        if session.received_chunk_count >= session.expected_chunk_count:
+            raise ValueError("capture session already contains its expected chunks")
+        overlap = self._connection.execute(
+            """SELECT 1 FROM capture_chunks
+               WHERE session_id = ? AND sequence_end >= ? AND sequence_start <= ?""",
+            (chunk.session_id, chunk.sequence_start, chunk.sequence_end),
+        ).fetchone()
+        if overlap is not None:
+            raise ValueError("chunk sequence range overlaps an accepted chunk")
+        target = self._chunk_path(tenant_id, chunk.session_id, chunk.chunk_id)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        temporary = target.with_name(f".{target.name}.{secrets.token_hex(8)}.tmp")
+        temporary.write_text(contract_json, encoding="utf-8")
+        try:
+            with self._connection:
+                cursor = self._connection.execute(
+                    """INSERT OR IGNORE INTO capture_chunks (
+                        session_id, chunk_id, sequence_start, sequence_end,
+                        capture_start_ns, capture_end_ns, checksum_sha256,
+                        contract_sha256, size_bytes, payload_path, received_at_ns
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    (
+                        chunk.session_id,
+                        chunk.chunk_id,
+                        chunk.sequence_start,
+                        chunk.sequence_end,
+                        chunk.capture_start_ns,
+                        chunk.capture_end_ns,
+                        chunk.checksum_sha256,
+                        contract_digest,
+                        len(payload),
+                        str(target.relative_to(self.capture_root)),
+                        time.time_ns(),
+                    ),
+                )
+                if cursor.rowcount == 0:
+                    winner = self._connection.execute(
+                        "SELECT contract_sha256 FROM capture_chunks WHERE session_id = ? AND chunk_id = ?",
+                        (chunk.session_id, chunk.chunk_id),
+                    ).fetchone()
+                    if winner is None or not hmac.compare_digest(
+                        str(winner["contract_sha256"]), contract_digest
+                    ):
+                        raise ValueError(
+                            "chunk identifier was already stored with a different payload"
+                        )
+                    replayed_after_race = True
+                else:
+                    os.replace(temporary, target)
+                    replayed_after_race = False
+        except BaseException:
+            temporary.unlink(missing_ok=True)
+            raise
+        temporary.unlink(missing_ok=True)
+        return ChunkStoreResult(
+            session=self.capture_session(tenant_id, chunk.session_id),
+            replayed=replayed_after_race,
+        )
+
+    def complete_capture_session(
+        self, tenant_id: str, session_id: str, completed_at_ns: int
+    ) -> CaptureSession:
+        if type(completed_at_ns) is not int or completed_at_ns < 0:
+            raise ValueError("completed_at_ns must be a non-negative integer")
+        session = self.capture_session(tenant_id, session_id)
+        if session.status in ("READY", "PUBLISHED"):
+            return session
+        if session.received_chunk_count != session.expected_chunk_count:
+            raise ValueError("capture session is incomplete")
+        ranges = tuple(
+            (int(row["sequence_start"]), int(row["sequence_end"]))
+            for row in self._connection.execute(
+                "SELECT sequence_start, sequence_end FROM capture_chunks WHERE session_id = ? ORDER BY sequence_start",
+                (session_id,),
+            )
+        )
+        if any(right[0] != left[1] + 1 for left, right in itertools.pairwise(ranges)):
+            raise ValueError("capture session chunk sequences are not contiguous")
+        with self._connection:
+            self._connection.execute(
+                """UPDATE capture_sessions SET status = 'READY', completed_at_ns = ?
+                   WHERE session_id = ? AND tenant_id = ? AND status = 'OPEN' """,
+                (completed_at_ns, session_id, tenant_id),
+            )
+        return self.capture_session(tenant_id, session_id)
+
+    def publish_capture_tile(
+        self,
+        *,
+        tenant_id: str,
+        session_id: str,
+        tile: WorldTileV1,
+        world_store: WorldGraphStore,
+        processed_at_ns: int,
+    ) -> CapturePublishResult:
+        if type(processed_at_ns) is not int or processed_at_ns < 0:
+            raise ValueError("processed_at_ns must be a non-negative integer")
+        session = self.capture_session(tenant_id, session_id)
+        if session.status == "PUBLISHED":
+            if session.published_tile_id != tile.tile_id:
+                raise ValueError("capture session is already bound to another tile")
+            try:
+                published = world_store.latest(tile.tile_id)
+            except ValueError as error:
+                raise RuntimeError(
+                    "published capture has no WorldGraph tile"
+                ) from error
+            return CapturePublishResult(session=session, tile=published, replayed=True)
+        if session.status != "READY":
+            raise ValueError("capture session must be complete before publication")
+        chunk_ids = tuple(
+            str(row["chunk_id"])
+            for row in self._connection.execute(
+                "SELECT chunk_id FROM capture_chunks WHERE session_id = ? ORDER BY sequence_start",
+                (session_id,),
+            )
+        )
+        if tile.input_session_ids != (session_id,):
+            raise ValueError(
+                "WorldGraph tile session lineage does not match the capture"
+            )
+        if set(tile.input_chunk_ids) != set(chunk_ids) or len(
+            tile.input_chunk_ids
+        ) != len(chunk_ids):
+            raise ValueError("WorldGraph tile chunk lineage does not match the capture")
+        publication: WorldTilePublishResult = world_store.publish(tile)
+        with self._connection:
+            self._connection.execute(
+                """UPDATE capture_sessions
+                   SET status = 'PUBLISHED', processed_at_ns = ?,
+                       published_tile_id = ?, published_tile_version = ?
+                   WHERE session_id = ? AND tenant_id = ? AND status = 'READY' """,
+                (
+                    processed_at_ns,
+                    publication.tile.tile_id,
+                    publication.tile.version,
+                    session_id,
+                    tenant_id,
+                ),
+            )
+            self._connection.execute(
+                "INSERT OR IGNORE INTO tile_entitlements (tenant_id, tile_id) VALUES (?, ?)",
+                (tenant_id, publication.tile.tile_id),
+            )
+        return CapturePublishResult(
+            session=self.capture_session(tenant_id, session_id),
+            tile=publication.tile,
+            replayed=publication.replayed,
+        )
+
+    def _chunk_path(self, tenant_id: str, session_id: str, chunk_id: str) -> Path:
+        for value, name in (
+            (tenant_id, "tenant_id"),
+            (session_id, "session_id"),
+            (chunk_id, "chunk_id"),
+        ):
+            _require_identifier(value, name)
+        return self.capture_root / tenant_id / session_id / f"{chunk_id}.json"
+
+    def _capture_session(self, row: sqlite3.Row) -> CaptureSession:
+        keys = frozenset(row.keys())
+        received = (
+            int(row["received_chunk_count"])
+            if "received_chunk_count" in keys
+            else int(
+                self._connection.execute(
+                    "SELECT COUNT(*) FROM capture_chunks WHERE session_id = ?",
+                    (str(row["session_id"]),),
+                ).fetchone()[0]
+            )
+        )
+        return CaptureSession(
+            session_id=str(row["session_id"]),
+            tenant_id=str(row["tenant_id"]),
+            device_id=str(row["device_id"]),
+            status=str(row["status"]),
+            expected_chunk_count=int(row["expected_chunk_count"]),
+            received_chunk_count=received,
+            sensor_config_hash=str(row["sensor_config_hash"]),
+            firmware_version=str(row["firmware_version"]),
+            created_at_ns=int(row["created_at_ns"]),
+            completed_at_ns=None
+            if row["completed_at_ns"] is None
+            else int(row["completed_at_ns"]),
+            processed_at_ns=None
+            if row["processed_at_ns"] is None
+            else int(row["processed_at_ns"]),
+            published_tile_id=None
+            if row["published_tile_id"] is None
+            else str(row["published_tile_id"]),
+            published_tile_version=None
+            if row["published_tile_version"] is None
+            else int(row["published_tile_version"]),
+        )
+
+    def _require_tenant(self, tenant_id: str) -> None:
+        if (
+            self._connection.execute(
+                "SELECT 1 FROM tenants WHERE tenant_id = ?", (tenant_id,)
+            ).fetchone()
+            is None
+        ):
+            raise ValueError("tenant does not exist")
+
+    def _initialize_schema(self) -> None:
+        with self._connection:
+            self._connection.executescript(
+                """
+                CREATE TABLE IF NOT EXISTS enterprise_metadata (
+                    singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+                    schema_version INTEGER NOT NULL
+                );
+                INSERT OR IGNORE INTO enterprise_metadata (singleton, schema_version)
+                VALUES (1, 1);
+
+                CREATE TABLE IF NOT EXISTS tenants (
+                    tenant_id TEXT PRIMARY KEY,
+                    display_name TEXT NOT NULL,
+                    created_at_ns INTEGER NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS api_keys (
+                    key_id TEXT PRIMARY KEY,
+                    tenant_id TEXT NOT NULL REFERENCES tenants(tenant_id),
+                    label TEXT NOT NULL,
+                    role TEXT NOT NULL,
+                    scopes_json TEXT NOT NULL,
+                    salt BLOB NOT NULL,
+                    secret_hash BLOB NOT NULL,
+                    created_at_ns INTEGER NOT NULL,
+                    revoked_at_ns INTEGER
+                );
+                CREATE TABLE IF NOT EXISTS tile_entitlements (
+                    tenant_id TEXT NOT NULL REFERENCES tenants(tenant_id),
+                    tile_id TEXT NOT NULL,
+                    PRIMARY KEY (tenant_id, tile_id)
+                );
+                CREATE TABLE IF NOT EXISTS campaign_ownership (
+                    tenant_id TEXT NOT NULL REFERENCES tenants(tenant_id),
+                    campaign_id TEXT NOT NULL UNIQUE,
+                    PRIMARY KEY (tenant_id, campaign_id)
+                );
+                CREATE TABLE IF NOT EXISTS devices (
+                    device_id TEXT PRIMARY KEY,
+                    tenant_id TEXT NOT NULL REFERENCES tenants(tenant_id),
+                    registered_at_ns INTEGER NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS capture_sessions (
+                    session_id TEXT PRIMARY KEY,
+                    tenant_id TEXT NOT NULL REFERENCES tenants(tenant_id),
+                    device_id TEXT NOT NULL REFERENCES devices(device_id),
+                    status TEXT NOT NULL,
+                    expected_chunk_count INTEGER NOT NULL,
+                    sensor_config_hash TEXT NOT NULL,
+                    firmware_version TEXT NOT NULL,
+                    created_at_ns INTEGER NOT NULL,
+                    completed_at_ns INTEGER,
+                    processed_at_ns INTEGER,
+                    published_tile_id TEXT,
+                    published_tile_version INTEGER
+                );
+                CREATE TABLE IF NOT EXISTS capture_chunks (
+                    session_id TEXT NOT NULL REFERENCES capture_sessions(session_id),
+                    chunk_id TEXT NOT NULL,
+                    sequence_start INTEGER NOT NULL,
+                    sequence_end INTEGER NOT NULL,
+                    capture_start_ns INTEGER NOT NULL,
+                    capture_end_ns INTEGER NOT NULL,
+                    checksum_sha256 TEXT NOT NULL,
+                    contract_sha256 TEXT NOT NULL,
+                    size_bytes INTEGER NOT NULL,
+                    payload_path TEXT NOT NULL,
+                    received_at_ns INTEGER NOT NULL,
+                    PRIMARY KEY (session_id, chunk_id)
+                );
+                CREATE INDEX IF NOT EXISTS capture_sessions_tenant_status
+                ON capture_sessions (tenant_id, status, created_at_ns);
+                """
+            )
+            row = self._connection.execute(
+                "SELECT schema_version FROM enterprise_metadata WHERE singleton = 1"
+            ).fetchone()
+            if row is None or int(row["schema_version"]) != ENTERPRISE_SCHEMA_VERSION:
+                raise RuntimeError("unsupported enterprise database version")
+
+
+def _require_identifier(value: str, name: str) -> None:
+    if not isinstance(value, str) or _IDENTIFIER.fullmatch(value) is None:
+        raise ValueError(f"{name} contains unsupported characters or length")
+
+
+def _parse_token(token: str) -> tuple[str, str]:
+    if not token.startswith("qvet_") or "." not in token:
+        raise PermissionError("invalid API credential")
+    key_id, secret = token[5:].split(".", 1)
+    if re.fullmatch(r"[0-9a-f]{24}", key_id) is None or len(secret) < 32:
+        raise PermissionError("invalid API credential")
+    return key_id, secret

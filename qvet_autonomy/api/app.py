@@ -1,0 +1,511 @@
+"""Authenticated enterprise HTTP API for QVET Autonomy."""
+
+import os
+import time
+from collections import deque
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+from threading import Lock
+from typing import Annotated
+
+from fastapi import Depends, FastAPI, Header, Query, Request, status
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, ConfigDict, Field
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
+
+from qvet_autonomy.api.store import (
+    MAX_CHUNK_BYTES,
+    CaptureSession,
+    EnterpriseStore,
+    Principal,
+)
+from qvet_autonomy.contracts._validation import JSON_SAFE_INTEGER_MAX
+from qvet_autonomy.contracts.observation_chunk import ObservationChunkV1
+from qvet_autonomy.workflow.store import AutonomyWorkflowStore
+from qvet_autonomy.world.store import WorldGraphStore
+
+
+@dataclass(frozen=True, slots=True)
+class ApiSettings:
+    enterprise_database_path: Path
+    workflow_database_path: Path
+    worldgraph_database_path: Path
+    capture_root: Path
+    request_limit_per_minute: int = 120
+
+    @classmethod
+    def from_environment(cls) -> "ApiSettings":
+        root = Path(os.environ.get("QVET_AUTONOMY_STATE_DIR", ".tmp/autonomy-api"))
+        return cls(
+            enterprise_database_path=Path(
+                os.environ.get("QVET_ENTERPRISE_DB", root / "enterprise.sqlite3")
+            ),
+            workflow_database_path=Path(
+                os.environ.get("QVET_WORKFLOW_DB", root / "workflow.sqlite3")
+            ),
+            worldgraph_database_path=Path(
+                os.environ.get("QVET_WORLDGRAPH_DB", root / "worldgraph.sqlite3")
+            ),
+            capture_root=Path(os.environ.get("QVET_CAPTURE_ROOT", root / "captures")),
+            request_limit_per_minute=int(
+                os.environ.get("QVET_API_REQUESTS_PER_MINUTE", "120")
+            ),
+        )
+
+
+class _StrictRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+
+class CaptureSessionRequest(_StrictRequest):
+    device_id: str = Field(min_length=1, max_length=128)
+    session_id: str = Field(min_length=1, max_length=128)
+    expected_chunk_count: int = Field(ge=1, le=100_000)
+    sensor_config_hash: str = Field(min_length=1, max_length=128)
+    firmware_version: str = Field(min_length=1, max_length=128)
+    created_at_ns: int = Field(ge=0)
+
+
+class CaptureCompletionRequest(_StrictRequest):
+    completed_at_ns: int = Field(ge=0)
+
+
+class CampaignRequest(_StrictRequest):
+    campaign_id: str = Field(min_length=1, max_length=128)
+    budget_atomic: int = Field(gt=0, le=JSON_SAFE_INTEGER_MAX)
+    max_bounty_atomic: int = Field(gt=0, le=JSON_SAFE_INTEGER_MAX)
+    created_at_ns: int = Field(ge=0)
+    expires_at_ns: int = Field(ge=0)
+
+
+class ObservationChunkRequest(_StrictRequest):
+    contract_schema: str = Field(alias="schema")
+    schema_version: int
+    session_id: str = Field(min_length=1, max_length=128)
+    chunk_id: str = Field(min_length=1, max_length=128)
+    sequence_start: int = Field(ge=0)
+    sequence_end: int = Field(ge=0)
+    capture_start_ns: int = Field(ge=0)
+    capture_end_ns: int = Field(ge=0)
+    sensor_config_hash: str = Field(min_length=1, max_length=128)
+    firmware_version: str = Field(min_length=1, max_length=128)
+    codec: str = Field(min_length=1, max_length=128)
+    checksum_sha256: str = Field(min_length=64, max_length=64)
+    payload_base64: str = Field(max_length=((MAX_CHUNK_BYTES + 2) // 3) * 4)
+    uncompressed_size_bytes: int = Field(ge=0)
+    compressed_size_bytes: int = Field(ge=0, le=MAX_CHUNK_BYTES)
+    confidence: float = Field(ge=0.0, le=1.0)
+
+    def to_contract(self) -> ObservationChunkV1:
+        return ObservationChunkV1.from_dict(self.model_dump(by_alias=True))
+
+
+class ApiError(Exception):
+    def __init__(self, status_code: int, code: str, message: str) -> None:
+        super().__init__(message)
+        self.status_code = status_code
+        self.code = code
+        self.message = message
+
+
+class _CredentialRateLimiter:
+    def __init__(self, limit: int) -> None:
+        if type(limit) is not int or limit <= 0:
+            raise ValueError("request_limit_per_minute must be positive")
+        self._limit = limit
+        self._requests: dict[str, deque[float]] = {}
+        self._lock = Lock()
+
+    def accept(self, key_id: str) -> bool:
+        now = time.monotonic()
+        threshold = now - 60.0
+        with self._lock:
+            requests = self._requests.setdefault(key_id, deque())
+            while requests and requests[0] <= threshold:
+                requests.popleft()
+            if len(requests) >= self._limit:
+                return False
+            requests.append(now)
+            return True
+
+
+class _RequestBodyLimitMiddleware:
+    def __init__(self, app: ASGIApp, max_bytes: int) -> None:
+        self._app = app
+        self._max_bytes = max_bytes
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self._app(scope, receive, send)
+            return
+
+        for name, value in scope["headers"]:
+            if name.lower() != b"content-length":
+                continue
+            try:
+                content_length = int(value)
+            except ValueError:
+                break
+            if content_length > self._max_bytes:
+                await self._reject(scope, receive, send)
+                return
+
+        body = bytearray()
+        while True:
+            message = await receive()
+            if message["type"] == "http.disconnect":
+                return
+            if message["type"] != "http.request":
+                continue
+            body.extend(message.get("body", b""))
+            if len(body) > self._max_bytes:
+                await self._reject(scope, receive, send)
+                return
+            if not message.get("more_body", False):
+                break
+
+        delivered = False
+
+        async def replay_receive() -> Message:
+            nonlocal delivered
+            if delivered:
+                return {"type": "http.disconnect"}
+            delivered = True
+            return {
+                "type": "http.request",
+                "body": bytes(body),
+                "more_body": False,
+            }
+
+        await self._app(scope, replay_receive, send)
+
+    @staticmethod
+    async def _reject(scope: Scope, receive: Receive, send: Send) -> None:
+        response = JSONResponse(
+            status_code=413,
+            content={
+                "error": {
+                    "code": "REQUEST_TOO_LARGE",
+                    "message": "The request body exceeds the service limit",
+                }
+            },
+        )
+        await response(scope, receive, send)
+
+
+def create_app(settings: ApiSettings) -> FastAPI:
+    limiter = _CredentialRateLimiter(settings.request_limit_per_minute)
+    app = FastAPI(
+        title="QVET Autonomy Enterprise API",
+        version="1.0.0",
+        docs_url="/docs",
+        redoc_url=None,
+    )
+    app.add_middleware(_RequestBodyLimitMiddleware, max_bytes=MAX_CHUNK_BYTES * 2)
+
+    @app.exception_handler(ApiError)
+    async def handle_api_error(request: Request, error: ApiError) -> JSONResponse:
+        del request
+        return JSONResponse(
+            status_code=error.status_code,
+            content={"error": {"code": error.code, "message": error.message}},
+        )
+
+    @app.exception_handler(RequestValidationError)
+    async def handle_validation_error(
+        request: Request, error: RequestValidationError
+    ) -> JSONResponse:
+        del request, error
+        return JSONResponse(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            content={
+                "error": {
+                    "code": "VALIDATION_ERROR",
+                    "message": "The request payload is invalid",
+                }
+            },
+        )
+
+    def principal(
+        authorization: Annotated[str | None, Header()] = None,
+    ) -> Principal:
+        if authorization is None or not authorization.startswith("Bearer "):
+            raise ApiError(401, "UNAUTHORIZED", "A valid bearer credential is required")
+        token = authorization[7:]
+        try:
+            with EnterpriseStore(
+                settings.enterprise_database_path, settings.capture_root
+            ) as store:
+                identity = store.authenticate(token)
+        except PermissionError as error:
+            raise ApiError(
+                401, "UNAUTHORIZED", "A valid bearer credential is required"
+            ) from error
+        if not limiter.accept(identity.key_id):
+            raise ApiError(
+                429, "RATE_LIMITED", "The credential request limit was exceeded"
+            )
+        return identity
+
+    def require_scope(scope: str) -> Callable[[Principal], Principal]:
+        def dependency(identity: Annotated[Principal, Depends(principal)]) -> Principal:
+            if scope not in identity.scopes:
+                raise ApiError(
+                    403, "FORBIDDEN", "The credential lacks the required scope"
+                )
+            return identity
+
+        return dependency
+
+    @app.get("/health/live", tags=["operations"])
+    def live() -> dict[str, str]:
+        return {"status": "ok"}
+
+    @app.get("/health/ready", tags=["operations"])
+    def ready() -> dict[str, str]:
+        try:
+            with EnterpriseStore(
+                settings.enterprise_database_path, settings.capture_root
+            ):
+                pass
+            with WorldGraphStore(settings.worldgraph_database_path):
+                pass
+            with AutonomyWorkflowStore(settings.workflow_database_path):
+                pass
+        except (OSError, RuntimeError) as error:
+            raise ApiError(
+                503, "NOT_READY", "A required persistence boundary is unavailable"
+            ) from error
+        return {"status": "ready"}
+
+    world_reader = require_scope("world:read")
+
+    @app.get("/api/autonomy/v1/world/tiles/{tile_id}", tags=["world"])
+    def get_tile(
+        tile_id: str,
+        identity: Annotated[Principal, Depends(world_reader)],
+    ) -> JSONResponse:
+        with EnterpriseStore(
+            settings.enterprise_database_path, settings.capture_root
+        ) as access:
+            if not access.has_tile_access(identity.tenant_id, tile_id):
+                raise ApiError(404, "TILE_NOT_FOUND", "WorldGraph tile was not found")
+        try:
+            with WorldGraphStore(settings.worldgraph_database_path) as world:
+                tile = world.latest(tile_id)
+        except ValueError as error:
+            raise ApiError(
+                404, "TILE_NOT_FOUND", "WorldGraph tile was not found"
+            ) from error
+        return JSONResponse(
+            tile.to_dict(), headers={"Cache-Control": "private, no-store"}
+        )
+
+    @app.get("/api/autonomy/v1/world/coverage", tags=["world"])
+    def get_coverage(
+        identity: Annotated[Principal, Depends(world_reader)],
+        min_latitude: Annotated[float, Query(alias="minLatitude", ge=-90, le=90)],
+        max_latitude: Annotated[float, Query(alias="maxLatitude", ge=-90, le=90)],
+        min_longitude: Annotated[float, Query(alias="minLongitude", ge=-180, le=180)],
+        max_longitude: Annotated[float, Query(alias="maxLongitude", ge=-180, le=180)],
+        page: Annotated[int, Query(ge=1)] = 1,
+        page_size: Annotated[int, Query(alias="pageSize", ge=1, le=100)] = 20,
+    ) -> JSONResponse:
+        try:
+            with WorldGraphStore(settings.worldgraph_database_path) as world:
+                tiles = world.query_geographic_coverage(
+                    min_latitude=min_latitude,
+                    max_latitude=max_latitude,
+                    min_longitude=min_longitude,
+                    max_longitude=max_longitude,
+                )
+        except ValueError as error:
+            raise ApiError(422, "VALIDATION_ERROR", str(error)) from error
+        with EnterpriseStore(
+            settings.enterprise_database_path, settings.capture_root
+        ) as access:
+            entitled = access.entitled_tile_ids(identity.tenant_id)
+        visible = tuple(tile for tile in tiles if tile.tile_id in entitled)
+        offset = (page - 1) * page_size
+        selected = visible[offset : offset + page_size]
+        total = len(visible)
+        total_pages = (total + page_size - 1) // page_size
+        return JSONResponse(
+            {
+                "data": [tile.to_dict() for tile in selected],
+                "pagination": {
+                    "page": page,
+                    "pageSize": page_size,
+                    "totalItems": total,
+                    "totalPages": total_pages,
+                },
+            },
+            headers={"Cache-Control": "private, no-store"},
+        )
+
+    capture_reader = require_scope("captures:read")
+    capture_writer = require_scope("captures:write")
+    campaign_reader = require_scope("campaigns:read")
+    campaign_writer = require_scope("campaigns:write")
+
+    @app.post(
+        "/api/autonomy/v1/campaigns",
+        tags=["campaigns"],
+        status_code=status.HTTP_201_CREATED,
+    )
+    def create_campaign(
+        payload: CampaignRequest,
+        identity: Annotated[Principal, Depends(campaign_writer)],
+    ) -> JSONResponse:
+        try:
+            with AutonomyWorkflowStore(settings.workflow_database_path) as workflow:
+                campaign = workflow.register_campaign(
+                    campaign_id=payload.campaign_id,
+                    budget_atomic=payload.budget_atomic,
+                    max_bounty_atomic=payload.max_bounty_atomic,
+                    created_at_ns=payload.created_at_ns,
+                    expires_at_ns=payload.expires_at_ns,
+                )
+            with EnterpriseStore(
+                settings.enterprise_database_path, settings.capture_root
+            ) as access:
+                access.assign_campaign(identity.tenant_id, payload.campaign_id)
+        except (TypeError, ValueError) as error:
+            raise ApiError(409, "CAMPAIGN_CONFLICT", str(error)) from error
+        return JSONResponse(campaign.to_dict(), status_code=status.HTTP_201_CREATED)
+
+    @app.get("/api/autonomy/v1/campaigns/{campaign_id}", tags=["campaigns"])
+    def get_campaign(
+        campaign_id: str,
+        identity: Annotated[Principal, Depends(campaign_reader)],
+    ) -> JSONResponse:
+        with EnterpriseStore(
+            settings.enterprise_database_path, settings.capture_root
+        ) as access:
+            if not access.owns_campaign(identity.tenant_id, campaign_id):
+                raise ApiError(404, "CAMPAIGN_NOT_FOUND", "Campaign was not found")
+        try:
+            with AutonomyWorkflowStore(settings.workflow_database_path) as workflow:
+                snapshot = workflow.snapshot(campaign_id)
+        except ValueError as error:
+            raise ApiError(
+                404, "CAMPAIGN_NOT_FOUND", "Campaign was not found"
+            ) from error
+        return JSONResponse(
+            snapshot.to_dict(), headers={"Cache-Control": "private, no-store"}
+        )
+
+    @app.post(
+        "/api/autonomy/v1/captures/sessions",
+        tags=["captures"],
+        status_code=status.HTTP_201_CREATED,
+    )
+    def create_capture_session(
+        payload: CaptureSessionRequest,
+        identity: Annotated[Principal, Depends(capture_writer)],
+    ) -> dict[str, object]:
+        try:
+            with EnterpriseStore(
+                settings.enterprise_database_path, settings.capture_root
+            ) as store:
+                session = store.start_capture_session(
+                    tenant_id=identity.tenant_id,
+                    device_id=payload.device_id,
+                    session_id=payload.session_id,
+                    expected_chunk_count=payload.expected_chunk_count,
+                    sensor_config_hash=payload.sensor_config_hash,
+                    firmware_version=payload.firmware_version,
+                    created_at_ns=payload.created_at_ns,
+                )
+        except PermissionError as error:
+            raise ApiError(
+                403, "DEVICE_FORBIDDEN", "The device is not registered to this tenant"
+            ) from error
+        except ValueError as error:
+            raise ApiError(409, "CAPTURE_CONFLICT", str(error)) from error
+        return _capture_payload(session)
+
+    @app.get("/api/autonomy/v1/captures/sessions/{session_id}", tags=["captures"])
+    def get_capture_session(
+        session_id: str,
+        identity: Annotated[Principal, Depends(capture_reader)],
+    ) -> dict[str, object]:
+        try:
+            with EnterpriseStore(
+                settings.enterprise_database_path, settings.capture_root
+            ) as store:
+                return _capture_payload(
+                    store.capture_session(identity.tenant_id, session_id)
+                )
+        except ValueError as error:
+            raise ApiError(
+                404, "CAPTURE_NOT_FOUND", "Capture session was not found"
+            ) from error
+
+    @app.put(
+        "/api/autonomy/v1/captures/sessions/{session_id}/chunks/{chunk_id}",
+        tags=["captures"],
+        status_code=status.HTTP_201_CREATED,
+    )
+    def upload_capture_chunk(
+        session_id: str,
+        chunk_id: str,
+        payload: ObservationChunkRequest,
+        identity: Annotated[Principal, Depends(capture_writer)],
+    ) -> dict[str, object]:
+        if payload.session_id != session_id or payload.chunk_id != chunk_id:
+            raise ApiError(
+                422, "VALIDATION_ERROR", "Path and chunk identifiers must match"
+            )
+        try:
+            chunk = payload.to_contract()
+            with EnterpriseStore(
+                settings.enterprise_database_path, settings.capture_root
+            ) as store:
+                result = store.store_chunk(identity.tenant_id, chunk)
+        except (TypeError, ValueError) as error:
+            raise ApiError(422, "INVALID_CHUNK", str(error)) from error
+        response = _capture_payload(result.session)
+        response["replayed"] = result.replayed
+        return response
+
+    @app.post(
+        "/api/autonomy/v1/captures/sessions/{session_id}/complete",
+        tags=["captures"],
+    )
+    def complete_capture_session(
+        session_id: str,
+        payload: CaptureCompletionRequest,
+        identity: Annotated[Principal, Depends(capture_writer)],
+    ) -> dict[str, object]:
+        try:
+            with EnterpriseStore(
+                settings.enterprise_database_path, settings.capture_root
+            ) as store:
+                session = store.complete_capture_session(
+                    identity.tenant_id, session_id, payload.completed_at_ns
+                )
+        except ValueError as error:
+            raise ApiError(409, "CAPTURE_INCOMPLETE", str(error)) from error
+        return _capture_payload(session)
+
+    return app
+
+
+def _capture_payload(session: CaptureSession) -> dict[str, object]:
+    return {
+        "session_id": session.session_id,
+        "device_id": session.device_id,
+        "status": session.status,
+        "expected_chunk_count": session.expected_chunk_count,
+        "received_chunk_count": session.received_chunk_count,
+        "sensor_config_hash": session.sensor_config_hash,
+        "firmware_version": session.firmware_version,
+        "created_at_ns": session.created_at_ns,
+        "completed_at_ns": session.completed_at_ns,
+        "processed_at_ns": session.processed_at_ns,
+        "published_tile_id": session.published_tile_id,
+        "published_tile_version": session.published_tile_version,
+    }
