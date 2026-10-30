@@ -298,7 +298,7 @@ pub struct SettleReward<'info> {
         has_one = settlement_authority @ MarketplaceError::UnauthorizedSettlementAuthority,
         constraint = !marketplace_config.is_paused @ MarketplaceError::MarketplacePaused
     )]
-    pub marketplace_config: Account<'info, MarketplaceConfig>,
+    pub marketplace_config: Box<Account<'info, MarketplaceConfig>>,
     #[account(
         mut,
         seeds = [b"campaign", campaign.sponsor.as_ref(), campaign.campaign_id.as_bytes()],
@@ -307,24 +307,24 @@ pub struct SettleReward<'info> {
         constraint = campaign.vault == campaign_vault.key() @ MarketplaceError::InvalidVault,
         constraint = campaign.mint == marketplace_config.allowed_mint @ MarketplaceError::InvalidMint
     )]
-    pub campaign: Account<'info, Campaign>,
+    pub campaign: Box<Account<'info, Campaign>>,
     #[account(
         mut,
         associated_token::mint = mint,
         associated_token::authority = campaign
     )]
-    pub campaign_vault: Account<'info, TokenAccount>,
-    pub mint: Account<'info, Mint>,
+    pub campaign_vault: Box<Account<'info, TokenAccount>>,
+    pub mint: Box<Account<'info, Mint>>,
     /// CHECK: The token-account authority constraint binds this recipient address.
     pub contributor: UncheckedAccount<'info>,
     #[account(mut, token::mint = mint, token::authority = contributor)]
-    pub contributor_token_account: Account<'info, TokenAccount>,
+    pub contributor_token_account: Box<Account<'info, TokenAccount>>,
     #[account(
         mut,
         address = marketplace_config.treasury @ MarketplaceError::InvalidTreasury,
         token::mint = mint
     )]
-    pub treasury_token_account: Account<'info, TokenAccount>,
+    pub treasury_token_account: Box<Account<'info, TokenAccount>>,
     #[account(
         init,
         payer = settlement_authority,
@@ -332,7 +332,7 @@ pub struct SettleReward<'info> {
         seeds = [b"claim", campaign.key().as_ref(), quote_id.as_bytes()],
         bump
     )]
-    pub reward_claim: Account<'info, RewardClaim>,
+    pub reward_claim: Box<Account<'info, RewardClaim>>,
     #[account(mut)]
     pub settlement_authority: Signer<'info>,
     pub token_program: Program<'info, Token>,

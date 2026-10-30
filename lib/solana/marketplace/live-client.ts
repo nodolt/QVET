@@ -163,7 +163,7 @@ export async function dispatchMarketplaceSettlement(
       .send();
     if (simulation.value.err !== null) {
       throw new Error(
-        `Devnet settlement simulation failed: ${JSON.stringify(simulation.value.err)}`,
+        `Devnet settlement simulation failed: ${formatRpcError(simulation.value.err)}`,
       );
     }
     signatureText = await rpc
@@ -183,7 +183,7 @@ export async function dispatchMarketplaceSettlement(
     const status = statuses.value[0];
     if (status?.err !== null && status?.err !== undefined) {
       throw new Error(
-        `Devnet settlement failed: ${JSON.stringify(status.err)}`,
+        `Devnet settlement failed: ${formatRpcError(status.err)}`,
       );
     }
     if (
@@ -195,6 +195,12 @@ export async function dispatchMarketplaceSettlement(
     await new Promise<void>((resolve) => setTimeout(resolve, 1_000));
   }
   throw new Error("Devnet settlement confirmation timed out after 30 seconds");
+}
+
+function formatRpcError(error: unknown): string {
+  return JSON.stringify(error, (_key, value: unknown) =>
+    typeof value === "bigint" ? value.toString() : value,
+  );
 }
 
 async function encodeSettleRewardInstructionData(
