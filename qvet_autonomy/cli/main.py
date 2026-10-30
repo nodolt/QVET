@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import platform
+import time
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
@@ -51,6 +52,9 @@ from qvet_autonomy.world.tile_builder import (
 )
 from qvet_autonomy.workflow import (
     AutonomyWorkflowStore,
+    HttpSolanaRpcTransport,
+    ReconciliationPolicy,
+    SettlementReconciler,
     run_deterministic_workflow,
     write_workflow_execution,
 )
@@ -255,7 +259,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="Deterministic local settlement identity",
     )
     run_workflow_parser.add_argument(
-        "--rpc", default="mock://localnet", help="Must use a mock:// RPC URL"
+        "--rpc", default="mock://localnet", help="Solana JSON-RPC URL"
     )
     workflow_status_parser = subcommands.add_parser(
         "workflow-status", help="Read a persisted autonomy campaign workflow"
@@ -265,6 +269,28 @@ def build_parser() -> argparse.ArgumentParser:
     )
     workflow_status_parser.add_argument(
         "--campaign-id", required=True, help="Campaign identifier"
+    )
+    reconcile_parser = subcommands.add_parser(
+        "reconcile-settlements",
+        help="Reconcile one bounded batch of submitted Solana settlements",
+    )
+    reconcile_parser.add_argument(
+        "--state-db", required=True, help="Persistent SQLite workflow state"
+    )
+    reconcile_parser.add_argument(
+        "--rpc-url", required=True, help="Solana JSON-RPC HTTP endpoint"
+    )
+    reconcile_parser.add_argument(
+        "--worker-id", required=True, help="Stable worker instance identifier"
+    )
+    reconcile_parser.add_argument(
+        "--batch-size", type=int, default=50, help="Maximum attempts per run"
+    )
+    reconcile_parser.add_argument(
+        "--rpc-timeout-seconds",
+        type=float,
+        default=10.0,
+        help="Per-request RPC timeout",
     )
     export_geojson_parser.add_argument(
         "--output", required=True, help="Destination GeoJSON"
@@ -650,6 +676,37 @@ def main(argv: Sequence[str] | None = None) -> int:
         except (OSError, TypeError, ValueError) as exc:
             parser.error(str(exc))
         print(canonical_json(snapshot.to_dict()))
+        return 0
+    if command == "reconcile-settlements":
+        state_path = _string_argument(args, "state_db")
+        rpc_url = _string_argument(args, "rpc_url")
+        worker_id = _string_argument(args, "worker_id")
+        batch_size = _integer_argument(args, "batch_size")
+        rpc_timeout_seconds = _float_argument(args, "rpc_timeout_seconds")
+        try:
+            rpc = HttpSolanaRpcTransport(
+                rpc_url, timeout_seconds=rpc_timeout_seconds
+            )
+            with AutonomyWorkflowStore(state_path) as store:
+                result = SettlementReconciler(
+                    store=store,
+                    rpc=rpc,
+                    worker_id=worker_id,
+                    policy=ReconciliationPolicy(batch_size=batch_size),
+                ).reconcile_batch(now_ns=time.time_ns())
+        except (OSError, RuntimeError, TypeError, ValueError) as exc:
+            parser.error(str(exc))
+        print(
+            canonical_json(
+                {
+                    "scanned": result.scanned,
+                    "finalized": result.finalized,
+                    "pending": result.pending,
+                    "failed": result.failed,
+                    "rpc_errors": result.rpc_errors,
+                }
+            )
+        )
         return 0
     phases = {"missions": 5}
     return _stub(command, phases[command])

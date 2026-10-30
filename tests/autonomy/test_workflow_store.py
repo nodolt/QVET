@@ -3,16 +3,286 @@ from __future__ import annotations
 import sqlite3
 import tempfile
 import unittest
+from contextlib import closing
 from pathlib import Path
 
 from qvet_autonomy.contracts.mission import MappingMissionV1
 from qvet_autonomy.contracts.reward_quote import RewardQuoteV1
+from qvet_autonomy.contracts.settlement_receipt import SettlementReceiptV1
 from qvet_autonomy.missions.manager import generate_mapping_mission
 from qvet_autonomy.rewards.quoter import quote_reward
+from qvet_autonomy.rewards.settlement import create_mock_settlement_receipt
 from qvet_autonomy.workflow import AutonomyWorkflowStore
 
 
 class AutonomyWorkflowStoreTests(unittest.TestCase):
+    def test_migrates_v1_receipts_into_finalized_settlement_attempts(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            store_path = Path(directory) / "workflow.sqlite3"
+            mission = _mission()
+            quote = _quote(mission)
+            with AutonomyWorkflowStore(store_path) as store:
+                store.register_campaign(
+                    campaign_id=mission.campaign_id,
+                    budget_atomic=mission.budget_atomic,
+                    max_bounty_atomic=mission.max_bounty_atomic,
+                    created_at_ns=mission.created_at_ns,
+                    expires_at_ns=mission.valid_until_ns,
+                )
+                store.register_mission(mission)
+                store.register_reward_quote(quote)
+                settlement = store.settle_mock(
+                    reward_quote_id=quote.reward_quote_id,
+                    keypair_path="offline-settlement-authority.json",
+                    rpc_url="mock://localnet",
+                    settled_at_ns=quote.created_at_ns + 1,
+                )
+
+            with closing(sqlite3.connect(store_path)) as connection:
+                connection.execute("DROP TABLE settlement_attempts")
+                connection.execute(
+                    "UPDATE workflow_metadata SET schema_version = 1 "
+                    "WHERE singleton = 1"
+                )
+                connection.commit()
+
+            with AutonomyWorkflowStore(store_path) as migrated:
+                snapshot = migrated.snapshot(mission.campaign_id)
+
+            self.assertEqual(len(snapshot.settlement_attempts), 1)
+            attempt = snapshot.settlement_attempts[0]
+            self.assertEqual(attempt.status, "FINALIZED")
+            self.assertEqual(attempt.recipient, settlement.receipt.recipient)
+            self.assertEqual(attempt.mint, settlement.receipt.mint)
+            self.assertEqual(
+                attempt.transaction_signature,
+                settlement.receipt.transaction_signature,
+            )
+
+    def test_persists_and_reconciles_live_settlement_lifecycle(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            store_path = Path(directory) / "workflow.sqlite3"
+            mission = _mission()
+            quote = _quote(mission)
+            receipt = create_mock_settlement_receipt(
+                quote=quote,
+                campaign_id=mission.campaign_id,
+                keypair_path="offline-settlement-authority.json",
+                rpc_url="mock://localnet",
+                settled_at_ns=quote.created_at_ns + 3,
+            )
+
+            with AutonomyWorkflowStore(store_path) as store:
+                store.register_campaign(
+                    campaign_id=mission.campaign_id,
+                    budget_atomic=mission.budget_atomic,
+                    max_bounty_atomic=mission.max_bounty_atomic,
+                    created_at_ns=mission.created_at_ns,
+                    expires_at_ns=mission.valid_until_ns,
+                )
+                store.register_mission(mission)
+                store.register_reward_quote(quote)
+                submitted = store.begin_settlement(
+                    reward_quote_id=quote.reward_quote_id,
+                    settlement_id=receipt.settlement_id,
+                    idempotency_key=receipt.idempotency_key,
+                    network=receipt.network,
+                    **_settlement_bindings(),
+                    claim_address="claim-pda-001",
+                    recipient=receipt.recipient,
+                    mint=receipt.mint,
+                    submitted_at_ns=quote.created_at_ns + 1,
+                )
+                self.assertFalse(submitted.replayed)
+                self.assertEqual(submitted.attempt.status, "SUBMITTED")
+                self.assertIsNone(submitted.attempt.transaction_signature)
+                self.assertEqual(
+                    store.pending_settlements(), (submitted.attempt,)
+                )
+                campaign = store.campaign_snapshot(mission.campaign_id)
+                self.assertEqual(campaign.reserved_atomic, quote.amount_atomic)
+                self.assertEqual(campaign.available_atomic, 7_500_000)
+
+            with AutonomyWorkflowStore(store_path) as reopened:
+                replayed = reopened.begin_settlement(
+                    reward_quote_id=quote.reward_quote_id,
+                    settlement_id=receipt.settlement_id,
+                    idempotency_key=receipt.idempotency_key,
+                    network=receipt.network,
+                    **_settlement_bindings(),
+                    claim_address="claim-pda-001",
+                    recipient=receipt.recipient,
+                    mint=receipt.mint,
+                    submitted_at_ns=quote.created_at_ns + 1,
+                )
+                self.assertTrue(replayed.replayed)
+                with self.assertRaisesRegex(ValueError, "confirmed"):
+                    reopened.finalize_settlement(
+                        receipt=receipt,
+                        finalized_at_ns=quote.created_at_ns + 4,
+                    )
+                reopened.record_settlement_submission(
+                    idempotency_key=receipt.idempotency_key,
+                    transaction_signature=receipt.transaction_signature or "",
+                )
+                confirmed = reopened.confirm_settlement(
+                    idempotency_key=receipt.idempotency_key,
+                    transaction_signature=receipt.transaction_signature or "",
+                    confirmation_slot=receipt.slot or 0,
+                    confirmed_at_ns=receipt.confirmed_at_ns or 0,
+                )
+                self.assertEqual(confirmed.status, "CONFIRMED")
+                finalized = reopened.finalize_settlement(
+                    receipt=receipt,
+                    finalized_at_ns=quote.created_at_ns + 4,
+                )
+                repeated = reopened.finalize_settlement(
+                    receipt=receipt,
+                    finalized_at_ns=quote.created_at_ns + 5,
+                )
+                self.assertEqual(finalized, repeated)
+                self.assertEqual(finalized.status, "FINALIZED")
+                self.assertEqual(reopened.pending_settlements(), ())
+                snapshot = reopened.snapshot(mission.campaign_id)
+
+            self.assertEqual(snapshot.campaign.settled_atomic, quote.amount_atomic)
+            self.assertEqual(snapshot.campaign.reserved_atomic, 0)
+            self.assertEqual(snapshot.campaign.available_atomic, 7_500_000)
+            self.assertEqual(snapshot.settlements, (receipt,))
+            self.assertEqual(snapshot.settlement_attempts, (finalized,))
+
+    def test_failed_settlement_is_idempotent_and_releases_reserved_budget(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            mission = _mission()
+            quote = _quote(mission)
+            with AutonomyWorkflowStore(Path(directory) / "workflow.sqlite3") as store:
+                store.register_campaign(
+                    campaign_id=mission.campaign_id,
+                    budget_atomic=mission.budget_atomic,
+                    max_bounty_atomic=mission.max_bounty_atomic,
+                    created_at_ns=mission.created_at_ns,
+                    expires_at_ns=mission.valid_until_ns,
+                )
+                store.register_mission(mission)
+                store.register_reward_quote(quote)
+                submitted = store.begin_settlement(
+                    reward_quote_id=quote.reward_quote_id,
+                    settlement_id="settlement-failed-001",
+                    idempotency_key="settlement-failed-001",
+                    network="devnet",
+                    **_settlement_bindings(),
+                    claim_address="claim-pda-failed-001",
+                    recipient="contributor-wallet-001",
+                    mint="usdc-mint-001",
+                    submitted_at_ns=quote.created_at_ns + 1,
+                )
+                failed_at_ns = quote.created_at_ns + 2
+                failed = store.fail_settlement(
+                    idempotency_key=submitted.attempt.idempotency_key,
+                    failure_code="TRANSACTION_REJECTED",
+                    failed_at_ns=failed_at_ns,
+                )
+                repeated = store.fail_settlement(
+                    idempotency_key=submitted.attempt.idempotency_key,
+                    failure_code="TRANSACTION_REJECTED",
+                    failed_at_ns=failed_at_ns,
+                )
+
+                self.assertEqual(failed, repeated)
+                self.assertEqual(failed.status, "FAILED")
+                self.assertEqual(store.pending_settlements(), ())
+                campaign = store.campaign_snapshot(mission.campaign_id)
+                self.assertEqual(campaign.settled_atomic, 0)
+                self.assertEqual(campaign.reserved_atomic, 0)
+                self.assertEqual(campaign.available_atomic, mission.budget_atomic)
+                with self.assertRaisesRegex(ValueError, "different failure data"):
+                    store.fail_settlement(
+                        idempotency_key=submitted.attempt.idempotency_key,
+                        failure_code="RPC_TIMEOUT",
+                        failed_at_ns=failed_at_ns,
+                    )
+                with self.assertRaisesRegex(ValueError, "cannot be confirmed"):
+                    store.confirm_settlement(
+                        idempotency_key=submitted.attempt.idempotency_key,
+                        transaction_signature="signature-after-failure",
+                        confirmation_slot=1,
+                        confirmed_at_ns=failed_at_ns + 1,
+                    )
+
+                snapshot = store.snapshot(mission.campaign_id).to_dict()
+
+            self.assertEqual(snapshot["schema_version"], 3)
+
+    def test_confirmed_settlement_rejects_failure_and_destination_change(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            mission = _mission()
+            quote = _quote(mission)
+            receipt = create_mock_settlement_receipt(
+                quote=quote,
+                campaign_id=mission.campaign_id,
+                keypair_path="offline-settlement-authority.json",
+                rpc_url="mock://localnet",
+                settled_at_ns=quote.created_at_ns + 3,
+            )
+            with AutonomyWorkflowStore(Path(directory) / "workflow.sqlite3") as store:
+                store.register_campaign(
+                    campaign_id=mission.campaign_id,
+                    budget_atomic=mission.budget_atomic,
+                    max_bounty_atomic=mission.max_bounty_atomic,
+                    created_at_ns=mission.created_at_ns,
+                    expires_at_ns=mission.valid_until_ns,
+                )
+                store.register_mission(mission)
+                store.register_reward_quote(quote)
+                store.begin_settlement(
+                    reward_quote_id=quote.reward_quote_id,
+                    settlement_id=receipt.settlement_id,
+                    idempotency_key=receipt.idempotency_key,
+                    network=receipt.network,
+                    **_settlement_bindings(),
+                    claim_address="claim-pda-001",
+                    recipient=receipt.recipient,
+                    mint=receipt.mint,
+                    submitted_at_ns=quote.created_at_ns + 1,
+                )
+                store.confirm_settlement(
+                    idempotency_key=receipt.idempotency_key,
+                    transaction_signature=receipt.transaction_signature or "",
+                    confirmation_slot=receipt.slot or 0,
+                    confirmed_at_ns=receipt.confirmed_at_ns or 0,
+                )
+
+                with self.assertRaisesRegex(ValueError, "confirmed.*cannot fail"):
+                    store.fail_settlement(
+                        idempotency_key=receipt.idempotency_key,
+                        failure_code="RECONCILIATION_TIMEOUT",
+                        failed_at_ns=quote.created_at_ns + 4,
+                    )
+
+                mismatched = SettlementReceiptV1(
+                    settlement_id=receipt.settlement_id,
+                    contribution_id=receipt.contribution_id,
+                    campaign_id=receipt.campaign_id,
+                    mission_id=receipt.mission_id,
+                    recipient="different-recipient-wallet",
+                    mint=receipt.mint,
+                    amount_atomic=receipt.amount_atomic,
+                    network=receipt.network,
+                    transaction_signature=receipt.transaction_signature,
+                    confirmation_status=receipt.confirmation_status,
+                    submitted_at_ns=receipt.submitted_at_ns,
+                    confirmed_at_ns=receipt.confirmed_at_ns,
+                    idempotency_key=receipt.idempotency_key,
+                    slot=receipt.slot,
+                )
+                with self.assertRaisesRegex(ValueError, "confirmed state"):
+                    store.finalize_settlement(
+                        receipt=mismatched,
+                        finalized_at_ns=quote.created_at_ns + 4,
+                    )
+
     def test_persists_one_idempotent_campaign_to_settlement_workflow(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             store_path = Path(directory) / "workflow.sqlite3"
@@ -182,6 +452,17 @@ class AutonomyWorkflowStoreTests(unittest.TestCase):
                         rpc_url="https://api.devnet.solana.com",
                         settled_at_ns=quote.created_at_ns + 2,
                     )
+
+
+def _settlement_bindings() -> dict[str, str]:
+    return {
+        "program_address": "marketplace-program-001",
+        "marketplace_config_address": "marketplace-config-001",
+        "campaign_address": "campaign-pda-001",
+        "campaign_vault_address": "campaign-vault-001",
+        "contributor_token_account": "contributor-token-001",
+        "treasury_token_account": "treasury-token-001",
+    }
 
 
 def _mission() -> MappingMissionV1:

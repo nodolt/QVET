@@ -20,7 +20,8 @@ from qvet_autonomy.contracts.settlement_receipt import SettlementReceiptV1
 from qvet_autonomy.replay.channel_registry import normalize_json_value
 from qvet_autonomy.rewards.settlement import create_mock_settlement_receipt
 
-WORKFLOW_SCHEMA_VERSION = 1
+WORKFLOW_SCHEMA_VERSION = 3
+_PENDING_SETTLEMENT_STATUSES = ("SUBMITTED", "CONFIRMED")
 
 
 @dataclass(frozen=True, slots=True)
@@ -30,12 +31,17 @@ class CampaignSnapshot:
     max_bounty_atomic: int
     allocated_atomic: int
     settled_atomic: int
+    reserved_atomic: int
     created_at_ns: int
     expires_at_ns: int
 
     @property
     def remaining_atomic(self) -> int:
         return self.budget_atomic - self.settled_atomic
+
+    @property
+    def available_atomic(self) -> int:
+        return self.remaining_atomic - self.reserved_atomic
 
     def to_dict(self) -> dict[str, JsonValue]:
         return {
@@ -44,7 +50,9 @@ class CampaignSnapshot:
             "max_bounty_atomic": self.max_bounty_atomic,
             "allocated_atomic": self.allocated_atomic,
             "settled_atomic": self.settled_atomic,
+            "reserved_atomic": self.reserved_atomic,
             "remaining_atomic": self.remaining_atomic,
+            "available_atomic": self.available_atomic,
             "created_at_ns": self.created_at_ns,
             "expires_at_ns": self.expires_at_ns,
         }
@@ -57,20 +65,101 @@ class SettlementResult:
 
 
 @dataclass(frozen=True, slots=True)
+class SettlementAttempt:
+    settlement_id: str
+    reward_quote_id: str
+    idempotency_key: str
+    network: str
+    program_address: str | None
+    marketplace_config_address: str | None
+    campaign_address: str | None
+    campaign_vault_address: str | None
+    claim_address: str | None
+    recipient: str
+    contributor_token_account: str | None
+    treasury_token_account: str | None
+    mint: str
+    status: str
+    submitted_at_ns: int
+    transaction_signature: str | None
+    confirmed_at_ns: int | None
+    confirmation_slot: int | None
+    finalized_at_ns: int | None
+    failed_at_ns: int | None
+    failure_code: str | None
+    reconcile_attempts: int
+    next_reconcile_at_ns: int | None
+    last_reconciled_at_ns: int | None
+    last_reconcile_error: str | None
+    lease_owner: str | None
+    lease_expires_at_ns: int | None
+
+    def to_dict(self) -> dict[str, JsonValue]:
+        return {
+            "settlement_id": self.settlement_id,
+            "reward_quote_id": self.reward_quote_id,
+            "idempotency_key": self.idempotency_key,
+            "network": self.network,
+            "program_address": self.program_address,
+            "marketplace_config_address": self.marketplace_config_address,
+            "campaign_address": self.campaign_address,
+            "campaign_vault_address": self.campaign_vault_address,
+            "claim_address": self.claim_address,
+            "recipient": self.recipient,
+            "contributor_token_account": self.contributor_token_account,
+            "treasury_token_account": self.treasury_token_account,
+            "mint": self.mint,
+            "status": self.status,
+            "submitted_at_ns": self.submitted_at_ns,
+            "transaction_signature": self.transaction_signature,
+            "confirmed_at_ns": self.confirmed_at_ns,
+            "confirmation_slot": self.confirmation_slot,
+            "finalized_at_ns": self.finalized_at_ns,
+            "failed_at_ns": self.failed_at_ns,
+            "failure_code": self.failure_code,
+            "reconcile_attempts": self.reconcile_attempts,
+            "next_reconcile_at_ns": self.next_reconcile_at_ns,
+            "last_reconciled_at_ns": self.last_reconciled_at_ns,
+            "last_reconcile_error": self.last_reconcile_error,
+            "lease_owner": self.lease_owner,
+            "lease_expires_at_ns": self.lease_expires_at_ns,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class SettlementEvent:
+    event_id: int
+    idempotency_key: str
+    event_type: str
+    occurred_at_ns: int
+    details: dict[str, JsonValue]
+
+
+@dataclass(frozen=True, slots=True)
+class SettlementAttemptResult:
+    attempt: SettlementAttempt
+    replayed: bool
+
+
+@dataclass(frozen=True, slots=True)
 class WorkflowSnapshot:
     campaign: CampaignSnapshot
     missions: tuple[MappingMissionV1, ...]
     reward_quotes: tuple[RewardQuoteV1, ...]
+    settlement_attempts: tuple[SettlementAttempt, ...]
     settlements: tuple[SettlementReceiptV1, ...]
 
     def to_dict(self) -> dict[str, JsonValue]:
         return {
-            "schema": "qvet.autonomy_workflow_snapshot/1",
-            "schema_version": 1,
+            "schema": "qvet.autonomy_workflow_snapshot/3",
+            "schema_version": 3,
             "execution_mode": "deterministic_local",
             "campaign": self.campaign.to_dict(),
             "missions": [mission.to_dict() for mission in self.missions],
             "reward_quotes": [quote.to_dict() for quote in self.reward_quotes],
+            "settlement_attempts": [
+                attempt.to_dict() for attempt in self.settlement_attempts
+            ],
             "settlements": [receipt.to_dict() for receipt in self.settlements],
         }
 
@@ -319,6 +408,30 @@ class AutonomyWorkflowStore:
             )
             self._connection.execute(
                 """
+                INSERT INTO settlement_attempts (
+                    settlement_id, reward_quote_id, idempotency_key, network,
+                    claim_address, recipient, mint, status, transaction_signature,
+                    submitted_at_ns, confirmed_at_ns, confirmation_slot,
+                    finalized_at_ns, receipt_json
+                ) VALUES (?, ?, ?, ?, NULL, ?, ?, 'FINALIZED', ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    receipt.settlement_id,
+                    quote.reward_quote_id,
+                    receipt.idempotency_key,
+                    receipt.network,
+                    receipt.recipient,
+                    receipt.mint,
+                    receipt.transaction_signature,
+                    receipt.submitted_at_ns,
+                    receipt.confirmed_at_ns,
+                    receipt.slot,
+                    receipt.confirmed_at_ns,
+                    receipt.to_json(),
+                ),
+            )
+            self._connection.execute(
+                """
                 UPDATE campaigns SET settled_atomic = settled_atomic + ?
                 WHERE campaign_id = ?
                 """,
@@ -341,6 +454,538 @@ class AutonomyWorkflowStore:
             self._connection.rollback()
             raise
 
+    def begin_settlement(
+        self,
+        *,
+        reward_quote_id: str,
+        settlement_id: str,
+        idempotency_key: str,
+        network: str,
+        program_address: str,
+        marketplace_config_address: str,
+        campaign_address: str,
+        campaign_vault_address: str,
+        claim_address: str,
+        recipient: str,
+        contributor_token_account: str,
+        treasury_token_account: str,
+        mint: str,
+        submitted_at_ns: int,
+    ) -> SettlementAttemptResult:
+        for value, name in (
+            (reward_quote_id, "reward_quote_id"),
+            (settlement_id, "settlement_id"),
+            (idempotency_key, "idempotency_key"),
+            (network, "network"),
+            (program_address, "program_address"),
+            (marketplace_config_address, "marketplace_config_address"),
+            (campaign_address, "campaign_address"),
+            (campaign_vault_address, "campaign_vault_address"),
+            (claim_address, "claim_address"),
+            (recipient, "recipient"),
+            (contributor_token_account, "contributor_token_account"),
+            (treasury_token_account, "treasury_token_account"),
+            (mint, "mint"),
+        ):
+            require_identifier(value, name)
+        require_non_negative(submitted_at_ns, "submitted_at_ns")
+
+        self._connection.execute("BEGIN IMMEDIATE")
+        try:
+            existing = self._connection.execute(
+                "SELECT * FROM settlement_attempts WHERE reward_quote_id = ?",
+                (reward_quote_id,),
+            ).fetchone()
+            if existing is not None:
+                attempt = _settlement_attempt(existing)
+                expected = (
+                    settlement_id,
+                    idempotency_key,
+                    network,
+                    program_address,
+                    marketplace_config_address,
+                    campaign_address,
+                    campaign_vault_address,
+                    claim_address,
+                    recipient,
+                    contributor_token_account,
+                    treasury_token_account,
+                    mint,
+                    submitted_at_ns,
+                )
+                actual = (
+                    attempt.settlement_id,
+                    attempt.idempotency_key,
+                    attempt.network,
+                    attempt.program_address,
+                    attempt.marketplace_config_address,
+                    attempt.campaign_address,
+                    attempt.campaign_vault_address,
+                    attempt.claim_address,
+                    attempt.recipient,
+                    attempt.contributor_token_account,
+                    attempt.treasury_token_account,
+                    attempt.mint,
+                    attempt.submitted_at_ns,
+                )
+                if actual != expected:
+                    raise ValueError(
+                        "reward quote already has a different settlement attempt"
+                    )
+                self._connection.commit()
+                return SettlementAttemptResult(attempt=attempt, replayed=True)
+
+            quote = self._reward_quote(reward_quote_id)
+            mission, campaign = self._validate_settlement_eligibility(
+                quote=quote,
+                event_time_ns=submitted_at_ns,
+            )
+            pending_atomic = self._pending_settlement_budget(mission.campaign_id)
+            available_atomic = (
+                int(campaign["budget_atomic"])
+                - int(campaign["settled_atomic"])
+                - pending_atomic
+            )
+            if quote.amount_atomic > available_atomic:
+                raise ValueError("reward exceeds the available campaign budget")
+
+            self._connection.execute(
+                """
+                INSERT INTO settlement_attempts (
+                    settlement_id, reward_quote_id, idempotency_key, network,
+                    program_address, marketplace_config_address,
+                    campaign_address, campaign_vault_address, claim_address,
+                    recipient, contributor_token_account, treasury_token_account,
+                    mint, status, submitted_at_ns
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'SUBMITTED', ?)
+                """,
+                (
+                    settlement_id,
+                    reward_quote_id,
+                    idempotency_key,
+                    network,
+                    program_address,
+                    marketplace_config_address,
+                    campaign_address,
+                    campaign_vault_address,
+                    claim_address,
+                    recipient,
+                    contributor_token_account,
+                    treasury_token_account,
+                    mint,
+                    submitted_at_ns,
+                ),
+            )
+            attempt = self._settlement_attempt(idempotency_key)
+            self._connection.commit()
+            return SettlementAttemptResult(attempt=attempt, replayed=False)
+        except BaseException:
+            self._connection.rollback()
+            raise
+
+    def record_settlement_submission(
+        self, *, idempotency_key: str, transaction_signature: str
+    ) -> SettlementAttempt:
+        require_identifier(idempotency_key, "idempotency_key")
+        require_identifier(transaction_signature, "transaction_signature")
+        with self._connection:
+            attempt = self._settlement_attempt(idempotency_key)
+            if attempt.status not in (*_PENDING_SETTLEMENT_STATUSES, "FINALIZED"):
+                raise ValueError("failed settlement cannot receive a signature")
+            if (
+                attempt.transaction_signature is not None
+                and attempt.transaction_signature != transaction_signature
+            ):
+                raise ValueError("settlement already has a different signature")
+            if attempt.transaction_signature is None:
+                self._connection.execute(
+                    """
+                    UPDATE settlement_attempts SET transaction_signature = ?
+                    WHERE idempotency_key = ?
+                    """,
+                    (transaction_signature, idempotency_key),
+                )
+        return self._settlement_attempt(idempotency_key)
+
+    def confirm_settlement(
+        self,
+        *,
+        idempotency_key: str,
+        transaction_signature: str,
+        confirmation_slot: int,
+        confirmed_at_ns: int,
+    ) -> SettlementAttempt:
+        require_identifier(idempotency_key, "idempotency_key")
+        require_identifier(transaction_signature, "transaction_signature")
+        require_non_negative(confirmation_slot, "confirmation_slot")
+        require_non_negative(confirmed_at_ns, "confirmed_at_ns")
+        with self._connection:
+            attempt = self._settlement_attempt(idempotency_key)
+            if attempt.status == "FAILED":
+                raise ValueError("failed settlement cannot be confirmed")
+            if attempt.transaction_signature not in (None, transaction_signature):
+                raise ValueError("settlement signature does not match submission")
+            if confirmed_at_ns < attempt.submitted_at_ns:
+                raise ValueError("settlement confirmation cannot precede submission")
+            if attempt.status in ("CONFIRMED", "FINALIZED"):
+                if (
+                    attempt.transaction_signature != transaction_signature
+                    or attempt.confirmation_slot != confirmation_slot
+                    or attempt.confirmed_at_ns != confirmed_at_ns
+                ):
+                    raise ValueError(
+                        "settlement already has different confirmation data"
+                    )
+                return attempt
+            self._connection.execute(
+                """
+                UPDATE settlement_attempts
+                SET status = 'CONFIRMED', transaction_signature = ?,
+                    confirmation_slot = ?, confirmed_at_ns = ?
+                WHERE idempotency_key = ? AND status = 'SUBMITTED'
+                """,
+                (
+                    transaction_signature,
+                    confirmation_slot,
+                    confirmed_at_ns,
+                    idempotency_key,
+                ),
+            )
+        return self._settlement_attempt(idempotency_key)
+
+    def finalize_settlement(
+        self, *, receipt: SettlementReceiptV1, finalized_at_ns: int
+    ) -> SettlementAttempt:
+        require_non_negative(finalized_at_ns, "finalized_at_ns")
+        self._connection.execute("BEGIN IMMEDIATE")
+        try:
+            attempt = self._settlement_attempt(receipt.idempotency_key)
+            if attempt.status == "FINALIZED":
+                existing = self._connection.execute(
+                    "SELECT receipt_json FROM settlements WHERE idempotency_key = ?",
+                    (receipt.idempotency_key,),
+                ).fetchone()
+                if (
+                    existing is None
+                    or str(existing["receipt_json"]) != receipt.to_json()
+                ):
+                    raise ValueError("finalized settlement receipt does not match")
+                self._connection.commit()
+                return attempt
+            if attempt.status != "CONFIRMED":
+                raise ValueError("settlement must be confirmed before finalization")
+            if (
+                attempt.settlement_id != receipt.settlement_id
+                or attempt.network != receipt.network
+                or attempt.recipient != receipt.recipient
+                or attempt.mint != receipt.mint
+                or attempt.transaction_signature != receipt.transaction_signature
+                or attempt.confirmation_slot != receipt.slot
+                or attempt.confirmed_at_ns != receipt.confirmed_at_ns
+            ):
+                raise ValueError("settlement receipt does not match confirmed state")
+            if (
+                attempt.confirmed_at_ns is None
+                or finalized_at_ns < attempt.confirmed_at_ns
+            ):
+                raise ValueError("settlement finalization cannot precede confirmation")
+
+            quote = self._reward_quote(attempt.reward_quote_id)
+            mission = self._mission(quote.mission_id)
+            if (
+                receipt.contribution_id != quote.contribution_id
+                or receipt.mission_id != quote.mission_id
+                or receipt.campaign_id != mission.campaign_id
+                or receipt.amount_atomic != quote.amount_atomic
+            ):
+                raise ValueError("settlement receipt does not match reward lineage")
+
+            self._connection.execute(
+                """
+                INSERT INTO settlements (
+                    settlement_id, reward_quote_id, idempotency_key, receipt_json
+                ) VALUES (?, ?, ?, ?)
+                """,
+                (
+                    receipt.settlement_id,
+                    quote.reward_quote_id,
+                    receipt.idempotency_key,
+                    receipt.to_json(),
+                ),
+            )
+            updated = self._connection.execute(
+                """
+                UPDATE campaigns SET settled_atomic = settled_atomic + ?
+                WHERE campaign_id = ?
+                  AND settled_atomic + ? <= budget_atomic
+                """,
+                (quote.amount_atomic, mission.campaign_id, quote.amount_atomic),
+            )
+            if updated.rowcount != 1:
+                raise ValueError("finalized reward exceeds campaign budget")
+            self._connection.execute(
+                """
+                UPDATE settlement_attempts
+                SET status = 'FINALIZED', finalized_at_ns = ?, receipt_json = ?,
+                    lease_owner = NULL, lease_expires_at_ns = NULL,
+                    next_reconcile_at_ns = NULL, last_reconcile_error = NULL
+                WHERE idempotency_key = ? AND status = 'CONFIRMED'
+                """,
+                (finalized_at_ns, receipt.to_json(), receipt.idempotency_key),
+            )
+            self._connection.execute(
+                "UPDATE reward_quotes SET status = 'SETTLED' WHERE reward_quote_id = ?",
+                (quote.reward_quote_id,),
+            )
+            self._connection.execute(
+                """
+                UPDATE contributions SET status = 'SETTLED'
+                WHERE mission_id = ? AND contribution_id = ?
+                """,
+                (quote.mission_id, quote.contribution_id),
+            )
+            finalized = self._settlement_attempt(receipt.idempotency_key)
+            self._connection.commit()
+            return finalized
+        except BaseException:
+            self._connection.rollback()
+            raise
+
+    def fail_settlement(
+        self,
+        *,
+        idempotency_key: str,
+        failure_code: str,
+        failed_at_ns: int,
+        failure_details: dict[str, JsonValue] | None = None,
+    ) -> SettlementAttempt:
+        require_identifier(idempotency_key, "idempotency_key")
+        require_identifier(failure_code, "failure_code")
+        require_non_negative(failed_at_ns, "failed_at_ns")
+        with self._connection:
+            attempt = self._settlement_attempt(idempotency_key)
+            if attempt.status == "FINALIZED":
+                raise ValueError("finalized settlement cannot fail")
+            if attempt.status == "CONFIRMED":
+                raise ValueError("confirmed settlement cannot fail")
+            if failed_at_ns < attempt.submitted_at_ns:
+                raise ValueError("settlement failure cannot precede submission")
+            if attempt.status == "FAILED":
+                if (
+                    attempt.failure_code != failure_code
+                    or attempt.failed_at_ns != failed_at_ns
+                ):
+                    raise ValueError("settlement already has different failure data")
+                return attempt
+            self._connection.execute(
+                """
+                UPDATE settlement_attempts
+                SET status = 'FAILED', failure_code = ?, failed_at_ns = ?,
+                    lease_owner = NULL, lease_expires_at_ns = NULL,
+                    next_reconcile_at_ns = NULL
+                WHERE idempotency_key = ?
+                """,
+                (failure_code, failed_at_ns, idempotency_key),
+            )
+            self._append_settlement_event(
+                idempotency_key=idempotency_key,
+                event_type="RECONCILIATION_FAILED",
+                occurred_at_ns=failed_at_ns,
+                details={
+                    "failure_code": failure_code,
+                    **(failure_details or {}),
+                },
+            )
+        return self._settlement_attempt(idempotency_key)
+
+    def pending_settlements(self) -> tuple[SettlementAttempt, ...]:
+        return tuple(
+            _settlement_attempt(row)
+            for row in self._connection.execute(
+                """
+                SELECT * FROM settlement_attempts
+                WHERE status IN ('SUBMITTED', 'CONFIRMED')
+                ORDER BY submitted_at_ns, idempotency_key
+                """
+            )
+        )
+
+    def lease_pending_settlements(
+        self,
+        *,
+        worker_id: str,
+        now_ns: int,
+        lease_duration_ns: int,
+        limit: int,
+    ) -> tuple[SettlementAttempt, ...]:
+        require_identifier(worker_id, "worker_id")
+        require_non_negative(now_ns, "now_ns")
+        if lease_duration_ns <= 0:
+            raise ValueError("lease_duration_ns must be positive")
+        if limit <= 0:
+            raise ValueError("limit must be positive")
+        lease_expires_at_ns = now_ns + lease_duration_ns
+        self._connection.execute("BEGIN IMMEDIATE")
+        try:
+            rows = tuple(
+                self._connection.execute(
+                    """
+                    SELECT idempotency_key FROM settlement_attempts
+                    WHERE status IN ('SUBMITTED', 'CONFIRMED')
+                      AND transaction_signature IS NOT NULL
+                      AND (
+                        next_reconcile_at_ns IS NULL
+                        OR next_reconcile_at_ns <= ?
+                      )
+                      AND (
+                        lease_owner IS NULL
+                        OR lease_expires_at_ns IS NULL
+                        OR lease_expires_at_ns <= ?
+                      )
+                    ORDER BY submitted_at_ns, idempotency_key
+                    LIMIT ?
+                    """,
+                    (now_ns, now_ns, limit),
+                )
+            )
+            leased: list[SettlementAttempt] = []
+            for row in rows:
+                idempotency_key = str(row["idempotency_key"])
+                updated = self._connection.execute(
+                    """
+                    UPDATE settlement_attempts
+                    SET lease_owner = ?, lease_expires_at_ns = ?
+                    WHERE idempotency_key = ?
+                      AND status IN ('SUBMITTED', 'CONFIRMED')
+                      AND (
+                        lease_owner IS NULL
+                        OR lease_expires_at_ns IS NULL
+                        OR lease_expires_at_ns <= ?
+                      )
+                    """,
+                    (
+                        worker_id,
+                        lease_expires_at_ns,
+                        idempotency_key,
+                        now_ns,
+                    ),
+                )
+                if updated.rowcount == 1:
+                    leased.append(self._settlement_attempt(idempotency_key))
+            self._connection.commit()
+            return tuple(leased)
+        except BaseException:
+            self._connection.rollback()
+            raise
+
+    def record_reconciliation_retry(
+        self,
+        *,
+        idempotency_key: str,
+        worker_id: str,
+        reconciled_at_ns: int,
+        next_reconcile_at_ns: int,
+        error_code: str | None,
+    ) -> SettlementAttempt:
+        require_identifier(idempotency_key, "idempotency_key")
+        require_identifier(worker_id, "worker_id")
+        require_non_negative(reconciled_at_ns, "reconciled_at_ns")
+        require_non_negative(next_reconcile_at_ns, "next_reconcile_at_ns")
+        if next_reconcile_at_ns <= reconciled_at_ns:
+            raise ValueError("next reconciliation must follow the current attempt")
+        if error_code is not None:
+            require_identifier(error_code, "error_code")
+        self._connection.execute("BEGIN IMMEDIATE")
+        try:
+            attempt = self._settlement_attempt(idempotency_key)
+            if attempt.status not in _PENDING_SETTLEMENT_STATUSES:
+                raise ValueError("only pending settlements can schedule reconciliation")
+            if attempt.lease_owner != worker_id:
+                raise ValueError("settlement reconciliation lease is not owned by worker")
+            self._connection.execute(
+                """
+                UPDATE settlement_attempts
+                SET reconcile_attempts = reconcile_attempts + 1,
+                    next_reconcile_at_ns = ?, last_reconciled_at_ns = ?,
+                    last_reconcile_error = ?, lease_owner = NULL,
+                    lease_expires_at_ns = NULL
+                WHERE idempotency_key = ? AND lease_owner = ?
+                """,
+                (
+                    next_reconcile_at_ns,
+                    reconciled_at_ns,
+                    error_code,
+                    idempotency_key,
+                    worker_id,
+                ),
+            )
+            self._append_settlement_event(
+                idempotency_key=idempotency_key,
+                event_type="RECONCILIATION_RETRY_SCHEDULED",
+                occurred_at_ns=reconciled_at_ns,
+                details={
+                    "error_code": error_code,
+                    "next_reconcile_at_ns": next_reconcile_at_ns,
+                },
+            )
+            updated = self._settlement_attempt(idempotency_key)
+            self._connection.commit()
+            return updated
+        except BaseException:
+            self._connection.rollback()
+            raise
+
+    def settlement_lineage(
+        self, idempotency_key: str
+    ) -> tuple[RewardQuoteV1, MappingMissionV1]:
+        require_identifier(idempotency_key, "idempotency_key")
+        attempt = self._settlement_attempt(idempotency_key)
+        quote = self._reward_quote(attempt.reward_quote_id)
+        return quote, self._mission(quote.mission_id)
+
+    def settlement_events(
+        self, idempotency_key: str
+    ) -> tuple[SettlementEvent, ...]:
+        require_identifier(idempotency_key, "idempotency_key")
+        return tuple(
+            SettlementEvent(
+                event_id=int(row["event_id"]),
+                idempotency_key=str(row["idempotency_key"]),
+                event_type=str(row["event_type"]),
+                occurred_at_ns=int(row["occurred_at_ns"]),
+                details=_json_value_object(str(row["detail_json"]), "settlement event"),
+            )
+            for row in self._connection.execute(
+                """
+                SELECT * FROM settlement_events
+                WHERE idempotency_key = ? ORDER BY event_id
+                """,
+                (idempotency_key,),
+            )
+        )
+
+    def _append_settlement_event(
+        self,
+        *,
+        idempotency_key: str,
+        event_type: str,
+        occurred_at_ns: int,
+        details: dict[str, JsonValue],
+    ) -> None:
+        self._connection.execute(
+            """
+            INSERT INTO settlement_events (
+                idempotency_key, event_type, occurred_at_ns, detail_json
+            ) VALUES (?, ?, ?, ?)
+            """,
+            (
+                idempotency_key,
+                event_type,
+                occurred_at_ns,
+                canonical_json(details),
+            ),
+        )
+
     def campaign_snapshot(self, campaign_id: str) -> CampaignSnapshot:
         campaign = self._campaign_row(campaign_id)
         return CampaignSnapshot(
@@ -349,6 +994,7 @@ class AutonomyWorkflowStore:
             max_bounty_atomic=int(campaign["max_bounty_atomic"]),
             allocated_atomic=self._allocated_budget(campaign_id),
             settled_atomic=int(campaign["settled_atomic"]),
+            reserved_atomic=self._pending_settlement_budget(campaign_id),
             created_at_ns=int(campaign["created_at_ns"]),
             expires_at_ns=int(campaign["expires_at_ns"]),
         )
@@ -397,10 +1043,26 @@ class AutonomyWorkflowStore:
                 (campaign_id,),
             )
         )
+        settlement_attempts = tuple(
+            _settlement_attempt(row)
+            for row in self._connection.execute(
+                """
+                SELECT settlement_attempts.*
+                FROM settlement_attempts
+                JOIN reward_quotes USING (reward_quote_id)
+                JOIN missions USING (mission_id)
+                WHERE missions.campaign_id = ?
+                ORDER BY settlement_attempts.submitted_at_ns,
+                         settlement_attempts.idempotency_key
+                """,
+                (campaign_id,),
+            )
+        )
         return WorkflowSnapshot(
             campaign=self.campaign_snapshot(campaign_id),
             missions=missions,
             reward_quotes=quotes,
+            settlement_attempts=settlement_attempts,
             settlements=settlements,
         )
 
@@ -413,7 +1075,7 @@ class AutonomyWorkflowStore:
                     schema_version INTEGER NOT NULL
                 );
                 INSERT OR IGNORE INTO workflow_metadata (singleton, schema_version)
-                VALUES (1, 1);
+                VALUES (1, 3);
 
                 CREATE TABLE IF NOT EXISTS campaigns (
                     campaign_id TEXT PRIMARY KEY,
@@ -460,19 +1122,141 @@ class AutonomyWorkflowStore:
                     idempotency_key TEXT PRIMARY KEY,
                     receipt_json TEXT NOT NULL
                 );
+
+                CREATE TABLE IF NOT EXISTS settlement_attempts (
+                    settlement_id TEXT NOT NULL UNIQUE,
+                    reward_quote_id TEXT NOT NULL UNIQUE
+                        REFERENCES reward_quotes(reward_quote_id),
+                    idempotency_key TEXT PRIMARY KEY,
+                    network TEXT NOT NULL,
+                    program_address TEXT,
+                    marketplace_config_address TEXT,
+                    campaign_address TEXT,
+                    campaign_vault_address TEXT,
+                    claim_address TEXT,
+                    recipient TEXT NOT NULL,
+                    contributor_token_account TEXT,
+                    treasury_token_account TEXT,
+                    mint TEXT NOT NULL,
+                    status TEXT NOT NULL CHECK (
+                        status IN ('SUBMITTED', 'CONFIRMED', 'FINALIZED', 'FAILED')
+                    ),
+                    transaction_signature TEXT UNIQUE,
+                    submitted_at_ns INTEGER NOT NULL CHECK (submitted_at_ns >= 0),
+                    confirmed_at_ns INTEGER CHECK (confirmed_at_ns >= submitted_at_ns),
+                    confirmation_slot INTEGER CHECK (confirmation_slot >= 0),
+                    finalized_at_ns INTEGER CHECK (finalized_at_ns >= confirmed_at_ns),
+                    failed_at_ns INTEGER CHECK (failed_at_ns >= submitted_at_ns),
+                    failure_code TEXT,
+                    reconcile_attempts INTEGER NOT NULL DEFAULT 0
+                        CHECK (reconcile_attempts >= 0),
+                    next_reconcile_at_ns INTEGER CHECK (next_reconcile_at_ns >= 0),
+                    last_reconciled_at_ns INTEGER CHECK (last_reconciled_at_ns >= 0),
+                    last_reconcile_error TEXT,
+                    lease_owner TEXT,
+                    lease_expires_at_ns INTEGER CHECK (lease_expires_at_ns >= 0),
+                    receipt_json TEXT
+                );
+                CREATE INDEX IF NOT EXISTS settlement_attempts_status_idx
+                    ON settlement_attempts(status, submitted_at_ns);
+
+                CREATE TABLE IF NOT EXISTS settlement_events (
+                    event_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    idempotency_key TEXT NOT NULL
+                        REFERENCES settlement_attempts(idempotency_key),
+                    event_type TEXT NOT NULL,
+                    occurred_at_ns INTEGER NOT NULL CHECK (occurred_at_ns >= 0),
+                    detail_json TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS settlement_events_attempt_idx
+                    ON settlement_events(idempotency_key, event_id);
                 """
             )
             version = self._connection.execute(
                 "SELECT schema_version FROM workflow_metadata WHERE singleton = 1"
             ).fetchone()
-            if version is None or int(version["schema_version"]) != WORKFLOW_SCHEMA_VERSION:
+            if version is not None and int(version["schema_version"]) == 1:
+                self._migrate_v1_to_v2()
+                version = self._connection.execute(
+                    "SELECT schema_version FROM workflow_metadata WHERE singleton = 1"
+                ).fetchone()
+            if version is not None and int(version["schema_version"]) == 2:
+                self._migrate_v2_to_v3()
+                version = self._connection.execute(
+                    "SELECT schema_version FROM workflow_metadata WHERE singleton = 1"
+                ).fetchone()
+            if (
+                version is None
+                or int(version["schema_version"]) != WORKFLOW_SCHEMA_VERSION
+            ):
                 raise RuntimeError("unsupported autonomy workflow database version")
 
+    def _migrate_v1_to_v2(self) -> None:
+        self._connection.execute(
+            """
+            INSERT OR IGNORE INTO settlement_attempts (
+                settlement_id, reward_quote_id, idempotency_key, network,
+                recipient, mint, status, transaction_signature, submitted_at_ns,
+                confirmed_at_ns, confirmation_slot, finalized_at_ns,
+                receipt_json
+            )
+            SELECT settlement_id, reward_quote_id, idempotency_key,
+                   json_extract(receipt_json, '$.network'),
+                   json_extract(receipt_json, '$.recipient'),
+                   json_extract(receipt_json, '$.mint'),
+                   'FINALIZED',
+                   json_extract(receipt_json, '$.transaction_signature'),
+                   CAST(json_extract(receipt_json, '$.submitted_at_ns') AS INTEGER),
+                   CAST(json_extract(receipt_json, '$.confirmed_at_ns') AS INTEGER),
+                   CAST(json_extract(receipt_json, '$.slot') AS INTEGER),
+                   CAST(json_extract(receipt_json, '$.confirmed_at_ns') AS INTEGER),
+                   receipt_json
+            FROM settlements
+            """
+        )
+        self._connection.execute(
+            "UPDATE workflow_metadata SET schema_version = 3 WHERE singleton = 1"
+        )
+
+    def _migrate_v2_to_v3(self) -> None:
+        for definition in (
+            "program_address TEXT",
+            "marketplace_config_address TEXT",
+            "campaign_address TEXT",
+            "campaign_vault_address TEXT",
+            "contributor_token_account TEXT",
+            "treasury_token_account TEXT",
+            "reconcile_attempts INTEGER NOT NULL DEFAULT 0 CHECK (reconcile_attempts >= 0)",
+            "next_reconcile_at_ns INTEGER CHECK (next_reconcile_at_ns >= 0)",
+            "last_reconciled_at_ns INTEGER CHECK (last_reconciled_at_ns >= 0)",
+            "last_reconcile_error TEXT",
+            "lease_owner TEXT",
+            "lease_expires_at_ns INTEGER CHECK (lease_expires_at_ns >= 0)",
+        ):
+            self._connection.execute(
+                f"ALTER TABLE settlement_attempts ADD COLUMN {definition}"
+            )
+        self._connection.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS settlement_events (
+                event_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                idempotency_key TEXT NOT NULL
+                    REFERENCES settlement_attempts(idempotency_key),
+                event_type TEXT NOT NULL,
+                occurred_at_ns INTEGER NOT NULL CHECK (occurred_at_ns >= 0),
+                detail_json TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS settlement_events_attempt_idx
+                ON settlement_events(idempotency_key, event_id);
+            UPDATE workflow_metadata SET schema_version = 3 WHERE singleton = 1;
+            """
+        )
+
     def _campaign_row(self, campaign_id: str) -> sqlite3.Row:
-        row = self._connection.execute(
+        row: object = self._connection.execute(
             "SELECT * FROM campaigns WHERE campaign_id = ?", (campaign_id,)
         ).fetchone()
-        if row is None:
+        if not isinstance(row, sqlite3.Row):
             raise ValueError("campaign does not exist")
         return row
 
@@ -485,6 +1269,55 @@ class AutonomyWorkflowStore:
         return MappingMissionV1.from_dict(
             _json_object(str(row["payload_json"]), "mapping mission")
         )
+
+    def _reward_quote(self, reward_quote_id: str) -> RewardQuoteV1:
+        row = self._connection.execute(
+            "SELECT payload_json FROM reward_quotes WHERE reward_quote_id = ?",
+            (reward_quote_id,),
+        ).fetchone()
+        if row is None:
+            raise ValueError("reward quote does not exist")
+        return RewardQuoteV1.from_dict(
+            _json_object(str(row["payload_json"]), "reward quote")
+        )
+
+    def _settlement_attempt(self, idempotency_key: str) -> SettlementAttempt:
+        row = self._connection.execute(
+            "SELECT * FROM settlement_attempts WHERE idempotency_key = ?",
+            (idempotency_key,),
+        ).fetchone()
+        if row is None:
+            raise ValueError("settlement attempt does not exist")
+        return _settlement_attempt(row)
+
+    def _validate_settlement_eligibility(
+        self, *, quote: RewardQuoteV1, event_time_ns: int
+    ) -> tuple[MappingMissionV1, sqlite3.Row]:
+        if event_time_ns > quote.expires_at_ns:
+            raise ValueError("reward quote has expired")
+        mission = self._mission(quote.mission_id)
+        if mission.status != "OPEN":
+            raise ValueError("mission is not open for settlement")
+        campaign = self._campaign_row(mission.campaign_id)
+        if event_time_ns > int(campaign["expires_at_ns"]):
+            raise ValueError("campaign has expired")
+        return mission, campaign
+
+    def _pending_settlement_budget(self, campaign_id: str) -> int:
+        row = self._connection.execute(
+            """
+            SELECT COALESCE(SUM(
+                CAST(json_extract(reward_quotes.payload_json, '$.amount_atomic') AS INTEGER)
+            ), 0) AS pending_atomic
+            FROM settlement_attempts
+            JOIN reward_quotes USING (reward_quote_id)
+            JOIN missions USING (mission_id)
+            WHERE missions.campaign_id = ?
+              AND settlement_attempts.status IN ('SUBMITTED', 'CONFIRMED')
+            """,
+            (campaign_id,),
+        ).fetchone()
+        return 0 if row is None else int(row["pending_atomic"])
 
     def _allocated_budget(self, campaign_id: str) -> int:
         row = self._connection.execute(
@@ -501,9 +1334,101 @@ class AutonomyWorkflowStore:
         return int(row["allocated_atomic"])
 
 
-def _json_object(payload: str, name: str) -> dict[str, object]:
+def _json_value_object(payload: str, name: str) -> dict[str, JsonValue]:
     raw: object = json.loads(payload)
     normalized = normalize_json_value(raw)
     if not isinstance(normalized, dict):
         raise ValueError(f"{name} must contain a JSON object")
     return normalized
+
+
+def _json_object(payload: str, name: str) -> dict[str, object]:
+    return dict(_json_value_object(payload, name))
+
+
+def _settlement_attempt(row: sqlite3.Row) -> SettlementAttempt:
+    return SettlementAttempt(
+        settlement_id=str(row["settlement_id"]),
+        reward_quote_id=str(row["reward_quote_id"]),
+        idempotency_key=str(row["idempotency_key"]),
+        network=str(row["network"]),
+        program_address=(
+            None if row["program_address"] is None else str(row["program_address"])
+        ),
+        marketplace_config_address=(
+            None
+            if row["marketplace_config_address"] is None
+            else str(row["marketplace_config_address"])
+        ),
+        campaign_address=(
+            None if row["campaign_address"] is None else str(row["campaign_address"])
+        ),
+        campaign_vault_address=(
+            None
+            if row["campaign_vault_address"] is None
+            else str(row["campaign_vault_address"])
+        ),
+        claim_address=(
+            None if row["claim_address"] is None else str(row["claim_address"])
+        ),
+        recipient=str(row["recipient"]),
+        contributor_token_account=(
+            None
+            if row["contributor_token_account"] is None
+            else str(row["contributor_token_account"])
+        ),
+        treasury_token_account=(
+            None
+            if row["treasury_token_account"] is None
+            else str(row["treasury_token_account"])
+        ),
+        mint=str(row["mint"]),
+        status=str(row["status"]),
+        submitted_at_ns=int(row["submitted_at_ns"]),
+        transaction_signature=(
+            None
+            if row["transaction_signature"] is None
+            else str(row["transaction_signature"])
+        ),
+        confirmed_at_ns=(
+            None if row["confirmed_at_ns"] is None else int(row["confirmed_at_ns"])
+        ),
+        confirmation_slot=(
+            None
+            if row["confirmation_slot"] is None
+            else int(row["confirmation_slot"])
+        ),
+        finalized_at_ns=(
+            None if row["finalized_at_ns"] is None else int(row["finalized_at_ns"])
+        ),
+        failed_at_ns=(
+            None if row["failed_at_ns"] is None else int(row["failed_at_ns"])
+        ),
+        failure_code=(
+            None if row["failure_code"] is None else str(row["failure_code"])
+        ),
+        reconcile_attempts=int(row["reconcile_attempts"]),
+        next_reconcile_at_ns=(
+            None
+            if row["next_reconcile_at_ns"] is None
+            else int(row["next_reconcile_at_ns"])
+        ),
+        last_reconciled_at_ns=(
+            None
+            if row["last_reconciled_at_ns"] is None
+            else int(row["last_reconciled_at_ns"])
+        ),
+        last_reconcile_error=(
+            None
+            if row["last_reconcile_error"] is None
+            else str(row["last_reconcile_error"])
+        ),
+        lease_owner=(
+            None if row["lease_owner"] is None else str(row["lease_owner"])
+        ),
+        lease_expires_at_ns=(
+            None
+            if row["lease_expires_at_ns"] is None
+            else int(row["lease_expires_at_ns"])
+        ),
+    )

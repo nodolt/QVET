@@ -8,9 +8,46 @@ import unittest
 from pathlib import Path
 
 from qvet_autonomy.replay.fixture import generate_deterministic_fixture
+from qvet_autonomy.workflow import AutonomyWorkflowStore
 
 
 class AutonomyWorkflowCliTests(unittest.TestCase):
+    def test_reconcile_settlements_reports_an_empty_bounded_batch(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "workflow.sqlite3"
+            with AutonomyWorkflowStore(database):
+                pass
+
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    "-m",
+                    "qvet_autonomy.cli",
+                    "reconcile-settlements",
+                    "--state-db",
+                    str(database),
+                    "--rpc-url",
+                    "http://127.0.0.1:1",
+                    "--worker-id",
+                    "cli-test-worker",
+                ],
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            json.loads(result.stdout),
+            {
+                "failed": 0,
+                "finalized": 0,
+                "pending": 0,
+                "rpc_errors": 0,
+                "scanned": 0,
+            },
+        )
+
     def test_runs_and_resumes_the_persisted_product_workflow(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
