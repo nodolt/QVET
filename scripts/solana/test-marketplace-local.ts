@@ -1,0 +1,812 @@
+import assert from "node:assert/strict";
+import {
+  spawn,
+  spawnSync,
+  type ChildProcessWithoutNullStreams,
+} from "node:child_process";
+import path from "node:path";
+
+import {
+  AccountRole,
+  appendTransactionMessageInstructions,
+  assertIsSignature,
+  createSolanaRpc,
+  createTransactionMessage,
+  devnet,
+  generateKeyPairSigner,
+  getAddressEncoder,
+  getBase64EncodedWireTransaction,
+  lamports,
+  pipe,
+  setTransactionMessageFeePayerSigner,
+  setTransactionMessageLifetimeUsingBlockhash,
+  signTransactionMessageWithSigners,
+  type AccountSignerMeta,
+  type Address,
+  type Instruction,
+  type InstructionWithSigners,
+  type KeyPairSigner,
+} from "@solana/kit";
+
+import {
+  findCampaignPda,
+  findCampaignVaultPda,
+  findMarketplaceConfigPda,
+} from "../../lib/solana/marketplace/addresses.ts";
+import {
+  ASSOCIATED_TOKEN_PROGRAM_ADDRESS,
+  QVET_MARKETPLACE_PROGRAM_ADDRESS,
+  SYSTEM_PROGRAM_ADDRESS,
+  TOKEN_PROGRAM_ADDRESS,
+} from "../../lib/solana/marketplace/constants.ts";
+import {
+  dispatchMarketplaceSettlement,
+  prepareMarketplaceSettlement,
+} from "../../lib/solana/marketplace/live-client.ts";
+
+const RPC_URL = "http://127.0.0.1:8899";
+const LOCAL_RPC_URL = devnet(RPC_URL);
+const WSL_DISTRO = process.env.QVET_WSL_DISTRO ?? "Ubuntu";
+const CAMPAIGN_ID = "local-mission-001";
+const QUOTE_ID = "local-quote-001";
+const CAMPAIGN_BUDGET_ATOMIC = BigInt(10_000_000);
+const REWARD_ATOMIC = BigInt(2_500_000);
+const FEE_BPS = 200;
+const EXPECTED_FEE_ATOMIC = BigInt(50_000);
+const EXPECTED_CONTRIBUTOR_ATOMIC = BigInt(2_450_000);
+const MINT_ACCOUNT_SIZE = BigInt(82);
+const TOKEN_DECIMALS = 6;
+const addressEncoder = getAddressEncoder();
+
+type LocalInstruction = Instruction & InstructionWithSigners;
+type LocalRpc = ReturnType<typeof createLocalRpc>;
+type WslPaths = Readonly<{
+  repository: string;
+  sbfOutputDirectory: string;
+  sbfProgram: string;
+  sbfTargetDirectory: string;
+  solanaTestValidator: string;
+}>;
+
+function createLocalRpc() {
+  return createSolanaRpc(LOCAL_RPC_URL);
+}
+
+async function main(): Promise<void> {
+  const paths = resolveWslPaths();
+  buildMarketplaceProgram(paths);
+  const ledgerPath = `/tmp/qvet-marketplace-validator-${process.pid}`;
+  assert.match(ledgerPath, /^\/tmp\/qvet-marketplace-validator-\d+$/u);
+  const validator = startValidator(
+    ledgerPath,
+    paths.sbfProgram,
+    paths.solanaTestValidator,
+  );
+  let validatorOutput = "";
+  validator.stdout.on("data", (chunk: Buffer) => {
+    validatorOutput = appendBounded(validatorOutput, chunk.toString("utf8"));
+  });
+  validator.stderr.on("data", (chunk: Buffer) => {
+    validatorOutput = appendBounded(validatorOutput, chunk.toString("utf8"));
+  });
+
+  try {
+    await waitForValidator(validator, () => validatorOutput);
+    const result = await runMarketplaceFlow();
+    console.log(JSON.stringify(result, undefined, 2));
+  } finally {
+    stopValidator(validator, ledgerPath);
+  }
+}
+
+function resolveWslPaths(): WslPaths {
+  const repository = windowsPathToWsl(process.cwd());
+  const home = runWslText(["bash", "-lc", 'printf "%s" "$HOME"']);
+  const solanaTestValidator = runWslText([
+    "bash",
+    "-lc",
+    "command -v solana-test-validator",
+  ]);
+  if (!repository.startsWith("/") || !home.startsWith("/")) {
+    throw new Error("WSL returned an invalid repository or home path");
+  }
+  if (!solanaTestValidator.startsWith("/")) {
+    throw new Error("solana-test-validator was not found in WSL");
+  }
+  const sbfOutputDirectory = `${home}/.cache/qvet-sbf-output`;
+  return {
+    repository,
+    sbfOutputDirectory,
+    sbfProgram: `${sbfOutputDirectory}/qvet_marketplace.so`,
+    sbfTargetDirectory: `${home}/.cache/qvet-sbf-target`,
+    solanaTestValidator,
+  };
+}
+
+function windowsPathToWsl(windowsPath: string): string {
+  const match = /^([A-Za-z]):\\(.+)$/u.exec(windowsPath);
+  if (match === null) {
+    throw new Error(`Expected an absolute Windows drive path: ${windowsPath}`);
+  }
+  const drive = match[1];
+  const relativePath = match[2];
+  if (drive === undefined || relativePath === undefined) {
+    throw new Error(`Failed to parse the Windows path: ${windowsPath}`);
+  }
+  return (
+    "/mnt/" +
+    drive.toLowerCase() +
+    "/" +
+    relativePath.replaceAll(String.fromCharCode(92), "/")
+  );
+}
+
+function runWslText(arguments_: readonly string[]): string {
+  const result = spawnSync("wsl", ["-d", WSL_DISTRO, "--", ...arguments_], {
+    encoding: "utf8",
+    stdio: "pipe",
+    windowsHide: true,
+  });
+  if (result.status !== 0) {
+    throw new Error(`WSL command failed:\n${result.stdout}\n${result.stderr}`);
+  }
+  return result.stdout.trim();
+}
+
+function buildMarketplaceProgram(paths: WslPaths): void {
+  const repository = quoteWslPath(paths.repository);
+  const outputDirectory = quoteWslPath(paths.sbfOutputDirectory);
+  const targetDirectory = quoteWslPath(paths.sbfTargetDirectory);
+  const buildScript = [
+    `cd ${repository}`,
+    `mkdir -p ${outputDirectory} ${targetDirectory}`,
+    [
+      "NO_DNA=1",
+      `CARGO_TARGET_DIR=${targetDirectory}`,
+      "cargo build-sbf",
+      "--manifest-path solana/programs/qvet_marketplace/Cargo.toml",
+      `--sbf-out-dir ${outputDirectory}`,
+      "--skip-tools-install --jobs 2 -- --locked",
+    ].join(" "),
+  ].join(" && ");
+  const result = spawnSync(
+    "wsl",
+    ["-d", WSL_DISTRO, "--", "bash", "-lc", buildScript],
+    { encoding: "utf8", stdio: "pipe", windowsHide: true },
+  );
+  if (result.status !== 0) {
+    throw new Error(
+      `Marketplace SBF build failed:\n${result.stdout}\n${result.stderr}`,
+    );
+  }
+}
+
+function quoteWslPath(value: string): string {
+  if (!value.startsWith("/") || value.includes("\0") || value.includes("'")) {
+    throw new Error(`Unsafe WSL path: ${value}`);
+  }
+  return `'${value}'`;
+}
+
+function startValidator(
+  ledgerPath: string,
+  sbfProgram: string,
+  solanaTestValidator: string,
+): ChildProcessWithoutNullStreams {
+  return spawn(
+    "wsl",
+    [
+      "-d",
+      WSL_DISTRO,
+      "--",
+      solanaTestValidator,
+      "--reset",
+      "--ledger",
+      ledgerPath,
+      "--rpc-port",
+      "8899",
+      "--bpf-program",
+      QVET_MARKETPLACE_PROGRAM_ADDRESS,
+      sbfProgram,
+    ],
+    { stdio: "pipe", windowsHide: true },
+  );
+}
+
+async function waitForValidator(
+  validator: ChildProcessWithoutNullStreams,
+  output: () => string,
+): Promise<void> {
+  const rpc = createLocalRpc();
+  for (let attempt = 0; attempt < 120; attempt += 1) {
+    if (validator.exitCode !== null) {
+      throw new Error(
+        `Local validator exited with ${validator.exitCode}:\n${output()}`,
+      );
+    }
+    try {
+      if ((await rpc.getHealth().send()) === "ok") return;
+    } catch {
+      await delay(250);
+    }
+  }
+  throw new Error(`Local validator did not become ready:\n${output()}`);
+}
+
+function stopValidator(
+  validator: ChildProcessWithoutNullStreams,
+  ledgerPath: string,
+): void {
+  validator.kill("SIGTERM");
+  spawnSync(
+    "wsl",
+    ["-d", WSL_DISTRO, "--", "pkill", "-TERM", "-f", ledgerPath],
+    { encoding: "utf8", stdio: "pipe", windowsHide: true },
+  );
+  spawnSync("wsl", ["-d", WSL_DISTRO, "--", "rm", "-rf", "--", ledgerPath], {
+    encoding: "utf8",
+    stdio: "pipe",
+    windowsHide: true,
+  });
+}
+
+async function runMarketplaceFlow(): Promise<Record<string, string>> {
+  const rpc = createLocalRpc();
+  const sponsor = await generateKeyPairSigner(false);
+  const settlementAuthority = await generateKeyPairSigner(false);
+  const contributor = await generateKeyPairSigner(false);
+  const treasuryOwner = await generateKeyPairSigner(false);
+  const mint = await generateKeyPairSigner(false);
+
+  await airdrop(rpc, sponsor.address, BigInt(10_000_000_000));
+  await airdrop(rpc, settlementAuthority.address, BigInt(5_000_000_000));
+
+  const mintRent = await rpc
+    .getMinimumBalanceForRentExemption(MINT_ACCOUNT_SIZE)
+    .send();
+  await sendInstructions(rpc, sponsor, [
+    createAccountInstruction({
+      payer: sponsor,
+      account: mint,
+      lamports: mintRent,
+      space: MINT_ACCOUNT_SIZE,
+      owner: TOKEN_PROGRAM_ADDRESS,
+    }),
+    initializeMintInstruction({
+      mint: mint.address,
+      mintAuthority: sponsor.address,
+    }),
+  ]);
+
+  const [sponsorTokenAccount] = await findCampaignVaultPda({
+    campaign: sponsor.address,
+    mint: mint.address,
+  });
+  const [contributorTokenAccount] = await findCampaignVaultPda({
+    campaign: contributor.address,
+    mint: mint.address,
+  });
+  const [treasuryTokenAccount] = await findCampaignVaultPda({
+    campaign: treasuryOwner.address,
+    mint: mint.address,
+  });
+  await sendInstructions(rpc, sponsor, [
+    createAssociatedTokenAccountInstruction({
+      payer: sponsor,
+      tokenAccount: sponsorTokenAccount,
+      owner: sponsor.address,
+      mint: mint.address,
+    }),
+    createAssociatedTokenAccountInstruction({
+      payer: sponsor,
+      tokenAccount: contributorTokenAccount,
+      owner: contributor.address,
+      mint: mint.address,
+    }),
+    createAssociatedTokenAccountInstruction({
+      payer: sponsor,
+      tokenAccount: treasuryTokenAccount,
+      owner: treasuryOwner.address,
+      mint: mint.address,
+    }),
+  ]);
+  await sendInstructions(rpc, sponsor, [
+    mintToInstruction({
+      mint: mint.address,
+      destination: sponsorTokenAccount,
+      authority: sponsor,
+      amountAtomic: CAMPAIGN_BUDGET_ATOMIC,
+    }),
+  ]);
+
+  const [marketplaceConfig] = await findMarketplaceConfigPda();
+  await sendInstructions(rpc, sponsor, [
+    await initializeMarketplaceInstruction({
+      admin: sponsor,
+      settlementAuthority: settlementAuthority.address,
+      marketplaceConfig,
+      mint: mint.address,
+      treasuryTokenAccount,
+    }),
+  ]);
+
+  const [campaign] = await findCampaignPda({
+    sponsor: sponsor.address,
+    campaignId: CAMPAIGN_ID,
+  });
+  const [campaignVault] = await findCampaignVaultPda({
+    campaign,
+    mint: mint.address,
+  });
+  await sendInstructions(rpc, sponsor, [
+    await createCampaignInstruction({
+      sponsor,
+      marketplaceConfig,
+      campaign,
+      campaignVault,
+      mint: mint.address,
+      sponsorTokenAccount,
+    }),
+  ]);
+  assert.equal(await tokenBalance(rpc, campaignVault), CAMPAIGN_BUDGET_ATOMIC);
+
+  const prepared = await prepareMarketplaceSettlement({
+    signer: settlementAuthority,
+    sponsor: sponsor.address,
+    campaignId: CAMPAIGN_ID,
+    mint: mint.address,
+    contributor: contributor.address,
+    contributorTokenAccount,
+    treasuryTokenAccount,
+    quoteId: QUOTE_ID,
+    amountAtomic: REWARD_ATOMIC,
+    expiresAtUnixSeconds: BigInt(Math.floor(Date.now() / 1_000) + 600),
+  });
+  const settlement = await dispatchMarketplaceSettlement(prepared, RPC_URL);
+
+  assert.equal(
+    await tokenBalance(rpc, contributorTokenAccount),
+    EXPECTED_CONTRIBUTOR_ATOMIC,
+  );
+  assert.equal(
+    await tokenBalance(rpc, treasuryTokenAccount),
+    EXPECTED_FEE_ATOMIC,
+  );
+  assert.equal(
+    await tokenBalance(rpc, campaignVault),
+    CAMPAIGN_BUDGET_ATOMIC - REWARD_ATOMIC,
+  );
+  assert.equal(
+    await campaignRemainingBudget(rpc, campaign),
+    CAMPAIGN_BUDGET_ATOMIC - REWARD_ATOMIC,
+  );
+  assert.notEqual(
+    (
+      await rpc
+        .getAccountInfo(prepared.claimPda, {
+          commitment: "confirmed",
+          encoding: "base64",
+        })
+        .send()
+    ).value,
+    null,
+  );
+
+  await assert.rejects(
+    dispatchMarketplaceSettlement(prepared, RPC_URL),
+    /settlement simulation failed/iu,
+  );
+  assert.equal(
+    await tokenBalance(rpc, contributorTokenAccount),
+    EXPECTED_CONTRIBUTOR_ATOMIC,
+  );
+  assert.equal(
+    await tokenBalance(rpc, treasuryTokenAccount),
+    EXPECTED_FEE_ATOMIC,
+  );
+
+  const reconciliation = runDurableReconciliation({
+    signature: settlement.signature,
+    marketplaceConfig,
+    campaign,
+    campaignVault,
+    claim: prepared.claimPda,
+    recipient: contributor.address,
+    contributorTokenAccount,
+    treasuryTokenAccount,
+    mint: mint.address,
+  });
+  assert.equal(reconciliation.status, "FINALIZED");
+  assert.equal(reconciliation.recovered_after_submission, true);
+  assert.equal(reconciliation.settled_atomic, Number(REWARD_ATOMIC));
+  assert.equal(reconciliation.reserved_atomic, 0);
+  assert.equal(reconciliation.receipt_count, 1);
+  assert.equal(reconciliation.transaction_signature, settlement.signature);
+
+  return {
+    execution_mode: "local-validator",
+    program: QVET_MARKETPLACE_PROGRAM_ADDRESS,
+    transaction_signature: settlement.signature,
+    slot: settlement.slot.toString(),
+    campaign_budget_atomic: CAMPAIGN_BUDGET_ATOMIC.toString(),
+    contributor_payout_atomic: EXPECTED_CONTRIBUTOR_ATOMIC.toString(),
+    treasury_fee_atomic: EXPECTED_FEE_ATOMIC.toString(),
+    remaining_budget_atomic: (
+      CAMPAIGN_BUDGET_ATOMIC - REWARD_ATOMIC
+    ).toString(),
+    duplicate_claim: "rejected",
+    reconciliation_status: "FINALIZED",
+    recovered_after_submission: "true",
+  };
+}
+
+function runDurableReconciliation(input: {
+  readonly signature: string;
+  readonly marketplaceConfig: Address;
+  readonly campaign: Address;
+  readonly campaignVault: Address;
+  readonly claim: Address;
+  readonly recipient: Address;
+  readonly contributorTokenAccount: Address;
+  readonly treasuryTokenAccount: Address;
+  readonly mint: Address;
+}): Record<string, unknown> {
+  const python =
+    process.env.QVET_PYTHON ??
+    path.join(process.cwd(), ".venv", "Scripts", "python.exe");
+  const result = spawnSync(
+    python,
+    [
+      "-m",
+      "scripts.solana.test_marketplace_reconciliation",
+      "--rpc-url",
+      RPC_URL,
+      "--signature",
+      input.signature,
+      "--program",
+      QVET_MARKETPLACE_PROGRAM_ADDRESS,
+      "--marketplace-config",
+      input.marketplaceConfig,
+      "--campaign",
+      input.campaign,
+      "--campaign-vault",
+      input.campaignVault,
+      "--claim",
+      input.claim,
+      "--recipient",
+      input.recipient,
+      "--contributor-token",
+      input.contributorTokenAccount,
+      "--treasury-token",
+      input.treasuryTokenAccount,
+      "--mint",
+      input.mint,
+      "--campaign-id",
+      CAMPAIGN_ID,
+      "--quote-id",
+      QUOTE_ID,
+      "--amount-atomic",
+      REWARD_ATOMIC.toString(),
+      "--budget-atomic",
+      CAMPAIGN_BUDGET_ATOMIC.toString(),
+    ],
+    {
+      cwd: process.cwd(),
+      encoding: "utf8",
+      stdio: "pipe",
+      windowsHide: true,
+    },
+  );
+  if (result.status !== 0) {
+    throw new Error(
+      `Durable reconciliation failed:\n${result.stdout}\n${result.stderr}`,
+    );
+  }
+  const parsed: unknown = JSON.parse(result.stdout.trim());
+  if (!isRecord(parsed)) {
+    throw new Error("Durable reconciliation returned a non-object payload");
+  }
+  return parsed;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function createAccountInstruction(input: {
+  readonly payer: KeyPairSigner;
+  readonly account: KeyPairSigner;
+  readonly lamports: bigint;
+  readonly space: bigint;
+  readonly owner: Address;
+}): LocalInstruction {
+  const data = new Uint8Array(52);
+  const view = new DataView(data.buffer);
+  view.setUint32(0, 0, true);
+  view.setBigUint64(4, input.lamports, true);
+  view.setBigUint64(12, input.space, true);
+  data.set(addressEncoder.encode(input.owner), 20);
+  return {
+    programAddress: SYSTEM_PROGRAM_ADDRESS,
+    accounts: [signerMeta(input.payer), signerMeta(input.account)],
+    data,
+  };
+}
+
+function initializeMintInstruction(input: {
+  readonly mint: Address;
+  readonly mintAuthority: Address;
+}): LocalInstruction {
+  const data = new Uint8Array(35);
+  data[0] = 20;
+  data[1] = TOKEN_DECIMALS;
+  data.set(addressEncoder.encode(input.mintAuthority), 2);
+  data[34] = 0;
+  return {
+    programAddress: TOKEN_PROGRAM_ADDRESS,
+    accounts: [{ address: input.mint, role: AccountRole.WRITABLE }],
+    data,
+  };
+}
+
+function createAssociatedTokenAccountInstruction(input: {
+  readonly payer: KeyPairSigner;
+  readonly tokenAccount: Address;
+  readonly owner: Address;
+  readonly mint: Address;
+}): LocalInstruction {
+  return {
+    programAddress: ASSOCIATED_TOKEN_PROGRAM_ADDRESS,
+    accounts: [
+      signerMeta(input.payer),
+      { address: input.tokenAccount, role: AccountRole.WRITABLE },
+      { address: input.owner, role: AccountRole.READONLY },
+      { address: input.mint, role: AccountRole.READONLY },
+      { address: SYSTEM_PROGRAM_ADDRESS, role: AccountRole.READONLY },
+      { address: TOKEN_PROGRAM_ADDRESS, role: AccountRole.READONLY },
+    ],
+    data: new Uint8Array([1]),
+  };
+}
+
+function mintToInstruction(input: {
+  readonly mint: Address;
+  readonly destination: Address;
+  readonly authority: KeyPairSigner;
+  readonly amountAtomic: bigint;
+}): LocalInstruction {
+  const data = new Uint8Array(9);
+  data[0] = 7;
+  new DataView(data.buffer).setBigUint64(1, input.amountAtomic, true);
+  return {
+    programAddress: TOKEN_PROGRAM_ADDRESS,
+    accounts: [
+      { address: input.mint, role: AccountRole.WRITABLE },
+      { address: input.destination, role: AccountRole.WRITABLE },
+      readonlySignerMeta(input.authority),
+    ],
+    data,
+  };
+}
+
+async function initializeMarketplaceInstruction(input: {
+  readonly admin: KeyPairSigner;
+  readonly settlementAuthority: Address;
+  readonly marketplaceConfig: Address;
+  readonly mint: Address;
+  readonly treasuryTokenAccount: Address;
+}): Promise<LocalInstruction> {
+  const data = new Uint8Array(10);
+  data.set(await discriminator("initialize_marketplace"), 0);
+  new DataView(data.buffer).setUint16(8, FEE_BPS, true);
+  return {
+    programAddress: QVET_MARKETPLACE_PROGRAM_ADDRESS,
+    accounts: [
+      { address: input.marketplaceConfig, role: AccountRole.WRITABLE },
+      signerMeta(input.admin),
+      { address: input.settlementAuthority, role: AccountRole.READONLY },
+      { address: input.mint, role: AccountRole.READONLY },
+      { address: input.treasuryTokenAccount, role: AccountRole.READONLY },
+      { address: SYSTEM_PROGRAM_ADDRESS, role: AccountRole.READONLY },
+    ],
+    data,
+  };
+}
+
+async function createCampaignInstruction(input: {
+  readonly sponsor: KeyPairSigner;
+  readonly marketplaceConfig: Address;
+  readonly campaign: Address;
+  readonly campaignVault: Address;
+  readonly mint: Address;
+  readonly sponsorTokenAccount: Address;
+}): Promise<LocalInstruction> {
+  const campaignId = new TextEncoder().encode(CAMPAIGN_ID);
+  const data = new Uint8Array(8 + 4 + campaignId.length + 8 + 8 + 8);
+  const view = new DataView(data.buffer);
+  let offset = 0;
+  data.set(await discriminator("create_campaign"), offset);
+  offset += 8;
+  view.setUint32(offset, campaignId.length, true);
+  offset += 4;
+  data.set(campaignId, offset);
+  offset += campaignId.length;
+  view.setBigUint64(offset, CAMPAIGN_BUDGET_ATOMIC, true);
+  offset += 8;
+  view.setBigUint64(offset, REWARD_ATOMIC, true);
+  offset += 8;
+  view.setBigInt64(offset, BigInt(3_600), true);
+  return {
+    programAddress: QVET_MARKETPLACE_PROGRAM_ADDRESS,
+    accounts: [
+      { address: input.marketplaceConfig, role: AccountRole.READONLY },
+      { address: input.campaign, role: AccountRole.WRITABLE },
+      { address: input.campaignVault, role: AccountRole.WRITABLE },
+      { address: input.mint, role: AccountRole.READONLY },
+      { address: input.sponsorTokenAccount, role: AccountRole.WRITABLE },
+      signerMeta(input.sponsor),
+      { address: TOKEN_PROGRAM_ADDRESS, role: AccountRole.READONLY },
+      { address: ASSOCIATED_TOKEN_PROGRAM_ADDRESS, role: AccountRole.READONLY },
+      { address: SYSTEM_PROGRAM_ADDRESS, role: AccountRole.READONLY },
+    ],
+    data,
+  };
+}
+
+async function discriminator(name: string): Promise<Uint8Array> {
+  return new Uint8Array(
+    await crypto.subtle.digest(
+      "SHA-256",
+      new TextEncoder().encode(`global:${name}`),
+    ),
+  ).slice(0, 8);
+}
+
+async function airdrop(
+  rpc: LocalRpc,
+  recipient: Address,
+  amount: bigint,
+): Promise<void> {
+  const signatureText = await rpc
+    .requestAirdrop(recipient, lamports(amount), { commitment: "confirmed" })
+    .send();
+  assertIsSignature(signatureText);
+  await waitForConfirmation(rpc, signatureText);
+}
+
+async function sendInstructions(
+  rpc: LocalRpc,
+  feePayer: KeyPairSigner,
+  instructions: readonly LocalInstruction[],
+): Promise<string> {
+  const latest = await rpc
+    .getLatestBlockhash({ commitment: "confirmed" })
+    .send();
+  const message = pipe(
+    createTransactionMessage({ version: 0 }),
+    (current) => setTransactionMessageFeePayerSigner(feePayer, current),
+    (current) =>
+      setTransactionMessageLifetimeUsingBlockhash(latest.value, current),
+    (current) => appendTransactionMessageInstructions(instructions, current),
+  );
+  const signed = await signTransactionMessageWithSigners(message);
+  const encoded = getBase64EncodedWireTransaction(signed);
+  const simulation = await rpc
+    .simulateTransaction(encoded, {
+      commitment: "confirmed",
+      encoding: "base64",
+      sigVerify: true,
+    })
+    .send();
+  if (simulation.value.err !== null) {
+    throw new Error(
+      `Local transaction simulation failed: ${JSON.stringify(simulation.value.err)}`,
+    );
+  }
+  const signatureText = await rpc
+    .sendTransaction(encoded, {
+      encoding: "base64",
+      preflightCommitment: "confirmed",
+      minContextSlot: latest.context.slot,
+    })
+    .send();
+  assertIsSignature(signatureText);
+  await waitForConfirmation(rpc, signatureText);
+  return signatureText;
+}
+
+async function waitForConfirmation(
+  rpc: LocalRpc,
+  signature: string,
+): Promise<void> {
+  assertIsSignature(signature);
+  let lastStatus: unknown = null;
+  for (let attempt = 0; attempt < 240; attempt += 1) {
+    const response = await rpc
+      .getSignatureStatuses([signature], { searchTransactionHistory: true })
+      .send();
+    const status = response.value[0];
+    lastStatus = status;
+    if (status?.err !== null && status?.err !== undefined) {
+      throw new Error(
+        `Local transaction failed: ${JSON.stringify(status.err)}`,
+      );
+    }
+    if (
+      status?.confirmationStatus === "confirmed" ||
+      status?.confirmationStatus === "finalized"
+    ) {
+      return;
+    }
+    await delay(250);
+  }
+  throw new Error(
+    `Local transaction confirmation timed out: ${formatRpcValue(lastStatus)}`,
+  );
+}
+
+async function tokenBalance(
+  rpc: LocalRpc,
+  tokenAccount: Address,
+): Promise<bigint> {
+  const response = await rpc
+    .getTokenAccountBalance(tokenAccount, { commitment: "confirmed" })
+    .send();
+  assert.equal(response.value.decimals, TOKEN_DECIMALS);
+  return BigInt(response.value.amount);
+}
+
+async function campaignRemainingBudget(
+  rpc: LocalRpc,
+  campaign: Address,
+): Promise<bigint> {
+  const response = await rpc
+    .getAccountInfo(campaign, { commitment: "confirmed", encoding: "base64" })
+    .send();
+  const account = response.value;
+  if (account === null) {
+    throw new Error("Campaign account was not found after settlement");
+  }
+  const payload = Buffer.from(account.data[0], "base64");
+  assert.ok(payload.byteLength >= 120);
+  return new DataView(
+    payload.buffer,
+    payload.byteOffset,
+    payload.byteLength,
+  ).getBigUint64(112, true);
+}
+
+function signerMeta(signer: KeyPairSigner): AccountSignerMeta {
+  return {
+    address: signer.address,
+    role: AccountRole.WRITABLE_SIGNER,
+    signer,
+  };
+}
+
+function readonlySignerMeta(signer: KeyPairSigner): AccountSignerMeta {
+  return {
+    address: signer.address,
+    role: AccountRole.READONLY_SIGNER,
+    signer,
+  };
+}
+
+function appendBounded(current: string, next: string): string {
+  return (current + next).slice(-65_536);
+}
+
+function formatRpcValue(value: unknown): string {
+  return JSON.stringify(value, (_key, field: unknown) =>
+    typeof field === "bigint" ? field.toString() : field,
+  );
+}
+
+function delay(milliseconds: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, milliseconds));
+}
+
+main().catch((error: unknown) => {
+  console.error(error instanceof Error ? error.stack : error);
+  process.exitCode = 1;
+});
