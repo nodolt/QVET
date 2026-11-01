@@ -6991,6 +6991,64 @@ h3 {
   color: #080a0d !important;
   width: 100%;
 }
+.autonomy-demo__funding {
+  display: grid;
+  gap: 0.55rem;
+  margin-bottom: 1rem;
+}
+.autonomy-demo__funding-wallets {
+  display: grid;
+  gap: 0.4rem;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.autonomy-demo__funding-wallets button {
+  align-items: center;
+  display: flex;
+  flex-direction: column;
+  font-size: 0.65rem;
+  gap: 0.3rem;
+  justify-content: center;
+  line-height: 1.1;
+  min-height: 2.75rem;
+  min-width: 0;
+  padding: 0.45rem 0.25rem;
+  text-align: center;
+}
+.autonomy-demo__funding-wallets button span {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.autonomy-demo__funding-wallets button:focus-visible {
+  outline: 2px solid #eeeae1;
+  outline-offset: 2px;
+}
+.autonomy-demo__funding-wallets button[data-wallet="phantom"] img {
+  filter: brightness(0) invert(1);
+}
+.autonomy-demo__funding-wallets
+  button[data-wallet="phantom"]:not(:disabled):hover
+  img,
+.autonomy-demo__funding-wallets
+  button[data-wallet="phantom"]:not(:disabled):focus-visible
+  img {
+  filter: none;
+}
+.autonomy-demo__funding-wallets
+  button[data-wallet="backpack"]:not(:disabled):hover
+  img,
+.autonomy-demo__funding-wallets
+  button[data-wallet="backpack"]:not(:disabled):focus-visible
+  img {
+  filter: brightness(0);
+}
+#demo-wallet-funding-note {
+  color: #8d96a3;
+  font-size: 0.72rem;
+  line-height: 1.4;
+  margin: 0;
+}
 .autonomy-demo__wallets {
   display: grid;
   gap: 0.5rem;

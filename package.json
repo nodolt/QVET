@@ -39,6 +39,7 @@
     "@react-three/fiber": "9.6.1",
     "@solana/kit": "^8.4.0",
     "@solana/kit-plugin-wallet": "^0.20.0",
+    "@wallet-standard/app": "1.1.1",
     "h3-js": "4.5.0",
     "maplibre-gl": "6.13.0",
     "next": "16.4.5",

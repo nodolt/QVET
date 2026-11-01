@@ -3,7 +3,11 @@
 import dynamic from "next/dynamic";
 import { useCallback, useMemo, useState } from "react";
 
-import { DemoMissionRail, type DemoState } from "./DemoMissionRail";
+import {
+  DemoMissionRail,
+  type DemoState,
+  type FundingMethod,
+} from "./DemoMissionRail";
 import { DemoTimeline } from "./DemoTimeline";
 import { SystemReplayMap } from "./SystemReplayMap";
 import {
@@ -88,9 +92,10 @@ export function SystemExperience({
   const [selectedCells, setSelectedCells] = useState<ReadonlySet<string>>(
     () => new Set(RIDE_COVERAGE_ZONES.map((zone) => zone.cell)),
   );
+  const [funding, setFunding] = useState<FundingMethod | null>(null);
   const toggleCell = useCallback(
     (cell: string) => {
-      if (demoState !== "BASELINE") return;
+      if (demoState !== "BASELINE" || funding !== null) return;
       setSelectedCells((current) => {
         const next = new Set(current);
         if (next.has(cell)) next.delete(cell);
@@ -98,7 +103,7 @@ export function SystemExperience({
         return next;
       });
     },
-    [demoState],
+    [demoState, funding],
   );
   const activeRadarFrame = missionBundle.radar_frames.reduce(
     (nearest, frame) =>
@@ -256,7 +261,7 @@ export function SystemExperience({
               <CampaignPlannerMap
                 selectedCells={selectedCells}
                 onToggleCell={toggleCell}
-                disabled={demoState !== "BASELINE"}
+                disabled={demoState !== "BASELINE" || funding !== null}
               />
               <div className="autonomy-campaign-stage__summary">
                 <span>City coverage</span>
@@ -270,6 +275,8 @@ export function SystemExperience({
           state={demoState}
           showPlanner={systemMode === "campaign"}
           selectedCells={selectedCells}
+          funding={funding}
+          onFundingChange={setFunding}
           onToggleCell={toggleCell}
           onSelectCells={setSelectedCells}
           onFund={fundCampaign}

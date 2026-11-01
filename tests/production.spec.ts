@@ -1382,7 +1382,7 @@ test.describe("autonomy unified demo", () => {
     await expect(page.getByText("100%", { exact: true })).toBeVisible();
     await settle.click();
     const duplicate = page.getByRole("button", {
-      name: "Test replay protection",
+      name: "Verify replay protection",
     });
     await expect(duplicate).toBeVisible();
     await duplicate.click();
@@ -1554,7 +1554,7 @@ test.describe("autonomy unified demo", () => {
     expect(optionText.length).toBeLessThanOrEqual(25);
     expect(optionText.join(" ")).not.toMatch(/[\u10a0-\u10ff]|áƒ/i);
     await expect(
-      page.getByRole("button", { name: "Solana devnet" }),
+      page.getByRole("button", { name: "Solana", exact: true }),
     ).toHaveCount(0);
   });
 });

@@ -1,7 +1,8 @@
 "use client";
 
 import { address } from "@solana/kit";
-import { useMemo, useState } from "react";
+import Image from "next/image";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { formatUsdcAtomic, parseUsdcAtomic } from "@/lib/autonomy/format";
 import {
@@ -25,6 +26,11 @@ import {
   quoteCoverageSelection,
 } from "./campaign-pricing";
 import {
+  connectFundingWallet,
+  FUNDING_WALLETS,
+  type FundingWallet,
+} from "./funding-wallets";
+import {
   CITY_EARNING_ZONES,
   coverageZoneDescriptor,
   coverageZoneLabel,
@@ -40,11 +46,15 @@ export type DemoState =
   | "REWARD_QUOTED"
   | "SETTLED";
 
+export type FundingMethod = "direct" | FundingWallet;
+
 interface DemoMissionRailProps {
   bundle: DemoBundle;
   state: DemoState;
   showPlanner: boolean;
   selectedCells: ReadonlySet<string>;
+  funding: FundingMethod | null;
+  onFundingChange: (method: FundingMethod | null) => void;
   onToggleCell: (cell: string) => void;
   onSelectCells: (cells: ReadonlySet<string>) => void;
   onFund: () => void;
@@ -53,8 +63,8 @@ interface DemoMissionRailProps {
 
 type ClusterMode = "demo" | "devnet";
 const CLUSTER_MODES: readonly { value: ClusterMode; label: string }[] = [
-  { value: "demo", label: "Demo escrow" },
-  { value: "devnet", label: "Solana devnet" },
+  { value: "demo", label: "Campaign escrow" },
+  { value: "devnet", label: "Solana" },
 ];
 
 const DEVNET_CONFIGURED = Boolean(
@@ -81,7 +91,7 @@ const STATE_LABELS: Readonly<Record<DemoState, string>> = {
 const STATE_GUIDANCE: Readonly<Record<DemoState, string>> = {
   BASELINE: "Fund the selected coverage before replaying the capture.",
   MISSION_FUNDED: "Play the capture to produce the requested world update.",
-  REPLAYING: "The fixture is updating movement and spatial state.",
+  REPLAYING: "The capture is updating movement and spatial state.",
   WORLD_UPDATED: "The new world version is preparing a reward quote.",
   REWARD_QUOTED: "Review the result, then settle the accepted contribution.",
   SETTLED: "The contribution settled once and replay protection is active.",
@@ -92,6 +102,8 @@ export function DemoMissionRail({
   state,
   showPlanner,
   selectedCells,
+  funding,
+  onFundingChange,
   onToggleCell,
   onSelectCells,
   onFund,
@@ -106,7 +118,11 @@ export function DemoMissionRail({
     useState<PreparedMarketplaceSettlement | null>(null);
   const [signature, setSignature] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
+  const [unavailableWallet, setUnavailableWallet] =
+    useState<FundingWallet | null>(null);
   const [busy, setBusy] = useState(false);
+  const fundingRequest = useRef<AbortController | null>(null);
+  useEffect(() => () => fundingRequest.current?.abort(), []);
   const [urgencyLayer, setUrgencyLayer] = useState(0);
   const [budgetInput, setBudgetInput] = useState(() =>
     formatUsdcAtomic(bundle.mission_and_reward.mission.budget_atomic),
@@ -122,6 +138,13 @@ export function DemoMissionRail({
   );
   const overBudget =
     budgetAtomic === null || selectedQuoteAtomic > budgetAtomic;
+  const editingLocked = state !== "BASELINE" || funding !== null;
+  const fundingDisabled =
+    editingLocked ||
+    selectedCells.size === 0 ||
+    overBudget ||
+    budgetAtomic === 0 ||
+    busy;
   const urgentZones = useMemo(() => orderedUrgentZones(), []);
   const addableZones = useMemo(
     () =>
@@ -141,11 +164,40 @@ export function DemoMissionRail({
     );
   };
 
-  const fundCampaign = async () => {
-    if (budgetAtomic === null || budgetAtomic <= 0 || overBudget) return;
-    setBusy(true);
+  const fundCampaign = async (method: FundingMethod) => {
+    if (fundingDisabled || budgetAtomic === null || fundingRequest.current) {
+      return;
+    }
     setStatus(null);
+    setUnavailableWallet(null);
+
+    const request = new AbortController();
+    fundingRequest.current = request;
+    onFundingChange(method);
+    let walletStatus: string | null = null;
     try {
+      if (method !== "direct") {
+        try {
+          const connection = await connectFundingWallet(method);
+          if (request.signal.aborted) return;
+          if (connection === "unavailable") {
+            setUnavailableWallet(method);
+            return;
+          }
+          walletStatus =
+            connection === "connected"
+              ? `${method.name} connected.`
+              : `${method.name} prompt closed.`;
+        } catch {
+          if (!request.signal.aborted) {
+            setStatus(
+              `${method.name} connection failed. Retry or fund directly.`,
+            );
+          }
+          return;
+        }
+      }
+      if (request.signal.aborted) return;
       const nextSession = await createAutonomyMarketplaceSession({
         campaignId: bundle.mission_and_reward.mission.campaign_id,
         budgetAtomic: BigInt(budgetAtomic),
@@ -154,16 +206,25 @@ export function DemoMissionRail({
         ),
         quoteId: bundle.mission_and_reward.reward_quote.reward_quote_id,
       });
+      if (request.signal.aborted) return;
       setSession(nextSession);
+      if (walletStatus) {
+        setMode("demo");
+        setPrepared(null);
+        setSignature(null);
+        setStatus(`${walletStatus} Campaign escrow funded.`);
+      }
       onFund();
     } catch (error: unknown) {
+      if (request.signal.aborted) return;
       setStatus(
         error instanceof Error
           ? error.message
           : "Marketplace model failed to initialize",
       );
     } finally {
-      setBusy(false);
+      fundingRequest.current = null;
+      if (!request.signal.aborted) onFundingChange(null);
     }
   };
 
@@ -178,7 +239,7 @@ export function DemoMissionRail({
     }
   };
 
-  const settleMock = async () => {
+  const settleCampaign = async () => {
     if (!session) return;
     setBusy(true);
     const quote = bundle.mission_and_reward.reward_quote;
@@ -198,7 +259,7 @@ export function DemoMissionRail({
       return;
     }
     setSignature(result.receipt?.transaction_signature ?? null);
-    setStatus("Demo settlement confirmed and the claim is now locked.");
+    setStatus("Settlement confirmed and the claim is now locked.");
     onSettled();
   };
 
@@ -303,7 +364,7 @@ export function DemoMissionRail({
             {urgencyLayer === 0 ? (
               <button
                 type="button"
-                disabled={state !== "BASELINE"}
+                disabled={editingLocked}
                 onClick={() => applyUrgencyLayer(1)}
               >
                 Select most urgent
@@ -313,7 +374,7 @@ export function DemoMissionRail({
                 <button
                   type="button"
                   aria-label="Remove one urgency layer"
-                  disabled={state !== "BASELINE" || urgencyLayer === 0}
+                  disabled={editingLocked || urgencyLayer === 0}
                   onClick={() => applyUrgencyLayer(urgencyLayer - 1)}
                 >
                   -
@@ -325,9 +386,7 @@ export function DemoMissionRail({
                 <button
                   type="button"
                   aria-label="Add one urgency layer"
-                  disabled={
-                    state !== "BASELINE" || urgencyLayer >= maxUrgencyLayer
-                  }
+                  disabled={editingLocked || urgencyLayer >= maxUrgencyLayer}
                   onClick={() => applyUrgencyLayer(urgencyLayer + 1)}
                 >
                   +
@@ -336,7 +395,7 @@ export function DemoMissionRail({
             )}
             <button
               type="button"
-              disabled={state !== "BASELINE"}
+              disabled={editingLocked}
               onClick={() => applyUrgencyLayer(0)}
             >
               Reset
@@ -346,7 +405,7 @@ export function DemoMissionRail({
             <span>Add a coverage area</span>
             <select
               defaultValue=""
-              disabled={state !== "BASELINE" || addableZones.length === 0}
+              disabled={editingLocked || addableZones.length === 0}
               onChange={(event) => {
                 onToggleCell(event.currentTarget.value);
                 event.currentTarget.value = "";
@@ -365,12 +424,12 @@ export function DemoMissionRail({
           <label className="autonomy-campaign-planner__budget">
             <span>
               Escrow budget
-              <small>Editable demo allocation in USDC</small>
+              <small>USDC allocation</small>
             </span>
             <b aria-hidden="true">$</b>
             <input
               aria-label="Escrow budget in USDC"
-              disabled={state !== "BASELINE"}
+              disabled={editingLocked}
               inputMode="decimal"
               onChange={(event) => setBudgetInput(event.target.value)}
               spellCheck={false}
@@ -388,7 +447,7 @@ export function DemoMissionRail({
                 <li key={zone.cell}>
                   <button
                     type="button"
-                    disabled={state !== "BASELINE"}
+                    disabled={editingLocked}
                     onClick={() => onToggleCell(zone.cell)}
                   >
                     <span>
@@ -430,6 +489,66 @@ export function DemoMissionRail({
           </dl>
         </div>
       )}
+      {state === "BASELINE" && (
+        <div className="autonomy-demo__funding">
+          <button
+            type="button"
+            className="autonomy-demo__primary"
+            disabled={fundingDisabled}
+            onClick={() => void fundCampaign("direct")}
+          >
+            {funding === "direct"
+              ? "Funding escrow..."
+              : selectedCells.size === 0
+                ? "Select coverage cells"
+                : overBudget
+                  ? "Selection exceeds escrow"
+                  : `Fund ${selectedCells.size}-cell coverage request`}
+          </button>
+          <div
+            className="autonomy-demo__funding-wallets"
+            role="group"
+            aria-label="Funding wallets"
+            aria-describedby="demo-wallet-funding-note"
+          >
+            {FUNDING_WALLETS.map((option) => (
+              <button
+                key={option.id}
+                type="button"
+                data-wallet={option.id}
+                aria-label={`Fund with ${option.name}`}
+                disabled={fundingDisabled}
+                onClick={() => void fundCampaign(option)}
+              >
+                <Image
+                  src={`/media/autonomy/wallets/${option.id}.svg`}
+                  alt=""
+                  width={22}
+                  height={22}
+                  unoptimized
+                />
+                <span>{option.name}</span>
+              </button>
+            ))}
+          </div>
+          <p id="demo-wallet-funding-note" role="status">
+            {funding && funding !== "direct"
+              ? `Waiting for ${funding.name}...`
+              : unavailableWallet
+                ? `Install ${unavailableWallet.name} to continue, or fund the campaign directly.`
+                : "Approve or close the wallet prompt to fund the campaign."}
+          </p>
+          {unavailableWallet && (
+            <a
+              href={unavailableWallet.installUrl}
+              target="_blank"
+              rel="noreferrer"
+            >
+              Get {unavailableWallet.name}
+            </a>
+          )}
+        </div>
+      )}
       {DEVNET_CONFIGURED ? (
         <div
           className="autonomy-demo__cluster-toggle"
@@ -439,6 +558,7 @@ export function DemoMissionRail({
             <button
               type="button"
               key={cluster.value}
+              disabled={funding !== null}
               className={mode === cluster.value ? "is-active" : undefined}
               onClick={() => {
                 setMode(cluster.value);
@@ -455,7 +575,7 @@ export function DemoMissionRail({
       ) : (
         <div className="autonomy-demo__cluster-summary">
           <span>Settlement mode</span>
-          <strong>Deterministic demo escrow</strong>
+          <strong>Campaign escrow</strong>
         </div>
       )}
       <dl className="autonomy-demo__ledger">
@@ -508,29 +628,6 @@ export function DemoMissionRail({
         </div>
       </dl>
 
-      {state === "BASELINE" && (
-        <button
-          type="button"
-          className="autonomy-demo__primary"
-          disabled={
-            selectedCells.size === 0 ||
-            overBudget ||
-            budgetAtomic === null ||
-            budgetAtomic === 0 ||
-            busy
-          }
-          onClick={fundCampaign}
-        >
-          {busy
-            ? "Funding escrow..."
-            : selectedCells.size === 0
-              ? "Select coverage cells"
-              : overBudget
-                ? "Selection exceeds escrow"
-                : `Fund ${selectedCells.size}-cell coverage request`}
-        </button>
-      )}
-
       {mode === "devnet" && (
         <div className="autonomy-demo__wallets">
           {wallet.connected ? (
@@ -547,7 +644,7 @@ export function DemoMissionRail({
             ))
           ) : (
             <small>
-              Install Phantom or Solflare to sign Devnet transactions.
+              Install Phantom or Solflare to sign Solana transactions.
             </small>
           )}
         </div>
@@ -558,7 +655,7 @@ export function DemoMissionRail({
           type="button"
           className="autonomy-demo__primary"
           disabled={busy}
-          onClick={settleMock}
+          onClick={settleCampaign}
         >
           {busy ? "Settling reward..." : "Settle reward"}
         </button>
@@ -569,7 +666,7 @@ export function DemoMissionRail({
           className="autonomy-demo__primary"
           onClick={prepareDevnet}
         >
-          Review Devnet Settlement
+          Review Solana Settlement
         </button>
       )}
       {prepared && state !== "SETTLED" && (
@@ -585,16 +682,16 @@ export function DemoMissionRail({
             disabled={busy}
             onClick={sendDevnet}
           >
-            {busy ? "Awaiting confirmation..." : "Confirm Devnet Settlement"}
+            {busy ? "Awaiting confirmation..." : "Confirm Solana Settlement"}
           </button>
         </>
       )}
       {state === "SETTLED" && (
         <button
           type="button"
-          onClick={mode === "demo" ? settleMock : sendDevnet}
+          onClick={mode === "demo" ? settleCampaign : sendDevnet}
         >
-          Test replay protection
+          Verify replay protection
         </button>
       )}
       {signature && mode === "devnet" && (
