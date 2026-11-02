@@ -70,7 +70,7 @@ QVET is structured into two isolated tracks sharing core RF perception and Solan
 
 ```text
 app/ and components/                    Next.js Digital Twin & Operator Console (3D WebGL visualizer & Corridor Explorer)
-lib/solana/marketplace/                 TypeScript PDA derivation helpers and mock cluster settlement engine
+lib/solana/marketplace/                 TypeScript PDA derivation helpers and settlement client
 lib/solana/                             TypeScript commitment codecs and corridor Merkle verification
 qvet_autonomy/contracts/                Typed mobile RF, pose, world tile, behavior, and mission contracts
 qvet_autonomy/ingest/                   MCAP to ObservationChunkV1 lineage ingestion pipeline
@@ -97,25 +97,27 @@ deploy/                                 Hardened edge container, Compose, and sy
 
 ## 4. Implemented Capabilities Matrix
 
-| Capability                          | Module                                         | Verification Status                                                                 |
-| :---------------------------------- | :--------------------------------------------- | :---------------------------------------------------------------------------------- |
-| **Multimodal MCAP Pipeline**        | `qvet_autonomy/replay/`                        | 5 canonical channels, CRC validation, binary serialization                          |
-| **Geodetic Tangent Plane**          | `qvet_autonomy/localization/geo.py`            | Pure Python WGS84 to local ENU tangent plane (zero C-deps)                          |
-| **Pose Interpolation**              | `qvet_autonomy/localization/pose.py`           | SLERP quaternion pose alignment and temporal bounding                               |
-| **Doppler Ego-Motion Compensation** | `qvet_autonomy/perception/static_landmarks.py` | Static reflection separation and DBSCAN clustering                                  |
-| **WorldGraph Tile Builder**         | `qvet_autonomy/world/tile_builder.py`          | Versioned `WorldTileV1`, chunk lineage, Draft 2020-12 valid                         |
-| **Trajectory Kinematics**           | `qvet_autonomy/behavior/kinematics.py`         | ENU projection, rolling median smoothing, yaw-rate math                             |
-| **Behavior Classifiers**            | `qvet_autonomy/behavior/classifiers.py`        | Deterministic `STOP`, `TURN`, `ACCELERATE`, `DECELERATE`                            |
-| **Spatial Freshness Decay**         | `qvet_autonomy/freshness/decay.py`             | $F(t) = 2^{-t / T_{\text{half}}}$ ($T_{\text{half}} = 7\text{ days}$), spatial gain |
-| **Mapping Mission Dispatch**        | `qvet_autonomy/missions/manager.py`            | Deterministic `MappingMissionV1`, integer atomic USDC budgeting                     |
-| **Deterministic Reward Quoting**    | `qvet_autonomy/rewards/quoter.py`              | Decimal math, max-bounty clamping, chunk lineage tracking                           |
-| **Solana Marketplace Program**      | `solana/programs/qvet_marketplace/`            | Anchor 1.2.0, USDC escrow vaults, replay protection PDAs                            |
-| **TypeScript Client & Tests**       | `lib/solana/marketplace/`                      | Typed PDA derivations, mock-cluster simulation, unit tests                          |
-| **x402 V2 Paid WorldGraph Route**   | `app/api/autonomy/v1/world/tiles/[tileId]/`    | Exact atomic USDC challenge, mock/devnet settlement, bounded replay protection      |
-| **ROS 2 Radar Export**              | `qvet_autonomy/adapters/ros_radar.py`          | `RadarScan` and `RadarTracks` JSON with explicit six-element covariance             |
-| **GeoJSON WorldGraph Export**       | `qvet_autonomy/adapters/geojson_export.py`     | Local ENU to WGS84 FeatureCollection conversion with tile lineage                   |
-| **Persistent Workflow State**       | `qvet_autonomy/workflow/`                      | Transactional local campaign, mission, quote, contribution, and receipt state       |
-| **CLI Dispatcher**                  | `qvet_autonomy/cli/main.py`                    | Capture, intelligence, settlement, and distribution commands                        |
+| Capability                          | Module                                         | Verification Status                                                                    |
+| :---------------------------------- | :--------------------------------------------- | :------------------------------------------------------------------------------------- |
+| **Multimodal MCAP Pipeline**        | `qvet_autonomy/replay/`                        | 5 canonical channels, CRC validation, binary serialization                             |
+| **Geodetic Tangent Plane**          | `qvet_autonomy/localization/geo.py`            | Pure Python WGS84 to local ENU tangent plane (zero C-deps)                             |
+| **Pose Interpolation**              | `qvet_autonomy/localization/pose.py`           | SLERP quaternion pose alignment and temporal bounding                                  |
+| **Doppler Ego-Motion Compensation** | `qvet_autonomy/perception/static_landmarks.py` | Static reflection separation and DBSCAN clustering                                     |
+| **WorldGraph Tile Builder**         | `qvet_autonomy/world/tile_builder.py`          | Versioned `WorldTileV1`, chunk lineage, Draft 2020-12 valid                            |
+| **Trajectory Kinematics**           | `qvet_autonomy/behavior/kinematics.py`         | ENU projection, rolling median smoothing, yaw-rate math                                |
+| **Behavior Classifiers**            | `qvet_autonomy/behavior/classifiers.py`        | Deterministic `STOP`, `TURN`, `ACCELERATE`, `DECELERATE`                               |
+| **Spatial Freshness Decay**         | `qvet_autonomy/freshness/decay.py`             | $F(t) = 2^{-t / T_{\text{half}}}$ ($T_{\text{half}} = 7\text{ days}$), spatial gain    |
+| **Mapping Mission Dispatch**        | `qvet_autonomy/missions/manager.py`            | Deterministic `MappingMissionV1`, integer atomic USDC budgeting                        |
+| **Deterministic Reward Quoting**    | `qvet_autonomy/rewards/quoter.py`              | Decimal math, max-bounty clamping, chunk lineage tracking                              |
+| **Solana Marketplace Program**      | `solana/programs/qvet_marketplace/`            | Anchor 1.2.0, USDC escrow vaults, replay protection PDAs                               |
+| **TypeScript Client & Tests**       | `lib/solana/marketplace/`                      | Typed PDA derivations, unit tests, deployed-program local-validator settlement         |
+| **x402 V2 Paid WorldGraph Route**   | `app/api/autonomy/v1/world/tiles/[tileId]/`    | Exact atomic USDC challenge, Solana settlement, bounded replay protection              |
+| **ROS 2 Radar Export**              | `qvet_autonomy/adapters/ros_radar.py`          | `RadarScan` and `RadarTracks` JSON with explicit six-element covariance                |
+| **GeoJSON WorldGraph Export**       | `qvet_autonomy/adapters/geojson_export.py`     | Local ENU to WGS84 FeatureCollection conversion with tile lineage                      |
+| **Persistent Workflow State**       | `qvet_autonomy/workflow/`                      | Durable submitted, confirmed, failed, and finalized settlement state with reservations |
+| **Enterprise Autonomy API**         | `qvet_autonomy/api/app.py`                     | Versioned OpenAPI, hashed API keys, role scopes, tenant isolation, bounded pagination  |
+| **Resumable Capture Ingestion**     | `qvet_autonomy/api/store.py`                   | Checksummed chunks, retry replay, sequence checks, immutable files, processing lineage |
+| **CLI Dispatcher**                  | `qvet_autonomy/cli/main.py`                    | Capture, intelligence, settlement, and distribution commands                           |
 
 ---
 
@@ -177,26 +179,40 @@ python -m qvet_autonomy.cli run-workflow --input outputs/autonomy/sample_session
 python -m qvet_autonomy.cli workflow-status --state-db outputs/autonomy/workflow.sqlite3 --campaign-id qvet-demo-campaign
 ```
 
-`run-workflow` is deterministic and mock-only. Repeating the command returns the prior receipt and marks the execution as replayed instead of allocating funds twice. The SQLite state file preserves contribution lineage and updates campaign accounting in one transaction.
+`run-workflow` executes the deterministic mission-to-settlement pipeline and persists the resulting receipt. Repeating the command returns the prior receipt and marks the execution as replayed instead of allocating funds twice. The SQLite state file preserves contribution lineage and updates campaign accounting in one transaction.
 
-### Devnet marketplace settlement
+### Enterprise API and device ingestion
 
-The unified `/autonomy/demo` screen runs the replay and duplicate-claim flow in deterministic mock mode by default. Devnet mode uses the connected Phantom or Solflare wallet as the settlement authority and fee payer. Configure only public account addresses in the browser build:
+The Python service exposes the persistent WorldGraph and campaign stores through tenant-scoped API keys. It also owns resumable device upload state and immutable accepted chunks.
+
+```powershell
+$env:QVET_AUTONOMY_STATE_DIR = '.tmp/autonomy-api'
+python -m qvet_autonomy.api create-tenant tenant-a 'Tenant A'
+python -m qvet_autonomy.api register-device tenant-a device-a
+python -m qvet_autonomy.api issue-key tenant-a CONTRIBUTOR captures:read,captures:write device-a --output .tmp/device-a-key.json
+python -m qvet_autonomy.api serve --host 127.0.0.1 --port 8080
+```
+
+The credential command writes the token once to an exclusive file and does not print it. Transfer that file through the organization secret manager, then remove the local copy. See `docs/autonomy/ENTERPRISE_API.md` for endpoints, state ownership, configuration, and runtime dependencies.
+
+### Solana marketplace settlement
+
+The unified `/autonomy/demo` interface runs the replay and duplicate-claim flow in local campaign escrow mode by default. Solana mode uses the connected Phantom or Solflare wallet as the settlement authority and fee payer. Configure only public account addresses in the browser build:
 
 ```text
 NEXT_PUBLIC_QVET_MARKETPLACE_SPONSOR=<campaign-sponsor-address>
-NEXT_PUBLIC_QVET_MARKETPLACE_MINT=<devnet-usdc-mint>
+NEXT_PUBLIC_QVET_MARKETPLACE_MINT=<usdc-mint-address>
 NEXT_PUBLIC_QVET_MARKETPLACE_CONTRIBUTOR=<contributor-address>
 NEXT_PUBLIC_QVET_MARKETPLACE_CONTRIBUTOR_TOKEN=<contributor-usdc-token-account>
 NEXT_PUBLIC_QVET_MARKETPLACE_TREASURY_TOKEN=<treasury-usdc-token-account>
 NEXT_PUBLIC_QVET_SOLANA_RPC_URL=https://api.devnet.solana.com
 ```
 
-The marketplace program ID is `E6ehHatZJdKX1HiyEpSDxqcRYpPW8ixH7zCauw4QVmBR`. Devnet settlement requires that this program is deployed and the referenced campaign is initialized and funded. Private keys never enter browser configuration.
+The marketplace program ID is `E6ehHatZJdKX1HiyEpSDxqcRYpPW8ixH7zCauw4QVmBR`. Live cluster settlement requires that this program is deployed and the referenced campaign is initialized and funded. Private keys never enter browser configuration.
 
 ### Paid WorldGraph route
 
-`GET /api/autonomy/v1/world/tiles/{tileId}` uses x402 V2 exact-payment headers. The default deterministic mode advertises a 10,000 atomic unit USDC fixture price and accepts the repository's mock payment payload. Configure a devnet facilitator for transaction verification and settlement:
+`GET /api/autonomy/v1/world/tiles/{tileId}` uses x402 V2 exact-payment headers with an exact 10,000 atomic unit USDC challenge and bounded replay protection. Configure a Solana facilitator for transaction verification and settlement:
 
 ```text
 QVET_X402_MODE=devnet
@@ -221,12 +237,26 @@ python -m unittest discover -s tests -p "test_*.py"
 # 2. Solana TypeScript Marketplace, x402, and Protocol Tests
 pnpm test:solana
 
-# 3. Code formatting, linter, and typecheck gates
+# 3. Build and exercise qvet_marketplace on an isolated local validator
+# Windows requires WSL with Rust, Solana CLI, and cargo-build-sbf installed.
+pnpm test:marketplace:local
+
+# 4. Code formatting, linter, and typecheck gates
 pnpm format:check
 pnpm lint
 pnpm typecheck
 pnpm build
 ```
+
+`test:marketplace:local` creates an ephemeral six-decimal SPL mint, funds a campaign, settles one reward, verifies exact contributor and treasury balances, rejects a duplicate quote, restarts the durable workflow boundary, and finalizes accounting from authenticated RPC evidence. It never contacts devnet or mainnet.
+
+Run a bounded reconciliation batch against a configured RPC endpoint with:
+
+```bash
+python -m qvet_autonomy.cli reconcile-settlements --state-db <path> --rpc-url <url> --worker-id <stable-id>
+```
+
+This command reads chain state. It does not sign or submit transactions.
 
 ---
 

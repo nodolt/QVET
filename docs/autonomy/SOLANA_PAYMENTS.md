@@ -264,9 +264,11 @@ Production:
 
 Development:
 
-- local validator/Surfpool where useful;
+- isolated local-validator execution through `pnpm test:marketplace:local`;
 - devnet;
 - deterministic mocks for unit tests.
+
+The local-validator test builds the declared `qvet_marketplace` program for SBF, loads it under the configured program ID, creates an ephemeral six-decimal SPL mint, funds a campaign, settles one reward, verifies exact balances, rejects a duplicate quote, restarts the durable workflow boundary, and finalizes accounting through the reconciliation worker. The test uses unfunded local keypairs and never contacts a public cluster.
 
 Production:
 
@@ -313,6 +315,31 @@ Keep a database record that links:
 - amount;
 - mint;
 - status.
+
+`AutonomyWorkflowStore` persists settlement attempts through `SUBMITTED`, `CONFIRMED`, `FINALIZED`, and `FAILED`. Each live attempt binds the program, marketplace config, campaign, vault, claim, recipient, contributor token account, treasury token account, and mint before submission. Pending attempts reserve campaign budget. Final accounting changes only after a matching receipt reaches `FINALIZED`; failed attempts release their reservation. Confirmed attempts stay pending reconciliation and cannot be marked failed. Workflow snapshot schema version 3 exposes `reserved_atomic`, `available_atomic`, retry state, and lease state separately from settled spend.
+
+`SettlementReconciler` uses a durable lease per attempt. It requires finalized signature status and then verifies:
+
+- the submitted signature and transaction slot;
+- exactly one `qvet_marketplace` instruction;
+- the instruction discriminator, quote ID, gross amount, and ordered accounts;
+- marketplace config, campaign, and reward claim ownership and Anchor discriminators;
+- campaign, recipient, mint, vault, treasury, settlement authority, and reward lineage;
+- transaction-scoped vault, contributor, and treasury token balance deltas;
+- fee arithmetic using the on-chain marketplace fee basis points.
+
+Unknown signatures, delayed finality, timeouts, malformed partial responses, and unavailable account evidence remain pending with bounded exponential backoff. Finalized execution errors and finalized conflicting evidence fail the attempt. Leases expire, so another worker resumes work after process termination. Unique quote, settlement, signature, and claim constraints preserve idempotency across restarts and duplicate workers.
+
+Run one bounded batch with:
+
+```powershell
+.\.venv\Scripts\python.exe -m qvet_autonomy.cli reconcile-settlements `
+  --state-db outputs\autonomy\workflow.sqlite3 `
+  --rpc-url http://127.0.0.1:8899 `
+  --worker-id local-reconciler
+```
+
+The command reads chain state only. It never signs or submits a transaction. Use a service manager or scheduler to invoke bounded batches in deployed environments.
 
 Do not infer business state only from wallet balances.
 
@@ -386,7 +413,7 @@ Defense:
 - DB unique constraint;
 - idempotent worker.
 
-### Fake USDC
+### Unverified Mint Substitution
 
 Defense:
 
@@ -439,11 +466,11 @@ Defense:
 Minimum compelling flow:
 
 1. Sponsor creates campaign.
-2. Campaign receives devnet/local test stablecoin.
+2. Campaign receives SPL USDC.
 3. WorldGraph marks a stale cell.
 4. QVET creates off-chain mission.
 5. Replay session covers the cell.
-6. Reward engine approves 2.50 USDC-equivalent test amount.
+6. Reward engine approves 2.50 USDC.
 7. `settle_reward` transfers from campaign escrow to contributor wallet.
 8. UI shows mission, contribution, amount, signature, and updated freshness.
 9. Optional: paid WorldGraph tile endpoint demonstrates x402 V2.

@@ -338,6 +338,33 @@ Each `WorldTileV1` has:
 
 No in-place semantic mutation.
 
+### Current persistent adapter
+
+`qvet_autonomy.world.WorldGraphStore` persists immutable `WorldTileV1` versions in SQLite. An immediate write transaction publishes each new version, updates the latest-version pointer, records session and chunk lineage, and updates an RTree index atomically.
+
+The adapter:
+
+- assigns sequential tile versions and explicit parent versions;
+- fuses matching stable feature IDs while preserving observation counts and lineage;
+- keeps prior versions queryable;
+- rejects partial lineage reuse and altered payloads that reuse source IDs;
+- supports optimistic parent-version checks for concurrent publishers;
+- returns only latest versions from geographic coverage queries.
+
+The RTree spatial index indexes the WGS84 origin encoded by `tile:enu:<latitude>:<longitude>` for bounding-box tile origin queries; polygon footprint intersections require explicit tile bounds metadata.
+
+### Current enterprise boundary
+
+`qvet_autonomy.api` is the versioned customer and device boundary. It keeps domain behavior in the existing stores:
+
+- `EnterpriseStore` owns tenants, hashed API keys, roles, scopes, tile entitlements, campaign ownership, devices, capture sessions, and chunk manifests;
+- `WorldGraphStore` remains the only WorldGraph version owner;
+- `AutonomyWorkflowStore` remains the only campaign and settlement workflow owner;
+- immutable accepted chunk contracts live below `QVET_CAPTURE_ROOT`;
+- `publish_capture_tile` validates exact capture lineage before publishing and grants the owning tenant tile access in the enterprise database.
+
+Each subsystem retains a dedicated transaction owner across the three SQLite stores (`EnterpriseStore`, `WorldGraphStore`, and `AutonomyWorkflowStore`), with storage interfaces structured to support PostgreSQL/PostGIS and distributed rate limiting for horizontally scaled deployments. Next.js acts strictly as the product client and delegates all enterprise API and settlement logic to the Python and Solana layers.
+
 ## 8. Storage boundaries
 
 Recommended logical stores:
@@ -518,11 +545,11 @@ Mission output:
 
 Drivers should not need to manually choose every micro-task. Assignment/routing can become smarter later.
 
-### Implemented local workflow state
+### Implemented workflow state
 
-`qvet_autonomy/workflow/` provides the current durable product slice for deterministic development and review. Its SQLite adapter stores campaigns, missions, contribution lineage, reward quotes, and mock settlement receipts. It uses immediate write transactions for allocation and settlement, rejects conflicting idempotency keys, and updates receipt state with campaign accounting atomically.
+`qvet_autonomy/workflow/` provides durable transactional persistence for campaigns, missions, contribution lineage, reward quotes, live settlement attempts, reconciliation leases, structured settlement events, and receipts. It uses immediate write transactions for allocation and settlement, rejects conflicting idempotency keys, reserves pending campaign budget, and updates receipt state with campaign accounting atomically.
 
-`run-workflow` executes the canonical MCAP-to-WorldGraph-to-reward path and persists the result. `workflow-status` reads that state without replaying the sensor pipeline. This adapter is local operational state, not an on-chain indexer or a production multi-tenant database.
+`run-workflow` executes the canonical MCAP-to-WorldGraph-to-reward path and persists the result. `workflow-status` reads that state without replaying the sensor pipeline. `reconcile-settlements` verifies one bounded batch of submitted transactions without signer access. Tenant isolation and credential authorization are enforced separately by `EnterpriseStore` in `qvet_autonomy/api/`.
 
 ## 15. Reliability
 

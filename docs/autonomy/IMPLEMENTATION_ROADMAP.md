@@ -190,7 +190,7 @@ Implement:
 - withdraw unspent;
 - settlement receipt PDA.
 
-Use devnet/local test mint for demo.
+Use configured SPL USDC mint.
 
 Acceptance:
 
@@ -331,13 +331,13 @@ Preserve current gates and add:
 ```text
 python -m unittest discover -s tests/autonomy -p "test_*.py"
 python -m qvet_autonomy.cli --help
+pnpm test:marketplace:local
 ```
 
 Later:
 
 - schema validation;
 - MCAP replay determinism;
-- marketplace local validator/LiteSVM test;
 - web autonomy smoke test.
 
 ## Milestone completion definition

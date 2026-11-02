@@ -62,14 +62,19 @@ pnpm format:check
 pnpm lint
 pnpm typecheck
 pnpm test:solana
+pnpm test:marketplace:local
 pnpm build
 pnpm test:e2e:chromium
 .\.venv\Scripts\python.exe -m unittest discover -s tests -p "test_*.py"
 ```
 
-Run focused backend checks before the full suite:
+Run focused backend checks before the full suite. The marketplace local-validator test requires WSL with Rust, Solana CLI, and `cargo-build-sbf`:
 
 ```bash
+.\.venv\Scripts\ruff.exe format --check qvet_autonomy\api tests\autonomy\test_enterprise_api.py tests\autonomy\test_enterprise_api_cli.py tests\autonomy\test_ingestion_store.py
+.\.venv\Scripts\ruff.exe check qvet_autonomy\api tests\autonomy\test_enterprise_api.py tests\autonomy\test_enterprise_api_cli.py tests\autonomy\test_ingestion_store.py
+.\.venv\Scripts\mypy.exe --strict --follow-imports=silent qvet_autonomy\api
+.\.venv\Scripts\python.exe -m unittest tests.autonomy.test_enterprise_api tests.autonomy.test_enterprise_api_cli tests.autonomy.test_ingestion_store tests.autonomy.test_workflow_store tests.autonomy.test_world_store tests.autonomy.test_settlement_reconciler
 .\.venv\Scripts\python.exe -m unittest tests.autonomy.test_contracts tests.autonomy.test_missions tests.autonomy.test_rewards tests.autonomy.test_settlement
 .\.venv\Scripts\python.exe -m unittest tests.test_corridor_network tests.test_ntcip_gateway tests.test_cabinet_hardware
 cargo fmt --all --manifest-path solana\Cargo.toml -- --check
