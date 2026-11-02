@@ -73,19 +73,29 @@ class MotionState:
 
 
 def generate_deterministic_fixture(
-    output_path: str | Path, *, duration_s: float = 10.0, seed: int = 42
+    output_path: str | Path,
+    *,
+    duration_s: float = 10.0,
+    seed: int = 42,
+    utc_start_ns: int = UTC_START_NS,
 ) -> FixtureResult:
     if not math.isfinite(duration_s) or not 0.1 <= duration_s <= 3_600.0:
         raise ValueError("duration_s must be within [0.1, 3600]")
-    ticks = int(round(duration_s * 100.0))
+    ticks = round(duration_s * 100.0)
     normalized_duration_s = ticks / 100.0
-    identity = hashlib.sha256(
-        f"{seed}:{normalized_duration_s:.2f}".encode("ascii")
-    ).hexdigest()
+    if not 0 <= utc_start_ns <= 2**63 - 1 - ticks * 10_000_000:
+        raise ValueError("fixture timestamps exceed the signed 64-bit range")
+    identity_material = f"{seed}:{normalized_duration_s:.2f}"
+    if utc_start_ns != UTC_START_NS:
+        identity_material += f":{utc_start_ns}"
+    identity = hashlib.sha256(identity_material.encode("ascii")).hexdigest()
     session_id = f"session-{identity[:16]}"
-    sensor_config_hash = "sha256:" + hashlib.sha256(
-        b"qvet-mobile-normal:radar-20hz:gnss-10hz:imu-100hz:health-1hz"
-    ).hexdigest()
+    sensor_config_hash = (
+        "sha256:"
+        + hashlib.sha256(
+            b"qvet-mobile-normal:radar-20hz:gnss-10hz:imu-100hz:health-1hz"
+        ).hexdigest()
+    )
     generator = random.Random(seed)
     adapter = QvetRadarAdapter(sensor_id=RADAR_SENSOR_ID)
     total_messages = 0
@@ -101,14 +111,14 @@ def generate_deterministic_fixture(
             capture_profile="NORMAL",
             radar_frequency_band_ghz="76-81",
         )
-        writer.write_config(config, log_time_ns=UTC_START_NS)
+        writer.write_config(config, log_time_ns=utc_start_ns)
         total_messages += 1
 
         for tick in range(ticks + 1):
             elapsed_s = tick / 100.0
             motion = _motion_state(elapsed_s)
             device_time_ns = MONOTONIC_START_NS + tick * 10_000_000
-            utc_ns = UTC_START_NS + tick * 10_000_000
+            utc_ns = utc_start_ns + tick * 10_000_000
 
             if tick % 10 == 0:
                 pose_seq = tick // 10
@@ -360,10 +370,10 @@ def _radar_detections(
         )
         if forward_m <= 1.0 or range_m > 90.0:
             continue
-        radial_velocity_mps = -(
-            ego_velocity_enu[0] * delta_east_m
-            + ego_velocity_enu[1] * delta_north_m
-        ) / range_m
+        radial_velocity_mps = (
+            -(ego_velocity_enu[0] * delta_east_m + ego_velocity_enu[1] * delta_north_m)
+            / range_m
+        )
         detections.append(
             (
                 round(lateral_m + generator.uniform(-0.03, 0.03), 6),

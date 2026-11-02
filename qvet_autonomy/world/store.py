@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import sqlite3
 from dataclasses import dataclass
 from pathlib import Path
@@ -186,6 +187,28 @@ class WorldGraphStore:
                 (tile_id,),
             )
         )
+
+    def version(self, tile_id: str, version: int) -> WorldTileV1:
+        row = self._connection.execute(
+            "SELECT * FROM world_tile_versions WHERE tile_id = ? AND version = ?",
+            (tile_id, version),
+        ).fetchone()
+        if row is None:
+            raise ValueError("WorldGraph tile version does not exist")
+        return _tile_from_row(row)
+
+    def first_session_version(self, tile_id: str, session_id: str) -> WorldTileV1:
+        row = self._connection.execute(
+            """SELECT versions.* FROM world_tile_versions AS versions
+               WHERE tile_id = ? AND EXISTS (
+                   SELECT 1 FROM json_each(versions.payload_json, '$.input_session_ids')
+                   WHERE json_each.value = ?
+               ) ORDER BY version LIMIT 1""",
+            (tile_id, session_id),
+        ).fetchone()
+        if row is None:
+            raise ValueError("WorldGraph tile does not contain the session")
+        return _tile_from_row(row)
 
     def query_geographic_coverage(
         self,
@@ -452,8 +475,14 @@ def _validate_tile_lineage(tile: WorldTileV1) -> None:
 
 def _tile_origin(tile_id: str) -> tuple[float, float]:
     parts = tile_id.split(":")
-    if len(parts) != 4 or parts[:2] != ["tile", "enu"]:
-        raise ValueError("persistent WorldGraph tiles require tile:enu:lat:lon IDs")
+    if (
+        len(parts) not in (4, 5)
+        or parts[:2] != ["tile", "enu"]
+        or (len(parts) == 5 and re.fullmatch(r"[a-f0-9]{64}", parts[4]) is None)
+    ):
+        raise ValueError(
+            "persistent WorldGraph tiles require tile:enu:lat:lon[:namespace] IDs"
+        )
     try:
         latitude = float(parts[2])
         longitude = float(parts[3])

@@ -22,13 +22,14 @@ from qvet_autonomy.replay.channel_registry import load_schema_document
 from qvet_autonomy.replay.session_reader import SessionEvent, SessionReader
 
 PIPELINE_VERSION = "autonomy-world/0.3.0"
+_IDENTITY_TRANSFORM = RigidTransform()
 
 
 def build_world_tile(
     input_path: str | Path,
     *,
-    radar_to_device: RigidTransform = RigidTransform(),
-    device_to_vehicle: RigidTransform = RigidTransform(),
+    radar_to_device: RigidTransform = _IDENTITY_TRANSFORM,
+    device_to_vehicle: RigidTransform = _IDENTITY_TRANSFORM,
 ) -> WorldTileV1:
     events = tuple(SessionReader(input_path).iter_events())
     return build_world_tile_from_events(
@@ -41,8 +42,10 @@ def build_world_tile(
 def build_world_tile_from_events(
     events: tuple[SessionEvent, ...],
     *,
-    radar_to_device: RigidTransform = RigidTransform(),
-    device_to_vehicle: RigidTransform = RigidTransform(),
+    radar_to_device: RigidTransform = _IDENTITY_TRANSFORM,
+    device_to_vehicle: RigidTransform = _IDENTITY_TRANSFORM,
+    chunk_ids: tuple[str, ...] | None = None,
+    canonical_origin: bool = False,
 ) -> WorldTileV1:
     """Build one tile from an already validated replay event sequence."""
 
@@ -52,13 +55,14 @@ def build_world_tile_from_events(
     session_id = _required_string(config.payload, "session_id")
     sensor_config_hash = _required_string(config.payload, "sensor_config_hash")
     firmware_version = _required_string(config.payload, "firmware_version")
-    chunks = events_to_observation_chunks(
-        events,
-        session_id=session_id,
-        sensor_config_hash=sensor_config_hash,
-        firmware_version=firmware_version,
-    )
-    chunk_ids = tuple(chunk.chunk_id for chunk in chunks)
+    if chunk_ids is None:
+        chunks = events_to_observation_chunks(
+            events,
+            session_id=session_id,
+            sensor_config_hash=sensor_config_hash,
+            firmware_version=firmware_version,
+        )
+        chunk_ids = tuple(chunk.chunk_id for chunk in chunks)
     poses = tuple(
         MobilePoseV1.from_dict(event.payload)
         for event in events
@@ -67,6 +71,10 @@ def build_world_tile_from_events(
     if not poses:
         raise ValueError("WorldGraph construction requires GNSS pose samples")
     origin_lat, origin_lon, origin_alt = _origin(poses[0])
+    if canonical_origin:
+        origin_lat = round(origin_lat, 6) or 0.0
+        origin_lon = round(origin_lon, 6) or 0.0
+        origin_alt = 0.0
     static_observations: list[StaticPointObservation] = []
     for event in events:
         if event.topic != "/qvet/radar":
@@ -83,7 +91,7 @@ def build_world_tile_from_events(
         radar_frame = _required_object(event.payload, "radar_frame")
         for point in _required_array(radar_frame, "points"):
             if not isinstance(point, dict):
-                raise ValueError("radar point must be a JSON object")
+                raise TypeError("radar point must be a JSON object")
             radial_velocity = _optional_number(point, "radial_velocity_mps")
             if radial_velocity is None:
                 continue
@@ -155,8 +163,12 @@ def world_tile_summary(tile: WorldTileV1) -> dict[str, JsonValue]:
     bounds: JsonValue = None
     if geometry:
         bounds = {
-            "min_enu_m": [min(point[index] for point in geometry) for index in range(3)],
-            "max_enu_m": [max(point[index] for point in geometry) for index in range(3)],
+            "min_enu_m": [
+                min(point[index] for point in geometry) for index in range(3)
+            ],
+            "max_enu_m": [
+                max(point[index] for point in geometry) for index in range(3)
+            ],
         }
     return {
         "tile_id": tile.tile_id,
@@ -170,9 +182,7 @@ def world_tile_summary(tile: WorldTileV1) -> dict[str, JsonValue]:
     }
 
 
-def _single_topic_event(
-    events: tuple[SessionEvent, ...], topic: str
-) -> SessionEvent:
+def _single_topic_event(events: tuple[SessionEvent, ...], topic: str) -> SessionEvent:
     matches = tuple(event for event in events if event.topic == topic)
     if len(matches) != 1:
         raise ValueError(f"session must contain exactly one {topic} message")
@@ -185,21 +195,17 @@ def _origin(pose: MobilePoseV1) -> tuple[float, float, float]:
     return pose.lat_deg, pose.lon_deg, pose.alt_m
 
 
-def _required_object(
-    payload: dict[str, JsonValue], key: str
-) -> dict[str, JsonValue]:
+def _required_object(payload: dict[str, JsonValue], key: str) -> dict[str, JsonValue]:
     value = payload.get(key)
     if not isinstance(value, dict):
-        raise ValueError(f"{key} must be a JSON object")
+        raise TypeError(f"{key} must be a JSON object")
     return value
 
 
-def _required_array(
-    payload: dict[str, JsonValue], key: str
-) -> list[JsonValue]:
+def _required_array(payload: dict[str, JsonValue], key: str) -> list[JsonValue]:
     value = payload.get(key)
     if not isinstance(value, list):
-        raise ValueError(f"{key} must be a JSON array")
+        raise TypeError(f"{key} must be a JSON array")
     return value
 
 
@@ -213,7 +219,7 @@ def _required_string(payload: dict[str, JsonValue], key: str) -> str:
 def _required_number(payload: dict[str, JsonValue], key: str) -> float:
     value = payload.get(key)
     if isinstance(value, bool) or not isinstance(value, (int, float)):
-        raise ValueError(f"{key} must be numeric")
+        raise TypeError(f"{key} must be numeric")
     return float(value)
 
 

@@ -10,7 +10,7 @@ from pathlib import Path
 from jsonschema import Draft202012Validator
 
 from qvet_autonomy.contracts._base import JsonValue, canonical_json
-from qvet_autonomy.contracts.behavior_event import BehaviorEventV1, EVENT_TYPES
+from qvet_autonomy.contracts.behavior_event import EVENT_TYPES, BehaviorEventV1
 from qvet_autonomy.contracts.mobile_pose import MobilePoseV1
 from qvet_autonomy.ingest.pipeline import events_to_observation_chunks
 from qvet_autonomy.replay.channel_registry import load_schema_document
@@ -66,6 +66,8 @@ def extract_behavior(input_path: str | Path) -> BehaviorExtractionResult:
 
 def extract_behavior_from_events(
     events: tuple[SessionEvent, ...],
+    *,
+    chunk_ids: tuple[str, ...] | None = None,
 ) -> BehaviorExtractionResult:
     """Extract behavior from an already validated replay event sequence."""
 
@@ -73,13 +75,14 @@ def extract_behavior_from_events(
         raise ValueError("behavior extraction requires a non-empty session")
     config = _single_topic_event(events, "/qvet/device_config")
     session_id = _required_string(config, "session_id")
-    chunks = events_to_observation_chunks(
-        events,
-        session_id=session_id,
-        sensor_config_hash=_required_string(config, "sensor_config_hash"),
-        firmware_version=_required_string(config, "firmware_version"),
-    )
-    chunk_ids = tuple(chunk.chunk_id for chunk in chunks)
+    if chunk_ids is None:
+        chunks = events_to_observation_chunks(
+            events,
+            session_id=session_id,
+            sensor_config_hash=_required_string(config, "sensor_config_hash"),
+            firmware_version=_required_string(config, "firmware_version"),
+        )
+        chunk_ids = tuple(chunk.chunk_id for chunk in chunks)
     poses = tuple(
         MobilePoseV1.from_dict(event.payload)
         for event in events
@@ -88,8 +91,7 @@ def extract_behavior_from_events(
     samples = compute_kinematics(poses)
     classified = classify_behavior(samples)
     behavior_events = tuple(
-        _to_contract(event, samples, session_id, chunk_ids)
-        for event in classified
+        _to_contract(event, samples, session_id, chunk_ids) for event in classified
     )
     profiles = aggregate_spatial_profiles(behavior_events)
     return BehaviorExtractionResult(behavior_events, profiles)
@@ -133,8 +135,7 @@ def aggregate_spatial_profiles(
                 grid_cell_enu=(east_cell, north_cell),
                 position_enu_m=tuple(
                     _clean_float(
-                        sum(event.position_enu_m[index] for event in group)
-                        / len(group)
+                        sum(event.position_enu_m[index] for event in group) / len(group)
                     )
                     for index in range(3)
                 ),
@@ -175,7 +176,7 @@ def _to_contract(
     window = samples[classified.start_index : classified.end_index + 1]
     start_time_ns = window[0].time_ns
     event_id = hashlib.sha256(
-        f"{session_id}{classified.event_type}{start_time_ns}".encode("utf-8")
+        f"{session_id}{classified.event_type}{start_time_ns}".encode()
     ).hexdigest()[:16]
     contract = BehaviorEventV1(
         event_id=event_id,
@@ -190,8 +191,7 @@ def _to_contract(
         ),
         confidence=_clean_float(classified.confidence),
         metrics={
-            name: _clean_float(value)
-            for name, value in classified.metrics.items()
+            name: _clean_float(value) for name, value in classified.metrics.items()
         },
         session_id=session_id,
         chunk_ids=chunk_ids,
@@ -212,9 +212,7 @@ def _to_contract(
     return contract
 
 
-def _single_topic_event(
-    events: tuple[SessionEvent, ...], topic: str
-) -> SessionEvent:
+def _single_topic_event(events: tuple[SessionEvent, ...], topic: str) -> SessionEvent:
     matches = tuple(event for event in events if event.topic == topic)
     if len(matches) != 1:
         raise ValueError(f"session must contain exactly one {topic} message")
