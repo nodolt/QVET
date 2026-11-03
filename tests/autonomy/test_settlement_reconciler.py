@@ -56,6 +56,68 @@ class SequenceRpc:
 
 
 class SettlementReconcilerTests(unittest.TestCase):
+    def test_finalizes_against_second_precision_block_time(self) -> None:
+        submitted_at_ns = CONFIRMED_AT_NS + 250_000_000
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            _seed_store(
+                Path(directory) / "workflow.sqlite3", submitted_at_ns=submitted_at_ns
+            ) as store,
+        ):
+            result = _reconciler(
+                store, SequenceRpc(_finalized_responses())
+            ).reconcile_batch(
+                now_ns=submitted_at_ns + 1,
+            )
+            snapshot = store.snapshot("campaign-001")
+        self.assertEqual(result.finalized, 1)
+        self.assertEqual(snapshot.settlements[0].confirmed_at_ns, submitted_at_ns + 1)
+
+    def test_lagging_block_estimate_does_not_override_finalized_evidence(self) -> None:
+        submitted_at_ns = CONFIRMED_AT_NS + 1_000_000_000
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            _seed_store(
+                Path(directory) / "workflow.sqlite3", submitted_at_ns=submitted_at_ns
+            ) as store,
+        ):
+            result = _reconciler(
+                store, SequenceRpc(_finalized_responses())
+            ).reconcile_batch(
+                now_ns=submitted_at_ns + 1,
+            )
+            snapshot = store.snapshot("campaign-001")
+            event = store.settlement_events(QUOTE_ID)[-1]
+        self.assertEqual(result.finalized, 1)
+        self.assertEqual(snapshot.campaign.reserved_atomic, 0)
+        self.assertEqual(snapshot.campaign.settled_atomic, 2_500_000)
+        self.assertEqual(snapshot.settlements[0].confirmed_at_ns, submitted_at_ns + 1)
+        self.assertEqual(event.event_type, "RECONCILIATION_FINALIZED")
+        self.assertEqual(
+            event.details["chain_block_time_seconds"],
+            CONFIRMED_AT_NS // 1_000_000_000,
+        )
+
+    def test_resumes_confirmation_without_rewriting_observation_time(self) -> None:
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            _seed_store(Path(directory) / "workflow.sqlite3") as store,
+        ):
+            store.confirm_settlement(
+                idempotency_key=QUOTE_ID,
+                transaction_signature=SIGNATURE,
+                confirmation_slot=123,
+                confirmed_at_ns=CONFIRMED_AT_NS + 1,
+            )
+            result = _reconciler(
+                store, SequenceRpc(_finalized_responses())
+            ).reconcile_batch(
+                now_ns=CONFIRMED_AT_NS + 2,
+            )
+            snapshot = store.snapshot("campaign-001")
+        self.assertEqual(result.finalized, 1)
+        self.assertEqual(snapshot.settlements[0].confirmed_at_ns, CONFIRMED_AT_NS + 1)
+
     def test_finalizes_verified_transaction_and_durable_accounting(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             store = _seed_store(Path(directory) / "workflow.sqlite3")
@@ -285,7 +347,9 @@ def _reconciler(
     )
 
 
-def _seed_store(path: Path) -> AutonomyWorkflowStore:
+def _seed_store(
+    path: Path, *, submitted_at_ns: int | None = None
+) -> AutonomyWorkflowStore:
     mission = _mission()
     quote = _quote(mission)
     store = AutonomyWorkflowStore(path)
@@ -312,7 +376,9 @@ def _seed_store(path: Path) -> AutonomyWorkflowStore:
         contributor_token_account=CONTRIBUTOR_TOKEN,
         treasury_token_account=TREASURY_TOKEN,
         mint=MINT,
-        submitted_at_ns=mission.valid_from_ns + 1,
+        submitted_at_ns=mission.valid_from_ns + 1
+        if submitted_at_ns is None
+        else submitted_at_ns,
     )
     store.record_settlement_submission(
         idempotency_key=quote.reward_quote_id,

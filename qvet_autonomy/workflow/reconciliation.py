@@ -66,7 +66,7 @@ class _MarketplaceConfigState:
 @dataclass(frozen=True, slots=True)
 class _TransactionEvidence:
     slot: int
-    block_time_seconds: int
+    block_time_seconds: int | None
     account_keys: tuple[str, ...]
     instructions: tuple[Mapping[str, object], ...]
     pre_token_balances: tuple[Mapping[str, object], ...]
@@ -270,7 +270,12 @@ class SettlementReconciler:
             campaign_id=mission.campaign_id,
             config=config,
         )
-        confirmed_at_ns = evidence.block_time_seconds * 1_000_000_000
+        # Finality comes from the verified slot and program evidence, not the estimated block time.
+        confirmed_at_ns = (
+            now_ns if attempt.confirmed_at_ns is None else attempt.confirmed_at_ns
+        )
+        if now_ns < max(attempt.submitted_at_ns, confirmed_at_ns):
+            raise _RpcEvidenceUnavailable("RECONCILIATION_CLOCK_REGRESSION")
         self._store.confirm_settlement(
             idempotency_key=attempt.idempotency_key,
             transaction_signature=signature,
@@ -293,7 +298,11 @@ class SettlementReconciler:
             idempotency_key=attempt.idempotency_key,
             slot=evidence.slot,
         )
-        self._store.finalize_settlement(receipt=receipt, finalized_at_ns=now_ns)
+        self._store.finalize_settlement(
+            receipt=receipt,
+            finalized_at_ns=now_ns,
+            chain_block_time_seconds=evidence.block_time_seconds,
+        )
         return "FINALIZED"
 
     def _schedule_retry(
@@ -366,7 +375,12 @@ def _signature_status(result: object) -> Mapping[str, object] | None:
 def _transaction_evidence(result: object, signature: str) -> _TransactionEvidence:
     response = _mapping(result, "getTransaction result")
     slot = _non_negative_int(response.get("slot"), "transaction slot")
-    block_time = _non_negative_int(response.get("blockTime"), "transaction block time")
+    raw_block_time = response.get("blockTime")
+    block_time = (
+        None
+        if raw_block_time is None
+        else _non_negative_int(raw_block_time, "transaction block time")
+    )
     transaction = _mapping(response.get("transaction"), "transaction")
     signatures = _sequence(transaction.get("signatures"), "transaction signatures")
     if not signatures or signatures[0] != signature:

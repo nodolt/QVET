@@ -7,6 +7,7 @@ import sqlite3
 from dataclasses import dataclass
 from pathlib import Path
 from types import TracebackType
+from typing import Self
 
 from qvet_autonomy.contracts._base import JsonValue, canonical_json
 from qvet_autonomy.contracts._validation import (
@@ -176,7 +177,7 @@ class AutonomyWorkflowStore:
         self._connection.execute("PRAGMA busy_timeout = 5000")
         self._initialize_schema()
 
-    def __enter__(self) -> AutonomyWorkflowStore:
+    def __enter__(self) -> Self:
         return self
 
     def __exit__(
@@ -268,7 +269,20 @@ class AutonomyWorkflowStore:
             raise
         return mission
 
-    def register_reward_quote(self, quote: RewardQuoteV1) -> RewardQuoteV1:
+    def mapping_mission(self, mission_id: str) -> MappingMissionV1:
+        return self._mission(mission_id)
+
+    def register_reward_quote(
+        self,
+        quote: RewardQuoteV1,
+        *,
+        dataset_sha256: str | None = None,
+        covered_cells: tuple[str, ...] = (),
+    ) -> RewardQuoteV1:
+        if (dataset_sha256 is None) != (not covered_cells):
+            raise ValueError(
+                "capture reward evidence requires a digest and covered cells"
+            )
         payload = quote.to_json()
         chunk_ids_json = canonical_json(list(quote.chunk_ids))
         self._connection.execute("BEGIN IMMEDIATE")
@@ -276,7 +290,11 @@ class AutonomyWorkflowStore:
             mission = self._mission(quote.mission_id)
             if quote.amount_atomic > mission.max_bounty_atomic:
                 raise ValueError("reward quote exceeds the mission bounty cap")
-            if not mission.valid_from_ns <= quote.created_at_ns < mission.valid_until_ns:
+            if (
+                not mission.valid_from_ns
+                <= quote.created_at_ns
+                < mission.valid_until_ns
+            ):
                 raise ValueError("reward quote time is outside the mission window")
             if quote.expires_at_ns > mission.valid_until_ns:
                 raise ValueError("reward quote expiration exceeds the mission window")
@@ -286,9 +304,43 @@ class AutonomyWorkflowStore:
             ).fetchone()
             if existing is not None:
                 if str(existing["payload_json"]) != payload:
-                    raise ValueError("reward quote ID already exists with different terms")
+                    raise ValueError(
+                        "reward quote ID already exists with different terms"
+                    )
+                if dataset_sha256 is not None:
+                    evidence = self._connection.execute(
+                        """SELECT h3_cell, dataset_sha256 FROM capture_reward_coverage
+                           WHERE reward_quote_id = ? ORDER BY h3_cell""",
+                        (quote.reward_quote_id,),
+                    ).fetchall()
+                    if [tuple(row) for row in evidence] != [
+                        (cell, dataset_sha256) for cell in sorted(covered_cells)
+                    ]:
+                        raise ValueError(
+                            "reward quote already exists with different capture evidence"
+                        )
                 self._connection.commit()
                 return quote
+            if dataset_sha256 is not None:
+                if len(covered_cells) != len(set(covered_cells)) or not set(
+                    covered_cells
+                ).issubset(mission.target_h3_cells):
+                    raise ValueError(
+                        "capture reward cells must be unique mission targets"
+                    )
+                conflict = self._connection.execute(
+                    """SELECT 1 FROM capture_reward_coverage
+                       WHERE mission_id = ? AND (session_id = ? OR h3_cell IN (
+                           SELECT value FROM json_each(?)
+                       )) LIMIT 1""",
+                    (
+                        mission.mission_id,
+                        quote.session_id,
+                        canonical_json(list(covered_cells)),
+                    ),
+                ).fetchone()
+                if conflict is not None:
+                    raise ValueError("mission coverage was already quoted")
             contribution = self._connection.execute(
                 """
                 SELECT session_id, chunk_ids_json FROM contributions
@@ -330,6 +382,22 @@ class AutonomyWorkflowStore:
                     payload,
                 ),
             )
+            if dataset_sha256 is not None:
+                self._connection.executemany(
+                    """INSERT INTO capture_reward_coverage (
+                           mission_id, h3_cell, session_id, reward_quote_id, dataset_sha256
+                       ) VALUES (?, ?, ?, ?, ?)""",
+                    (
+                        (
+                            mission.mission_id,
+                            cell,
+                            quote.session_id,
+                            quote.reward_quote_id,
+                            dataset_sha256,
+                        )
+                        for cell in covered_cells
+                    ),
+                )
             self._connection.commit()
         except BaseException:
             self._connection.rollback()
@@ -380,9 +448,7 @@ class AutonomyWorkflowStore:
             campaign = self._campaign_row(mission.campaign_id)
             if settled_at_ns > int(campaign["expires_at_ns"]):
                 raise ValueError("campaign has expired")
-            remaining = int(campaign["budget_atomic"]) - int(
-                campaign["settled_atomic"]
-            )
+            remaining = int(campaign["budget_atomic"]) - int(campaign["settled_atomic"])
             if quote.amount_atomic > remaining:
                 raise ValueError("reward exceeds the remaining campaign budget")
 
@@ -654,9 +720,15 @@ class AutonomyWorkflowStore:
         return self._settlement_attempt(idempotency_key)
 
     def finalize_settlement(
-        self, *, receipt: SettlementReceiptV1, finalized_at_ns: int
+        self,
+        *,
+        receipt: SettlementReceiptV1,
+        finalized_at_ns: int,
+        chain_block_time_seconds: int | None = None,
     ) -> SettlementAttempt:
         require_non_negative(finalized_at_ns, "finalized_at_ns")
+        if chain_block_time_seconds is not None:
+            require_non_negative(chain_block_time_seconds, "chain_block_time_seconds")
         self._connection.execute("BEGIN IMMEDIATE")
         try:
             attempt = self._settlement_attempt(receipt.idempotency_key)
@@ -743,6 +815,12 @@ class AutonomyWorkflowStore:
                 WHERE mission_id = ? AND contribution_id = ?
                 """,
                 (quote.mission_id, quote.contribution_id),
+            )
+            self._append_settlement_event(
+                idempotency_key=receipt.idempotency_key,
+                event_type="RECONCILIATION_FINALIZED",
+                occurred_at_ns=finalized_at_ns,
+                details={"chain_block_time_seconds": chain_block_time_seconds},
             )
             finalized = self._settlement_attempt(receipt.idempotency_key)
             self._connection.commit()
@@ -901,7 +979,9 @@ class AutonomyWorkflowStore:
             if attempt.status not in _PENDING_SETTLEMENT_STATUSES:
                 raise ValueError("only pending settlements can schedule reconciliation")
             if attempt.lease_owner != worker_id:
-                raise ValueError("settlement reconciliation lease is not owned by worker")
+                raise ValueError(
+                    "settlement reconciliation lease is not owned by worker"
+                )
             self._connection.execute(
                 """
                 UPDATE settlement_attempts
@@ -943,9 +1023,7 @@ class AutonomyWorkflowStore:
         quote = self._reward_quote(attempt.reward_quote_id)
         return quote, self._mission(quote.mission_id)
 
-    def settlement_events(
-        self, idempotency_key: str
-    ) -> tuple[SettlementEvent, ...]:
+    def settlement_events(self, idempotency_key: str) -> tuple[SettlementEvent, ...]:
         require_identifier(idempotency_key, "idempotency_key")
         return tuple(
             SettlementEvent(
@@ -1114,6 +1192,16 @@ class AutonomyWorkflowStore:
                     FOREIGN KEY (mission_id, contribution_id)
                         REFERENCES contributions(mission_id, contribution_id)
                 );
+                CREATE TABLE IF NOT EXISTS capture_reward_coverage (
+                    mission_id TEXT NOT NULL REFERENCES missions(mission_id),
+                    h3_cell TEXT NOT NULL,
+                    session_id TEXT NOT NULL,
+                    reward_quote_id TEXT NOT NULL REFERENCES reward_quotes(reward_quote_id),
+                    dataset_sha256 TEXT NOT NULL,
+                    PRIMARY KEY (mission_id, h3_cell)
+                );
+                CREATE INDEX IF NOT EXISTS capture_reward_coverage_quote_idx
+                    ON capture_reward_coverage (reward_quote_id);
 
                 CREATE TABLE IF NOT EXISTS settlements (
                     settlement_id TEXT NOT NULL UNIQUE,
@@ -1256,8 +1344,10 @@ class AutonomyWorkflowStore:
         row: object = self._connection.execute(
             "SELECT * FROM campaigns WHERE campaign_id = ?", (campaign_id,)
         ).fetchone()
-        if not isinstance(row, sqlite3.Row):
+        if row is None:
             raise ValueError("campaign does not exist")
+        if not isinstance(row, sqlite3.Row):
+            raise TypeError("workflow storage returned an invalid campaign row")
         return row
 
     def _mission(self, mission_id: str) -> MappingMissionV1:
@@ -1338,7 +1428,7 @@ def _json_value_object(payload: str, name: str) -> dict[str, JsonValue]:
     raw: object = json.loads(payload)
     normalized = normalize_json_value(raw)
     if not isinstance(normalized, dict):
-        raise ValueError(f"{name} must contain a JSON object")
+        raise TypeError(f"{name} must contain a JSON object")
     return normalized
 
 
@@ -1394,9 +1484,7 @@ def _settlement_attempt(row: sqlite3.Row) -> SettlementAttempt:
             None if row["confirmed_at_ns"] is None else int(row["confirmed_at_ns"])
         ),
         confirmation_slot=(
-            None
-            if row["confirmation_slot"] is None
-            else int(row["confirmation_slot"])
+            None if row["confirmation_slot"] is None else int(row["confirmation_slot"])
         ),
         finalized_at_ns=(
             None if row["finalized_at_ns"] is None else int(row["finalized_at_ns"])
@@ -1423,9 +1511,7 @@ def _settlement_attempt(row: sqlite3.Row) -> SettlementAttempt:
             if row["last_reconcile_error"] is None
             else str(row["last_reconcile_error"])
         ),
-        lease_owner=(
-            None if row["lease_owner"] is None else str(row["lease_owner"])
-        ),
+        lease_owner=(None if row["lease_owner"] is None else str(row["lease_owner"])),
         lease_expires_at_ns=(
             None
             if row["lease_expires_at_ns"] is None
