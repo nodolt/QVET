@@ -282,6 +282,19 @@ def create_app(settings: ApiSettings) -> FastAPI:
 
     world_reader = require_scope("world:read")
 
+    @app.get("/api/autonomy/v1/world/datasets/{session_id}", tags=["world"])
+    def get_capture_dataset(
+        session_id: str,
+        identity: Annotated[Principal, Depends(world_reader)],
+    ) -> JSONResponse:
+        with EnterpriseStore(
+            settings.enterprise_database_path, settings.capture_root
+        ) as access:
+            dataset = access.get_capture_dataset(identity.tenant_id, session_id)
+        if dataset is None:
+            raise ApiError(404, "DATASET_NOT_FOUND", "Capture dataset was not found")
+        return JSONResponse(dataset, headers={"Cache-Control": "private, no-store"})
+
     @app.get("/api/autonomy/v1/world/tiles/{tile_id}", tags=["world"])
     def get_tile(
         tile_id: str,
@@ -436,9 +449,15 @@ def create_app(settings: ApiSettings) -> FastAPI:
             with EnterpriseStore(
                 settings.enterprise_database_path, settings.capture_root
             ) as store:
-                return _capture_payload(
+                result = _capture_payload(
                     store.capture_session(identity.tenant_id, session_id)
                 )
+                processing_error = store.capture_processing_error(
+                    identity.tenant_id, session_id
+                )
+                if processing_error is not None:
+                    result["processing_error"] = processing_error
+                return result
         except ValueError as error:
             raise ApiError(
                 404, "CAPTURE_NOT_FOUND", "Capture session was not found"

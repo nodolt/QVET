@@ -12,6 +12,7 @@ import re
 import secrets
 import sqlite3
 import time
+from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from types import TracebackType
@@ -23,6 +24,7 @@ from qvet_autonomy.world.store import WorldGraphStore, WorldTilePublishResult
 
 ENTERPRISE_SCHEMA_VERSION = 1
 MAX_CHUNK_BYTES = 4 * 1024 * 1024
+SQLITE_MAX_INTEGER = (1 << 63) - 1
 _IDENTIFIER = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
 _ROLES = frozenset(("CUSTOMER", "CONTRIBUTOR", "SETTLEMENT_OPERATOR"))
 _SCOPES = frozenset(
@@ -84,6 +86,16 @@ class CapturePublishResult:
     session: CaptureSession
     tile: WorldTileV1
     replayed: bool
+
+
+@dataclass(frozen=True, slots=True)
+class CaptureLease:
+    session: CaptureSession
+    token: str
+    attempt: int
+
+
+MAX_CAPTURE_ATTEMPTS = 3
 
 
 class EnterpriseStore:
@@ -275,16 +287,21 @@ class EnterpriseStore:
             (device_id, "device_id"),
             (session_id, "session_id"),
             (sensor_config_hash, "sensor_config_hash"),
-            (firmware_version, "firmware_version"),
         ):
             _require_identifier(value, name)
+        if (
+            re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}", firmware_version)
+            is None
+        ):
+            raise ValueError(
+                "firmware_version contains unsupported characters or length"
+            )
         if (
             type(expected_chunk_count) is not int
             or not 1 <= expected_chunk_count <= 100_000
         ):
             raise ValueError("expected_chunk_count must be within [1, 100000]")
-        if type(created_at_ns) is not int or created_at_ns < 0:
-            raise ValueError("created_at_ns must be a non-negative integer")
+        _require_sqlite_integer(created_at_ns, "created_at_ns")
         device = self._connection.execute(
             "SELECT tenant_id FROM devices WHERE device_id = ?", (device_id,)
         ).fetchone()
@@ -351,6 +368,13 @@ class EnterpriseStore:
         _require_identifier(tenant_id, "tenant_id")
         _require_identifier(chunk.session_id, "session_id")
         _require_identifier(chunk.chunk_id, "chunk_id")
+        for value, name in (
+            (chunk.sequence_start, "sequence_start"),
+            (chunk.sequence_end, "sequence_end"),
+            (chunk.capture_start_ns, "capture_start_ns"),
+            (chunk.capture_end_ns, "capture_end_ns"),
+        ):
+            _require_sqlite_integer(value, name)
         try:
             payload = base64.b64decode(chunk.payload_base64, validate=True)
         except ValueError as error:
@@ -398,6 +422,36 @@ class EnterpriseStore:
         temporary.write_text(contract_json, encoding="utf-8")
         try:
             with self._connection:
+                self._connection.execute("BEGIN IMMEDIATE")
+                current = self.capture_session(tenant_id, chunk.session_id)
+                if current.status != "OPEN":
+                    raise ValueError("capture session no longer accepts chunks")
+                if (
+                    self._connection.execute(
+                        "SELECT 1 FROM capture_chunks WHERE session_id = ? AND chunk_id = ?",
+                        (chunk.session_id, chunk.chunk_id),
+                    ).fetchone()
+                    is None
+                ):
+                    if current.received_chunk_count >= current.expected_chunk_count:
+                        raise ValueError(
+                            "capture session already contains its expected chunks"
+                        )
+                    if (
+                        self._connection.execute(
+                            """SELECT 1 FROM capture_chunks
+                           WHERE session_id = ? AND sequence_end >= ? AND sequence_start <= ?""",
+                            (
+                                chunk.session_id,
+                                chunk.sequence_start,
+                                chunk.sequence_end,
+                            ),
+                        ).fetchone()
+                        is not None
+                    ):
+                        raise ValueError(
+                            "chunk sequence range overlaps an accepted chunk"
+                        )
                 cursor = self._connection.execute(
                     """INSERT OR IGNORE INTO capture_chunks (
                         session_id, chunk_id, sequence_start, sequence_end,
@@ -445,10 +499,9 @@ class EnterpriseStore:
     def complete_capture_session(
         self, tenant_id: str, session_id: str, completed_at_ns: int
     ) -> CaptureSession:
-        if type(completed_at_ns) is not int or completed_at_ns < 0:
-            raise ValueError("completed_at_ns must be a non-negative integer")
+        _require_sqlite_integer(completed_at_ns, "completed_at_ns")
         session = self.capture_session(tenant_id, session_id)
-        if session.status in ("READY", "PUBLISHED"):
+        if session.status != "OPEN":
             return session
         if session.received_chunk_count != session.expected_chunk_count:
             raise ValueError("capture session is incomplete")
@@ -469,6 +522,148 @@ class EnterpriseStore:
             )
         return self.capture_session(tenant_id, session_id)
 
+    def claim_capture(self, *, now_ns: int, lease_ns: int) -> CaptureLease | None:
+        if now_ns < 0 or lease_ns <= 0:
+            raise ValueError("capture lease requires a positive duration")
+        with self._connection:
+            self._connection.execute("BEGIN IMMEDIATE")
+            self._connection.execute(
+                """UPDATE capture_sessions SET status = 'FAILED'
+                   WHERE status = 'PROCESSING' AND session_id IN (
+                       SELECT session_id FROM capture_processing
+                       WHERE attempts >= ? AND available_at_ns <= ?
+                   )""",
+                (MAX_CAPTURE_ATTEMPTS, now_ns),
+            )
+            self._connection.execute(
+                """UPDATE capture_processing SET error_code = 'LEASE_EXHAUSTED', token = NULL
+                   WHERE token IS NOT NULL AND available_at_ns <= ? AND session_id IN (
+                       SELECT session_id FROM capture_sessions WHERE status = 'FAILED'
+                   )""",
+                (now_ns,),
+            )
+            row = self._connection.execute(
+                """SELECT s.session_id, s.tenant_id, COALESCE(p.attempts, 0) AS attempts
+                   FROM capture_sessions AS s LEFT JOIN capture_processing AS p USING (session_id)
+                   WHERE s.status IN ('READY', 'PROCESSING')
+                     AND COALESCE(p.available_at_ns, 0) <= ?
+                   ORDER BY s.completed_at_ns, s.session_id LIMIT 1""",
+                (now_ns,),
+            ).fetchone()
+            if row is None:
+                return None
+            session_id, tenant_id = str(row["session_id"]), str(row["tenant_id"])
+            token = secrets.token_hex(16)
+            attempt = int(row["attempts"]) + 1
+            self._connection.execute(
+                """INSERT INTO capture_processing (session_id, attempts, token, available_at_ns)
+                   VALUES (?, ?, ?, ?)
+                   ON CONFLICT(session_id) DO UPDATE SET attempts = excluded.attempts,
+                       token = excluded.token, available_at_ns = excluded.available_at_ns""",
+                (session_id, attempt, token, now_ns + lease_ns),
+            )
+            self._connection.execute(
+                "UPDATE capture_sessions SET status = 'PROCESSING' WHERE session_id = ?",
+                (session_id,),
+            )
+            return CaptureLease(
+                self.capture_session(tenant_id, session_id), token, attempt
+            )
+
+    def _owns_capture_lease(self, lease: CaptureLease, now_ns: int) -> bool:
+        return (
+            self._connection.execute(
+                """SELECT 1 FROM capture_processing JOIN capture_sessions USING (session_id)
+               WHERE session_id = ? AND token = ? AND available_at_ns > ?
+                 AND status = 'PROCESSING'""",
+                (lease.session.session_id, lease.token, now_ns),
+            ).fetchone()
+            is not None
+        )
+
+    def fail_capture(
+        self, lease: CaptureLease, error_code: str, *, now_ns: int, retry: bool
+    ) -> bool:
+        session_id = lease.session.session_id
+        with self._connection:
+            self._connection.execute("BEGIN IMMEDIATE")
+            if not self._owns_capture_lease(lease, now_ns):
+                return False
+            retry = retry and lease.attempt < MAX_CAPTURE_ATTEMPTS
+            self._connection.execute(
+                "UPDATE capture_sessions SET status = ? WHERE session_id = ?",
+                ("READY" if retry else "FAILED", session_id),
+            )
+            self._connection.execute(
+                """UPDATE capture_processing SET token = NULL, error_code = ?, available_at_ns = ?
+                   WHERE session_id = ?""",
+                (
+                    error_code,
+                    now_ns + (2**lease.attempt * 1_000_000_000 if retry else 0),
+                    session_id,
+                ),
+            )
+            return True
+
+    def iter_capture_chunks(
+        self, session: CaptureSession
+    ) -> Iterator[ObservationChunkV1]:
+        root = self.capture_root.resolve()
+        for row in self._connection.execute(
+            """SELECT * FROM capture_chunks WHERE session_id = ? ORDER BY sequence_start""",
+            (session.session_id,),
+        ):
+            path = (root / str(row["payload_path"])).resolve()
+            if not path.is_relative_to(root):
+                raise ValueError("chunk payload path escapes the capture root")
+            with path.open("rb") as stream:
+                raw = stream.read(2 * MAX_CHUNK_BYTES + 1)
+            if len(raw) > 2 * MAX_CHUNK_BYTES or not hmac.compare_digest(
+                hashlib.sha256(raw).hexdigest(), str(row["contract_sha256"])
+            ):
+                raise ValueError("stored chunk contract failed integrity verification")
+            chunk = ObservationChunkV1.from_json(raw.decode("utf-8"))
+            if (
+                chunk.session_id != session.session_id
+                or chunk.chunk_id != row["chunk_id"]
+                or chunk.sequence_start != row["sequence_start"]
+                or chunk.sequence_end != row["sequence_end"]
+                or chunk.sensor_config_hash != session.sensor_config_hash
+                or chunk.firmware_version != session.firmware_version
+            ):
+                raise ValueError("stored chunk contract does not match its manifest")
+            yield chunk
+
+    def capture_processing_error(self, tenant_id: str, session_id: str) -> str | None:
+        row = self._connection.execute(
+            """SELECT error_code FROM capture_processing JOIN capture_sessions USING (session_id)
+               WHERE tenant_id = ? AND session_id = ? AND status = 'FAILED'""",
+            (tenant_id, session_id),
+        ).fetchone()
+        return None if row is None or row[0] is None else str(row[0])
+
+    def get_capture_dataset(
+        self, tenant_id: str, session_id: str
+    ) -> dict[str, object] | None:
+        row = self._connection.execute(
+            """SELECT dataset_json, published_tile_id, published_tile_version
+               FROM capture_processing JOIN capture_sessions USING (session_id)
+               WHERE tenant_id = ? AND session_id = ? AND status = 'PUBLISHED'
+                 AND dataset_json IS NOT NULL""",
+            (tenant_id, session_id),
+        ).fetchone()
+        if row is None:
+            return None
+        data = str(row["dataset_json"])
+        return {
+            "schema": "qvet.capture_dataset/1",
+            "schema_version": 1,
+            "tile_id": str(row["published_tile_id"]),
+            "tile_version": int(row["published_tile_version"]),
+            "data_sha256": hashlib.sha256(data.encode("utf-8")).hexdigest(),
+            "data": json.loads(data),
+        }
+
     def publish_capture_tile(
         self,
         *,
@@ -477,21 +672,62 @@ class EnterpriseStore:
         tile: WorldTileV1,
         world_store: WorldGraphStore,
         processed_at_ns: int,
+        lease: CaptureLease | None = None,
+        dataset_json: str | None = None,
     ) -> CapturePublishResult:
         if type(processed_at_ns) is not int or processed_at_ns < 0:
             raise ValueError("processed_at_ns must be a non-negative integer")
+        if (lease is None) != (dataset_json is None):
+            raise ValueError("worker publication requires a lease and a dataset")
+        with self._connection:
+            self._connection.execute("BEGIN IMMEDIATE")
+            if lease is not None and (
+                lease.session.session_id != session_id
+                or lease.session.tenant_id != tenant_id
+                or not self._owns_capture_lease(lease, processed_at_ns)
+            ):
+                raise CaptureLeaseLost("capture lease is no longer active")
+            result = self._publish_capture_tile(
+                tenant_id,
+                session_id,
+                tile,
+                world_store,
+                processed_at_ns,
+                "READY" if lease is None else "PROCESSING",
+            )
+            if dataset_json is not None:
+                self._connection.execute(
+                    """UPDATE capture_processing SET token = NULL, dataset_json = ?, error_code = NULL
+                       WHERE session_id = ?""",
+                    (dataset_json, session_id),
+                )
+            return result
+
+    def _publish_capture_tile(
+        self,
+        tenant_id: str,
+        session_id: str,
+        tile: WorldTileV1,
+        world_store: WorldGraphStore,
+        processed_at_ns: int,
+        expected_status: str,
+    ) -> CapturePublishResult:
         session = self.capture_session(tenant_id, session_id)
         if session.status == "PUBLISHED":
             if session.published_tile_id != tile.tile_id:
                 raise ValueError("capture session is already bound to another tile")
             try:
-                published = world_store.latest(tile.tile_id)
+                if session.published_tile_version is None:
+                    raise ValueError("published capture has no tile version")
+                published = world_store.version(
+                    tile.tile_id, session.published_tile_version
+                )
             except ValueError as error:
                 raise RuntimeError(
                     "published capture has no WorldGraph tile"
                 ) from error
             return CapturePublishResult(session=session, tile=published, replayed=True)
-        if session.status != "READY":
+        if session.status != expected_status:
             raise ValueError("capture session must be complete before publication")
         chunk_ids = tuple(
             str(row["chunk_id"])
@@ -509,27 +745,31 @@ class EnterpriseStore:
         ) != len(chunk_ids):
             raise ValueError("WorldGraph tile chunk lineage does not match the capture")
         publication: WorldTilePublishResult = world_store.publish(tile)
-        with self._connection:
-            self._connection.execute(
-                """UPDATE capture_sessions
-                   SET status = 'PUBLISHED', processed_at_ns = ?,
-                       published_tile_id = ?, published_tile_version = ?
-                   WHERE session_id = ? AND tenant_id = ? AND status = 'READY' """,
-                (
-                    processed_at_ns,
-                    publication.tile.tile_id,
-                    publication.tile.version,
-                    session_id,
-                    tenant_id,
-                ),
-            )
-            self._connection.execute(
-                "INSERT OR IGNORE INTO tile_entitlements (tenant_id, tile_id) VALUES (?, ?)",
-                (tenant_id, publication.tile.tile_id),
-            )
+        published = (
+            world_store.first_session_version(tile.tile_id, session_id)
+            if publication.replayed
+            else publication.tile
+        )
+        self._connection.execute(
+            """UPDATE capture_sessions
+               SET status = 'PUBLISHED', processed_at_ns = ?,
+                   published_tile_id = ?, published_tile_version = ?
+               WHERE session_id = ? AND tenant_id = ?""",
+            (
+                processed_at_ns,
+                published.tile_id,
+                published.version,
+                session_id,
+                tenant_id,
+            ),
+        )
+        self._connection.execute(
+            "INSERT OR IGNORE INTO tile_entitlements (tenant_id, tile_id) VALUES (?, ?)",
+            (tenant_id, published.tile_id),
+        )
         return CapturePublishResult(
             session=self.capture_session(tenant_id, session_id),
-            tile=publication.tile,
+            tile=published,
             replayed=publication.replayed,
         )
 
@@ -540,7 +780,12 @@ class EnterpriseStore:
             (chunk_id, "chunk_id"),
         ):
             _require_identifier(value, name)
-        return self.capture_root / tenant_id / session_id / f"{chunk_id}.json"
+        return (
+            self.capture_root
+            / _path_segment(tenant_id)
+            / _path_segment(session_id)
+            / f"{_path_segment(chunk_id)}.json"
+        )
 
     def _capture_session(self, row: sqlite3.Row) -> CaptureSession:
         keys = frozenset(row.keys())
@@ -659,6 +904,16 @@ class EnterpriseStore:
                 );
                 CREATE INDEX IF NOT EXISTS capture_sessions_tenant_status
                 ON capture_sessions (tenant_id, status, created_at_ns);
+                CREATE INDEX IF NOT EXISTS capture_sessions_processing_order
+                ON capture_sessions (status, completed_at_ns, session_id);
+                CREATE TABLE IF NOT EXISTS capture_processing (
+                    session_id TEXT PRIMARY KEY REFERENCES capture_sessions(session_id),
+                    attempts INTEGER NOT NULL,
+                    token TEXT,
+                    available_at_ns INTEGER NOT NULL,
+                    error_code TEXT,
+                    dataset_json TEXT
+                );
                 """
             )
             row = self._connection.execute(
@@ -671,6 +926,23 @@ class EnterpriseStore:
 def _require_identifier(value: str, name: str) -> None:
     if not isinstance(value, str) or _IDENTIFIER.fullmatch(value) is None:
         raise ValueError(f"{name} contains unsupported characters or length")
+
+
+def _require_sqlite_integer(value: int, name: str) -> None:
+    if type(value) is not int or not 0 <= value <= SQLITE_MAX_INTEGER:
+        raise ValueError(f"{name} must be a non-negative signed 64-bit integer")
+
+
+class CaptureLeaseLost(ValueError):
+    """The processing worker no longer owns the capture."""
+
+
+def _path_segment(value: str) -> str:
+    if re.fullmatch(r"[a-z0-9][a-z0-9_-]*", value) and not re.fullmatch(
+        r"con|prn|aux|nul|(?:com|lpt)[0-9]", value
+    ):
+        return value
+    return "~" + hashlib.sha256(value.encode("ascii")).hexdigest()
 
 
 def _parse_token(token: str) -> tuple[str, str]:
