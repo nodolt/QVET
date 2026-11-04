@@ -4,13 +4,21 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
+import sqlite3
+import time
 from pathlib import Path
 
 import uvicorn
 
 from qvet_autonomy.api.app import ApiSettings, create_app
+from qvet_autonomy.api.capture_worker import CaptureWorker, load_capture_calibrations
+from qvet_autonomy.api.contributions import quote_published_capture
 from qvet_autonomy.api.store import EnterpriseStore
+from qvet_autonomy.contracts.mission import MappingMissionV1
+from qvet_autonomy.workflow.store import AutonomyWorkflowStore
+from qvet_autonomy.world.store import WorldGraphStore
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -37,18 +45,44 @@ def build_parser() -> argparse.ArgumentParser:
     serve = commands.add_parser("serve")
     serve.add_argument("--host", default="127.0.0.1")
     serve.add_argument("--port", type=int, default=8080)
+    worker = commands.add_parser("process-captures")
+    worker.add_argument("--once", action="store_true")
+    worker.add_argument("--poll-seconds", type=float, default=2)
+    calibration = worker.add_mutually_exclusive_group(required=True)
+    calibration.add_argument("--calibrations", type=Path)
+    calibration.add_argument("--assume-aligned", action="store_true")
+    mission = commands.add_parser("register-mission")
+    mission.add_argument("tenant_id")
+    mission.add_argument("mission_file", type=Path)
+    quote = commands.add_parser("quote-capture")
+    quote.add_argument("tenant_id")
+    quote.add_argument("mission_id")
+    quote.add_argument("session_id")
     return parser
 
 
 def main(arguments: list[str] | None = None) -> int:
-    options = build_parser().parse_args(arguments)
+    parser = build_parser()
+    options = parser.parse_args(arguments)
     settings = ApiSettings.from_environment()
     if options.command == "serve":
         uvicorn.run(create_app(settings), host=options.host, port=options.port)
         return 0
+    if options.command == "process-captures":
+        if not math.isfinite(options.poll_seconds) or options.poll_seconds < 0.1:
+            parser.error("--poll-seconds must be finite and at least 0.1")
+        try:
+            return _process_captures(settings, options)
+        except KeyboardInterrupt:
+            return 0
     with EnterpriseStore(
         settings.enterprise_database_path, settings.capture_root
     ) as store:
+        if options.command in ("register-mission", "quote-capture"):
+            try:
+                return _execute_mission_command(settings, store, options)
+            except ValueError as error:
+                parser.error(str(error))
         result = _execute(store, options)
     if options.command == "issue-key":
         _write_credential(options.output, result)
@@ -60,6 +94,61 @@ def main(arguments: list[str] | None = None) -> int:
     else:
         print(json.dumps(result, sort_keys=True, separators=(",", ":")))
     return 0
+
+
+def _execute_mission_command(
+    settings: ApiSettings, store: EnterpriseStore, options: argparse.Namespace
+) -> int:
+    with AutonomyWorkflowStore(settings.workflow_database_path) as workflow:
+        if options.command == "register-mission":
+            mission = MappingMissionV1.from_json(
+                options.mission_file.read_text(encoding="utf-8")
+            )
+            if not store.owns_campaign(options.tenant_id, mission.campaign_id):
+                raise ValueError("campaign is not assigned to the tenant")
+            output = workflow.register_mission(mission).to_json()
+        else:
+            output = quote_published_capture(
+                store,
+                workflow,
+                tenant_id=options.tenant_id,
+                mission_id=options.mission_id,
+                session_id=options.session_id,
+                now_ns=time.time_ns(),
+            ).to_json()
+    print(output)
+    return 0
+
+
+def _process_captures(settings: ApiSettings, options: argparse.Namespace) -> int:
+    calibrations = (
+        None
+        if options.calibrations is None
+        else load_capture_calibrations(options.calibrations)
+    )
+    with (
+        EnterpriseStore(
+            settings.enterprise_database_path, settings.capture_root
+        ) as access,
+        WorldGraphStore(settings.worldgraph_database_path) as world,
+    ):
+        worker = CaptureWorker(
+            access,
+            world,
+            calibrations=calibrations,
+            assume_aligned=options.assume_aligned,
+        )
+        while True:
+            try:
+                result = worker.run_once()
+            except sqlite3.OperationalError:
+                result = "STORAGE_UNAVAILABLE"
+            if result is not None or options.once:
+                print(json.dumps({"status": result or "IDLE"}), flush=True)
+            if options.once:
+                return 0 if result in (None, "PUBLISHED") else 1
+            if result in (None, "STORAGE_UNAVAILABLE"):
+                time.sleep(options.poll_seconds)
 
 
 def _execute(store: EnterpriseStore, options: argparse.Namespace) -> dict[str, str]:
