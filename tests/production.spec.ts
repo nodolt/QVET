@@ -1329,7 +1329,7 @@ test.describe("autonomy unified demo", () => {
     });
   }
 
-  test("loads the MapLibre worker from a bundled client asset", async ({
+  test("loads the MapLibre worker and replay geometry without the basemap", async ({
     page,
   }) => {
     const workerResponses: Array<{
@@ -1345,9 +1345,14 @@ test.describe("autonomy unified demo", () => {
       }
     });
 
+    await page.route("https://tiles.openfreemap.org/**", (route) =>
+      route.abort(),
+    );
     await page.goto("/autonomy/demo");
     const map = page.getByLabel("QVET replay on the live road map");
     await expect(map).toHaveAttribute("data-map-state", "ready");
+    await expect(map.getByText("Replay geometry only")).toBeVisible();
+    await expect(map.getByLabel("QVET contributor vehicle")).toBeVisible();
     await expect.poll(() => workerResponses.length).toBeGreaterThan(0);
 
     expect(workerResponses).toHaveLength(1);
@@ -1355,6 +1360,20 @@ test.describe("autonomy unified demo", () => {
     expect(workerResponses[0]?.url).toMatch(
       /\/_next\/static\/media\/maplibre-gl-worker[^/]*\.mjs(?:\?|$)/,
     );
+
+    await page
+      .getByRole("button", { name: "Coverage request", exact: true })
+      .click();
+    await expect(
+      page.getByLabel("Enterprise campaign freshness map"),
+    ).toHaveAttribute("data-map-state", "ready");
+
+    await page
+      .getByRole("button", { name: "Contributor route", exact: true })
+      .click();
+    const routeMap = page.getByLabel("Live route and paid coverage map");
+    await expect(routeMap).toHaveAttribute("data-map-state", "ready");
+    await expect(routeMap.getByText("Route geometry only")).toBeVisible();
   });
 
   test("gives technical demo controls inverse hover feedback", async ({

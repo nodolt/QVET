@@ -6,6 +6,7 @@ export const AUTONOMY_MAP_WORKER_URL = new URL(
   "maplibre-gl/dist/maplibre-gl-worker.mjs",
   import.meta.url,
 ).toString();
+const BASEMAP_STARTUP_MS = 2_000;
 
 const TRANSPARENT_PIXEL = {
   width: 1,
@@ -40,4 +41,33 @@ export function installMapImageFallback(map: MapLibreMap): void {
       map.addImage(imageId, TRANSPARENT_PIXEL);
     }
   });
+}
+
+export function installBasemapDeadline(
+  map: MapLibreMap,
+  onGeometryOnly: () => void,
+): () => void {
+  const timer = window.setTimeout(() => {
+    onGeometryOnly();
+    map.setStyle(
+      {
+        version: 8,
+        sources: {},
+        layers: [
+          {
+            id: "qvet-geometry-background",
+            type: "background",
+            paint: { "background-color": "#12171b" },
+          },
+        ],
+      },
+      { diff: false },
+    );
+  }, BASEMAP_STARTUP_MS);
+  const cancel = () => {
+    window.clearTimeout(timer);
+    map.off("style.load", cancel);
+  };
+  map.on("style.load", cancel);
+  return cancel;
 }

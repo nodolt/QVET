@@ -29,6 +29,7 @@ import {
 import {
   AUTONOMY_MAP_STYLE_URL,
   AUTONOMY_MAP_WORKER_URL,
+  installBasemapDeadline,
   installMapImageFallback,
   preferEnglishMapLabels,
 } from "./map-style";
@@ -76,6 +77,7 @@ export function DriverMap({
   const cameraBearingRef = useRef<number | null>(null);
   const hoveredCellRef = useRef<string | null>(null);
   const [mapState, setMapState] = useState<MapState>("loading");
+  const [geometryOnly, setGeometryOnly] = useState(false);
   const [hoveredZone, setHoveredZone] = useState<HoveredEarningZone | null>(
     null,
   );
@@ -105,6 +107,7 @@ export function DriverMap({
     if (!container) return;
     let disposed = false;
     let map: MapLibreMap | null = null;
+    let cancelBasemapDeadline: (() => void) | undefined;
     const rewardMarkers: RewardMarkerRecord[] = [];
     let moveHandler: ((event: MapLayerMouseEvent) => void) | null = null;
     let clickHandler: ((event: MapLayerMouseEvent) => void) | null = null;
@@ -271,11 +274,17 @@ export function DriverMap({
             .addTo(map);
           setMapState("ready");
         });
+        cancelBasemapDeadline = installBasemapDeadline(map, () =>
+          setGeometryOnly(true),
+        );
       })
-      .catch(() => setMapState("fallback"));
+      .catch(() => {
+        if (!disposed) setMapState("fallback");
+      });
 
     return () => {
       disposed = true;
+      cancelBasemapDeadline?.();
       if (map && moveHandler) {
         map.off("mousemove", "qvet-coverage-fill", moveHandler);
       }
@@ -301,7 +310,7 @@ export function DriverMap({
     const source = mapRef.current?.getSource(COVERAGE_SOURCE_ID) as
       GeoJSONSource | undefined;
     source?.setData(coverage);
-  }, [coverage]);
+  }, [coverage, mapState]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -410,6 +419,9 @@ export function DriverMap({
         </p>
       )}
       <div className="qvet-driver-map__legend" aria-label="Coverage legend">
+        {geometryOnly && mapState === "ready" && (
+          <span>Route geometry only</span>
+        )}
         <span>
           <i className="is-stale" /> Coverage needed
         </span>

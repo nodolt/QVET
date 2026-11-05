@@ -63,7 +63,7 @@ interface DemoMissionRailProps {
 
 type ClusterMode = "demo" | "devnet";
 const CLUSTER_MODES: readonly { value: ClusterMode; label: string }[] = [
-  { value: "demo", label: "Campaign escrow" },
+  { value: "demo", label: "Demo escrow" },
   { value: "devnet", label: "Solana" },
 ];
 
@@ -165,7 +165,11 @@ export function DemoMissionRail({
   };
 
   const fundCampaign = async (method: FundingMethod) => {
-    if (fundingDisabled || budgetAtomic === null || fundingRequest.current) {
+    if (
+      fundingRequest.current ||
+      editingLocked ||
+      (method === "direct" && fundingDisabled)
+    ) {
       return;
     }
     setStatus(null);
@@ -174,7 +178,6 @@ export function DemoMissionRail({
     const request = new AbortController();
     fundingRequest.current = request;
     onFundingChange(method);
-    let walletStatus: string | null = null;
     try {
       if (method !== "direct") {
         try {
@@ -184,20 +187,19 @@ export function DemoMissionRail({
             setUnavailableWallet(method);
             return;
           }
-          walletStatus =
+          setStatus(
             connection === "connected"
               ? `${method.name} connected.`
-              : `${method.name} prompt closed.`;
+              : `${method.name} prompt closed.`,
+          );
         } catch {
           if (!request.signal.aborted) {
-            setStatus(
-              `${method.name} connection failed. Retry or fund directly.`,
-            );
+            setStatus(`${method.name} connection failed.`);
           }
-          return;
         }
+        return;
       }
-      if (request.signal.aborted) return;
+      if (request.signal.aborted || budgetAtomic === null) return;
       const nextSession = await createAutonomyMarketplaceSession({
         campaignId: bundle.mission_and_reward.mission.campaign_id,
         budgetAtomic: BigInt(budgetAtomic),
@@ -208,12 +210,6 @@ export function DemoMissionRail({
       });
       if (request.signal.aborted) return;
       setSession(nextSession);
-      if (walletStatus) {
-        setMode("demo");
-        setPrepared(null);
-        setSignature(null);
-        setStatus(`${walletStatus} Campaign escrow funded.`);
-      }
       onFund();
     } catch (error: unknown) {
       if (request.signal.aborted) return;
@@ -508,7 +504,7 @@ export function DemoMissionRail({
           <div
             className="autonomy-demo__funding-wallets"
             role="group"
-            aria-label="Funding wallets"
+            aria-label="Wallet connections"
             aria-describedby="demo-wallet-funding-note"
           >
             {FUNDING_WALLETS.map((option) => (
@@ -516,8 +512,8 @@ export function DemoMissionRail({
                 key={option.id}
                 type="button"
                 data-wallet={option.id}
-                aria-label={`Fund with ${option.name}`}
-                disabled={fundingDisabled}
+                aria-label={`Connect ${option.name}`}
+                disabled={editingLocked}
                 onClick={() => void fundCampaign(option)}
               >
                 <Image
@@ -535,8 +531,8 @@ export function DemoMissionRail({
             {funding && funding !== "direct"
               ? `Waiting for ${funding.name}...`
               : unavailableWallet
-                ? `Install ${unavailableWallet.name} to continue, or fund the campaign directly.`
-                : "Approve or close the wallet prompt to fund the campaign."}
+                ? `Install ${unavailableWallet.name} to connect.`
+                : (status ?? "Demo funding does not use a wallet.")}
           </p>
           {unavailableWallet && (
             <a
@@ -575,7 +571,7 @@ export function DemoMissionRail({
       ) : (
         <div className="autonomy-demo__cluster-summary">
           <span>Settlement mode</span>
-          <strong>Campaign escrow</strong>
+          <strong>Demo escrow</strong>
         </div>
       )}
       <dl className="autonomy-demo__ledger">
@@ -622,8 +618,9 @@ export function DemoMissionRail({
         <div>
           <dt>Contributor / fee</dt>
           <dd>
-            {formatUsdcAtomic(reward.fee_breakdown.contributor_payout_atomic)} /{" "}
-            {formatUsdcAtomic(reward.fee_breakdown.treasury_fee_atomic)}
+            {canSettle
+              ? `${formatUsdcAtomic(reward.fee_breakdown.contributor_payout_atomic)} / ${formatUsdcAtomic(reward.fee_breakdown.treasury_fee_atomic)}`
+              : "Pending replay"}
           </dd>
         </div>
       </dl>
@@ -706,7 +703,7 @@ export function DemoMissionRail({
       {signature && (
         <code className="autonomy-demo__signature">{signature}</code>
       )}
-      {status && (
+      {status && state !== "BASELINE" && (
         <p className="autonomy-demo__status" aria-live="polite">
           {status}
         </p>

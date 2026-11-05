@@ -21,6 +21,7 @@ import {
 import {
   AUTONOMY_MAP_STYLE_URL,
   AUTONOMY_MAP_WORKER_URL,
+  installBasemapDeadline,
   installMapImageFallback,
   preferEnglishMapLabels,
 } from "./map-style";
@@ -43,6 +44,7 @@ interface SystemReplayMapProps {
 
 type MapState = "loading" | "ready" | "fallback";
 const MAP_SOURCE = "qvet-replay-map";
+
 export function SystemReplayMap({
   timeSeconds,
   durationSeconds,
@@ -57,6 +59,7 @@ export function SystemReplayMap({
   const vehicleRef = useRef<Marker | null>(null);
   const cameraBearingRef = useRef<number | null>(null);
   const [mapState, setMapState] = useState<MapState>("loading");
+  const [replayOnly, setReplayOnly] = useState(false);
   const playbackFraction = Math.min(1, timeSeconds / durationSeconds);
   const routeProgress = routeProgressAtPlaybackTime(
     DRIVER_ROUTES.coverage.coordinates,
@@ -93,6 +96,7 @@ export function SystemReplayMap({
     if (!container) return;
     let disposed = false;
     let map: MapLibreMap | null = null;
+    let cancelBasemapDeadline: (() => void) | undefined;
     import("maplibre-gl")
       .then(({ Map, Marker: MapMarker, NavigationControl, setWorkerUrl }) => {
         if (disposed) return;
@@ -133,10 +137,16 @@ export function SystemReplayMap({
             .addTo(map);
           setMapState("ready");
         });
+        cancelBasemapDeadline = installBasemapDeadline(map, () =>
+          setReplayOnly(true),
+        );
       })
-      .catch(() => setMapState("fallback"));
+      .catch(() => {
+        if (!disposed) setMapState("fallback");
+      });
     return () => {
       disposed = true;
+      cancelBasemapDeadline?.();
       vehicleRef.current?.remove();
       vehicleRef.current = null;
       mapRef.current = null;
@@ -148,7 +158,7 @@ export function SystemReplayMap({
     const source = mapRef.current?.getSource(MAP_SOURCE) as
       GeoJSONSource | undefined;
     source?.setData(data);
-  }, [data]);
+  }, [data, mapState]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -197,6 +207,9 @@ export function SystemReplayMap({
             ? `${radarFrame.detections.length} ego-stabilized returns`
             : `${features.length} persistent features / ${worldUpdated ? "updated" : "baseline"}`}
         </span>
+        {replayOnly && mapState === "ready" && (
+          <span>Replay geometry only</span>
+        )}
       </div>
       {mapState !== "ready" && (
         <p className="qvet-system-map__notice" role="status">

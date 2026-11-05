@@ -22,7 +22,7 @@ test("keeps the four wallet buttons in one equal-width row", async ({
   page.on("pageerror", (error) => errors.push(error.message));
   await page.emulateMedia({ reducedMotion: "reduce" });
   await openCoverageRequest(page);
-  const row = page.getByRole("group", { name: "Funding wallets" });
+  const row = page.getByRole("group", { name: "Wallet connections" });
   const buttons = row.getByRole("button");
   await expect(buttons).toHaveText([...walletNames]);
   await expect
@@ -73,7 +73,7 @@ test("keeps the four wallet buttons in one equal-width row", async ({
     .focus();
   for (const name of walletNames) {
     await page.keyboard.press("Tab");
-    const button = row.getByRole("button", { name: `Fund with ${name}` });
+    const button = row.getByRole("button", { name: `Connect ${name}` });
     await expect(button).toBeFocused();
     await expect(button).toHaveCSS("outline-width", "2px");
   }
@@ -81,7 +81,7 @@ test("keeps the four wallet buttons in one equal-width row", async ({
 });
 
 for (const name of walletNames) {
-  test(`funds coverage after the ${name} prompt ends`, async ({ page }) => {
+  test(`keeps funding separate from the ${name} prompt`, async ({ page }) => {
     await page.addInitScript(
       ({ names, results }) => {
         const registerWallets = (api: {
@@ -157,15 +157,15 @@ for (const name of walletNames) {
     );
 
     await openCoverageRequest(page);
-    const wallets = page.getByRole("group", { name: "Funding wallets" });
+    const wallets = page.getByRole("group", { name: "Wallet connections" });
     await expect(wallets.getByRole("button")).toHaveText([...walletNames], {
       timeout: 7000,
     });
-    await wallets.getByRole("button", { name: `Fund with ${name}` }).click();
+    await wallets.getByRole("button", { name: `Connect ${name}` }).click();
     await expect(page.getByText(`Waiting for ${name}...`)).toBeVisible();
     for (const wallet of walletNames) {
       await expect(
-        wallets.getByRole("button", { name: `Fund with ${wallet}` }),
+        wallets.getByRole("button", { name: `Connect ${wallet}` }),
       ).toBeDisabled();
     }
     await expect(
@@ -181,14 +181,20 @@ for (const name of walletNames) {
     );
 
     await expect(
-      page.getByText("Coverage funded", { exact: true }),
+      page.getByText("Ready to fund", { exact: true }),
     ).toBeVisible();
     await expect(
       page.getByText(
         promptResults[name] === "approved"
-          ? `${name} connected. Campaign escrow funded.`
-          : `${name} prompt closed. Campaign escrow funded.`,
+          ? `${name} connected.`
+          : `${name} prompt closed.`,
       ),
+    ).toBeVisible();
+    await page
+      .getByRole("button", { name: /Fund \d+-cell coverage request/ })
+      .click();
+    await expect(
+      page.getByText("Coverage funded", { exact: true }),
     ).toBeVisible();
     await expect(
       page.getByRole("button", { name: "Play", exact: true }),
@@ -200,11 +206,11 @@ test("keeps direct funding available when a wallet is missing", async ({
   page,
 }) => {
   await openCoverageRequest(page);
-  const jupiter = page.getByRole("button", { name: "Fund with Jupiter" });
+  const jupiter = page.getByRole("button", { name: "Connect Jupiter" });
   const budget = page.getByRole("textbox", { name: "Escrow budget in USDC" });
   const previousBudget = await budget.inputValue();
   await budget.fill("0");
-  await expect(jupiter).toBeDisabled();
+  await expect(jupiter).toBeEnabled();
   await budget.fill(previousBudget);
   await jupiter.click();
   await expect(page.getByRole("link", { name: "Get Jupiter" })).toHaveAttribute(

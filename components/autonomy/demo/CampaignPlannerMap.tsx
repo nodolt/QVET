@@ -22,6 +22,7 @@ import {
 import {
   AUTONOMY_MAP_STYLE_URL,
   AUTONOMY_MAP_WORKER_URL,
+  installBasemapDeadline,
   installMapImageFallback,
   preferEnglishMapLabels,
 } from "./map-style";
@@ -57,6 +58,7 @@ export function CampaignPlannerMap({
     typeof createCoverageCollection
   > | null>(null);
   const [mapState, setMapState] = useState<MapState>("loading");
+  const [geometryOnly, setGeometryOnly] = useState(false);
   const [hoveredCell, setHoveredCell] = useState<HoveredCoverageCell | null>(
     null,
   );
@@ -81,6 +83,7 @@ export function CampaignPlannerMap({
     if (!container || !initialData) return;
     let disposed = false;
     let map: MapLibreMap | null = null;
+    let cancelBasemapDeadline: (() => void) | undefined;
     let clickHandler: ((event: MapLayerMouseEvent) => void) | null = null;
     let moveHandler: ((event: MapLayerMouseEvent) => void) | null = null;
 
@@ -178,11 +181,17 @@ export function CampaignPlannerMap({
           fitCoverage(map, CITY_EARNING_ZONES);
           setMapState("ready");
         });
+        cancelBasemapDeadline = installBasemapDeadline(map, () =>
+          setGeometryOnly(true),
+        );
       })
-      .catch(() => setMapState("fallback"));
+      .catch(() => {
+        if (!disposed) setMapState("fallback");
+      });
 
     return () => {
       disposed = true;
+      cancelBasemapDeadline?.();
       if (map && clickHandler) map.off("click", FILL_LAYER_ID, clickHandler);
       if (map && moveHandler) map.off("mousemove", FILL_LAYER_ID, moveHandler);
       mapRef.current = null;
@@ -194,7 +203,7 @@ export function CampaignPlannerMap({
     const source = mapRef.current?.getSource(SOURCE_ID) as
       GeoJSONSource | undefined;
     source?.setData(data);
-  }, [data]);
+  }, [data, mapState]);
 
   return (
     <div
@@ -244,11 +253,15 @@ export function CampaignPlannerMap({
         </div>
       )}
       <div className="autonomy-campaign-map__hint">
-        {mapState === "fallback"
-          ? "Map tiles unavailable"
-          : disabled
-            ? "Campaign selection locked"
-            : "Click a road cell to select or remove it"}
+        {mapState === "loading"
+          ? "Loading coverage map..."
+          : mapState === "fallback"
+            ? "Select campaign cells from the sidebar"
+            : disabled
+              ? "Campaign selection locked"
+              : geometryOnly
+                ? "Click a coverage cell to select or remove it"
+                : "Click a road cell to select or remove it"}
       </div>
       <div className="autonomy-campaign-map__legend" aria-hidden="true">
         <span>
