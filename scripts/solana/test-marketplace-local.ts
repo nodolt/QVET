@@ -4,6 +4,8 @@ import {
   spawnSync,
   type ChildProcessWithoutNullStreams,
 } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 
 import {
@@ -48,12 +50,9 @@ const RPC_URL = "http://127.0.0.1:8899";
 const LOCAL_RPC_URL = devnet(RPC_URL);
 const WSL_DISTRO = process.env.QVET_WSL_DISTRO ?? "Ubuntu";
 const CAMPAIGN_ID = "local-mission-001";
-const QUOTE_ID = "local-quote-001";
 const CAMPAIGN_BUDGET_ATOMIC = BigInt(10_000_000);
-const REWARD_ATOMIC = BigInt(2_500_000);
+const MAX_BOUNTY_ATOMIC = BigInt(2_500_000);
 const FEE_BPS = 200;
-const EXPECTED_FEE_ATOMIC = BigInt(50_000);
-const EXPECTED_CONTRIBUTOR_ATOMIC = BigInt(2_450_000);
 const MINT_ACCOUNT_SIZE = BigInt(82);
 const TOKEN_DECIMALS = 6;
 const addressEncoder = getAddressEncoder();
@@ -92,8 +91,15 @@ async function main(): Promise<void> {
 
   try {
     await waitForValidator(validator, () => validatorOutput);
-    const result = await runMarketplaceFlow();
-    console.log(JSON.stringify(result, undefined, 2));
+    const stateDirectory = mkdtempSync(
+      path.join(tmpdir(), "qvet-marketplace-capture-"),
+    );
+    try {
+      const result = await runMarketplaceFlow(stateDirectory);
+      console.log(JSON.stringify(result, undefined, 2));
+    } finally {
+      rmSync(stateDirectory, { recursive: true, force: true });
+    }
   } finally {
     stopValidator(validator, ledgerPath);
   }
@@ -250,7 +256,9 @@ function stopValidator(
   });
 }
 
-async function runMarketplaceFlow(): Promise<Record<string, string>> {
+async function runMarketplaceFlow(
+  stateDirectory: string,
+): Promise<Record<string, string>> {
   const rpc = createLocalRpc();
   const sponsor = await generateKeyPairSigner(false);
   const settlementAuthority = await generateKeyPairSigner(false);
@@ -350,6 +358,36 @@ async function runMarketplaceFlow(): Promise<Record<string, string>> {
   ]);
   assert.equal(await tokenBalance(rpc, campaignVault), CAMPAIGN_BUDGET_ATOMIC);
 
+  const proof = runPython("scripts.solana.test_capture_marketplace", [
+    stateDirectory,
+    CAMPAIGN_ID,
+    CAMPAIGN_BUDGET_ATOMIC.toString(),
+    MAX_BOUNTY_ATOMIC.toString(),
+  ]);
+  const {
+    capture_session_id,
+    dataset_sha256,
+    reward_quote_id,
+    reward_amount_atomic,
+    reward_expires_at_unix,
+  } = proof;
+  if (
+    proof.source !== "synthetic-mcap" ||
+    typeof capture_session_id !== "string" ||
+    typeof dataset_sha256 !== "string" ||
+    typeof reward_quote_id !== "string" ||
+    typeof reward_amount_atomic !== "string" ||
+    typeof reward_expires_at_unix !== "string"
+  ) {
+    throw new Error("Invalid capture contribution proof");
+  }
+  assert.match(dataset_sha256, /^[a-f0-9]{64}$/u);
+  const rewardAtomic = BigInt(reward_amount_atomic);
+  assert(rewardAtomic > BigInt(0) && rewardAtomic <= MAX_BOUNTY_ATOMIC);
+  const expectedFeeAtomic = (rewardAtomic * BigInt(FEE_BPS)) / BigInt(10_000);
+  const expectedContributorAtomic = rewardAtomic - expectedFeeAtomic;
+  const expectedRemaining = CAMPAIGN_BUDGET_ATOMIC - rewardAtomic;
+
   const prepared = await prepareMarketplaceSettlement({
     signer: settlementAuthority,
     sponsor: sponsor.address,
@@ -358,28 +396,22 @@ async function runMarketplaceFlow(): Promise<Record<string, string>> {
     contributor: contributor.address,
     contributorTokenAccount,
     treasuryTokenAccount,
-    quoteId: QUOTE_ID,
-    amountAtomic: REWARD_ATOMIC,
-    expiresAtUnixSeconds: BigInt(Math.floor(Date.now() / 1_000) + 600),
+    quoteId: reward_quote_id,
+    amountAtomic: rewardAtomic,
+    expiresAtUnixSeconds: BigInt(reward_expires_at_unix),
   });
   const settlement = await dispatchMarketplaceSettlement(prepared, RPC_URL);
 
   assert.equal(
     await tokenBalance(rpc, contributorTokenAccount),
-    EXPECTED_CONTRIBUTOR_ATOMIC,
+    expectedContributorAtomic,
   );
   assert.equal(
     await tokenBalance(rpc, treasuryTokenAccount),
-    EXPECTED_FEE_ATOMIC,
+    expectedFeeAtomic,
   );
-  assert.equal(
-    await tokenBalance(rpc, campaignVault),
-    CAMPAIGN_BUDGET_ATOMIC - REWARD_ATOMIC,
-  );
-  assert.equal(
-    await campaignRemainingBudget(rpc, campaign),
-    CAMPAIGN_BUDGET_ATOMIC - REWARD_ATOMIC,
-  );
+  assert.equal(await tokenBalance(rpc, campaignVault), expectedRemaining);
+  assert.equal(await campaignRemainingBudget(rpc, campaign), expectedRemaining);
   assert.notEqual(
     (
       await rpc
@@ -398,14 +430,16 @@ async function runMarketplaceFlow(): Promise<Record<string, string>> {
   );
   assert.equal(
     await tokenBalance(rpc, contributorTokenAccount),
-    EXPECTED_CONTRIBUTOR_ATOMIC,
+    expectedContributorAtomic,
   );
   assert.equal(
     await tokenBalance(rpc, treasuryTokenAccount),
-    EXPECTED_FEE_ATOMIC,
+    expectedFeeAtomic,
   );
 
   const reconciliation = runDurableReconciliation({
+    workflowDatabase: path.join(stateDirectory, "workflow.sqlite3"),
+    quoteId: reward_quote_id,
     signature: settlement.signature,
     marketplaceConfig,
     campaign,
@@ -418,22 +452,26 @@ async function runMarketplaceFlow(): Promise<Record<string, string>> {
   });
   assert.equal(reconciliation.status, "FINALIZED");
   assert.equal(reconciliation.recovered_after_submission, true);
-  assert.equal(reconciliation.settled_atomic, Number(REWARD_ATOMIC));
+  assert.equal(reconciliation.settled_atomic, Number(rewardAtomic));
   assert.equal(reconciliation.reserved_atomic, 0);
   assert.equal(reconciliation.receipt_count, 1);
   assert.equal(reconciliation.transaction_signature, settlement.signature);
+  assert.equal(reconciliation.capture_session_id, capture_session_id);
+  assert.equal(reconciliation.reward_quote_id, reward_quote_id);
 
   return {
     execution_mode: "local-validator",
+    source: "synthetic-mcap",
+    capture_session_id,
+    dataset_sha256,
+    reward_quote_id,
     program: QVET_MARKETPLACE_PROGRAM_ADDRESS,
     transaction_signature: settlement.signature,
     slot: settlement.slot.toString(),
     campaign_budget_atomic: CAMPAIGN_BUDGET_ATOMIC.toString(),
-    contributor_payout_atomic: EXPECTED_CONTRIBUTOR_ATOMIC.toString(),
-    treasury_fee_atomic: EXPECTED_FEE_ATOMIC.toString(),
-    remaining_budget_atomic: (
-      CAMPAIGN_BUDGET_ATOMIC - REWARD_ATOMIC
-    ).toString(),
+    contributor_payout_atomic: expectedContributorAtomic.toString(),
+    treasury_fee_atomic: expectedFeeAtomic.toString(),
+    remaining_budget_atomic: expectedRemaining.toString(),
     duplicate_claim: "rejected",
     reconciliation_status: "FINALIZED",
     recovered_after_submission: "true",
@@ -441,6 +479,8 @@ async function runMarketplaceFlow(): Promise<Record<string, string>> {
 }
 
 function runDurableReconciliation(input: {
+  readonly workflowDatabase: string;
+  readonly quoteId: string;
   readonly signature: string;
   readonly marketplaceConfig: Address;
   readonly campaign: Address;
@@ -451,60 +491,57 @@ function runDurableReconciliation(input: {
   readonly treasuryTokenAccount: Address;
   readonly mint: Address;
 }): Record<string, unknown> {
+  return runPython("scripts.solana.test_marketplace_reconciliation", [
+    "--rpc-url",
+    RPC_URL,
+    "--signature",
+    input.signature,
+    "--program",
+    QVET_MARKETPLACE_PROGRAM_ADDRESS,
+    "--marketplace-config",
+    input.marketplaceConfig,
+    "--campaign",
+    input.campaign,
+    "--campaign-vault",
+    input.campaignVault,
+    "--claim",
+    input.claim,
+    "--recipient",
+    input.recipient,
+    "--contributor-token",
+    input.contributorTokenAccount,
+    "--treasury-token",
+    input.treasuryTokenAccount,
+    "--mint",
+    input.mint,
+    "--campaign-id",
+    CAMPAIGN_ID,
+    "--quote-id",
+    input.quoteId,
+    "--workflow-database",
+    input.workflowDatabase,
+  ]);
+}
+
+function runPython(
+  module: string,
+  args: readonly string[],
+): Record<string, unknown> {
   const python =
     process.env.QVET_PYTHON ??
     path.join(process.cwd(), ".venv", "Scripts", "python.exe");
-  const result = spawnSync(
-    python,
-    [
-      "-m",
-      "scripts.solana.test_marketplace_reconciliation",
-      "--rpc-url",
-      RPC_URL,
-      "--signature",
-      input.signature,
-      "--program",
-      QVET_MARKETPLACE_PROGRAM_ADDRESS,
-      "--marketplace-config",
-      input.marketplaceConfig,
-      "--campaign",
-      input.campaign,
-      "--campaign-vault",
-      input.campaignVault,
-      "--claim",
-      input.claim,
-      "--recipient",
-      input.recipient,
-      "--contributor-token",
-      input.contributorTokenAccount,
-      "--treasury-token",
-      input.treasuryTokenAccount,
-      "--mint",
-      input.mint,
-      "--campaign-id",
-      CAMPAIGN_ID,
-      "--quote-id",
-      QUOTE_ID,
-      "--amount-atomic",
-      REWARD_ATOMIC.toString(),
-      "--budget-atomic",
-      CAMPAIGN_BUDGET_ATOMIC.toString(),
-    ],
-    {
-      cwd: process.cwd(),
-      encoding: "utf8",
-      stdio: "pipe",
-      windowsHide: true,
-    },
-  );
+  const result = spawnSync(python, ["-m", module, ...args], {
+    cwd: process.cwd(),
+    encoding: "utf8",
+    stdio: "pipe",
+    windowsHide: true,
+  });
   if (result.status !== 0) {
-    throw new Error(
-      `Durable reconciliation failed:\n${result.stdout}\n${result.stderr}`,
-    );
+    throw new Error(`${module} failed:\n${result.stdout}\n${result.stderr}`);
   }
   const parsed: unknown = JSON.parse(result.stdout.trim());
   if (!isRecord(parsed)) {
-    throw new Error("Durable reconciliation returned a non-object payload");
+    throw new Error(`${module} returned a non-object payload`);
   }
   return parsed;
 }
@@ -633,7 +670,7 @@ async function createCampaignInstruction(input: {
   offset += campaignId.length;
   view.setBigUint64(offset, CAMPAIGN_BUDGET_ATOMIC, true);
   offset += 8;
-  view.setBigUint64(offset, REWARD_ATOMIC, true);
+  view.setBigUint64(offset, MAX_BOUNTY_ATOMIC, true);
   offset += 8;
   view.setBigInt64(offset, BigInt(3_600), true);
   return {
