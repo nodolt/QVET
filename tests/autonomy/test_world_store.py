@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import sqlite3
 import tempfile
 import unittest
+from contextlib import closing
+from dataclasses import replace
 from pathlib import Path
 
 from qvet_autonomy.contracts.world_tile import WorldFeatureV1, WorldTileV1
@@ -9,6 +12,86 @@ from qvet_autonomy.world.store import WorldGraphStore
 
 
 class WorldGraphStoreTests(unittest.TestCase):
+    def test_extent_rejects_an_outside_point_rounded_into_rtree_candidates(
+        self,
+    ) -> None:
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            WorldGraphStore(Path(directory) / "worldgraph.sqlite3") as store,
+        ):
+            candidate = _tile(
+                session="boundary",
+                chunk="boundary",
+                tile_id=f"tile:enu:0:44.8271:{'f' * 64}",
+            )
+            point = replace(candidate.features[0], geometry_xyz_m=((0.0, 0.0, 0.0),))
+            published = store.publish(replace(candidate, features=(point,))).tile
+            bounds = {
+                "min_latitude": -0.001,
+                "max_latitude": 0.001,
+                "min_longitude": 44.826,
+                "max_longitude": 44.8270999,
+            }
+            self.assertEqual(
+                store.query_geographic_coverage(**bounds, match="extent"), ()
+            )
+            bounds["max_longitude"] = 44.8271001
+            self.assertEqual(
+                store.query_geographic_coverage(**bounds, match="extent"), (published,)
+            )
+
+    def test_extent_backfill_and_latest_only_across_antimeridian(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "worldgraph.sqlite3"
+            first = _tile(
+                session="first", chunk="first", tile_id=f"tile:enu:0:179.999:{'a' * 64}"
+            )
+            first = replace(
+                first,
+                features=(
+                    replace(
+                        first.features[0],
+                        geometry_xyz_m=((0.0, 0.0, 0.0), (400.0, 0.0, 0.0)),
+                    ),
+                ),
+            )
+            with WorldGraphStore(path) as store:
+                store.publish(first)
+            with closing(sqlite3.connect(path)) as legacy, legacy:
+                legacy.execute("DROP TABLE IF EXISTS world_tile_extent_index")
+                legacy.execute("DROP TABLE IF EXISTS world_tile_extents")
+                legacy.execute("UPDATE worldgraph_metadata SET schema_version = 1")
+            bounds = {
+                "min_latitude": -0.01,
+                "max_latitude": 0.01,
+                "min_longitude": 179.995,
+                "max_longitude": -179.995,
+            }
+            with WorldGraphStore(path) as store:
+                matches = store.query_geographic_coverage(**bounds, match="extent")
+                self.assertEqual(matches, (first,))
+                central = store.query_geographic_coverage(
+                    min_latitude=-0.01,
+                    max_latitude=0.01,
+                    min_longitude=-1,
+                    max_longitude=1,
+                    match="extent",
+                )
+                self.assertEqual(central, ())
+                update = _tile(
+                    session="second",
+                    chunk="second",
+                    tile_id=first.tile_id,
+                    produced_at_ns=400,
+                )
+                second = store.publish(update).tile
+                self.assertEqual(
+                    store.query_geographic_coverage(**bounds, match="extent"), (second,)
+                )
+                self.assertEqual(
+                    tuple(tile.version for tile in store.history(first.tile_id)), (1, 2)
+                )
+
     def test_publishes_incremental_versions_and_preserves_feature_lineage(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "worldgraph.sqlite3"

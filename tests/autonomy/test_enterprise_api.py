@@ -4,6 +4,7 @@ import base64
 import hashlib
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 
 from fastapi.testclient import TestClient
@@ -17,6 +18,66 @@ from qvet_autonomy.world.store import WorldGraphStore
 
 
 class EnterpriseApiTests(unittest.TestCase):
+    def test_extent_coverage_paginates_entitled_matches(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            settings = _settings(Path(directory))
+            sample = _tile()
+            geometry = replace(sample.features[0], geometry_xyz_m=((1000.0, 0.0, 0.0),))
+            tiles = tuple(
+                replace(
+                    sample,
+                    tile_id=f"tile:enu:0:0:{suffix * 64}",
+                    features=(geometry,),
+                )
+                for suffix in "abc"
+            )
+            with (
+                WorldGraphStore(settings.worldgraph_database_path) as world,
+                EnterpriseStore(
+                    settings.enterprise_database_path, settings.capture_root
+                ) as access,
+            ):
+                for tile in tiles:
+                    world.publish(tile)
+                access.create_tenant("tenant-b", "Tenant B")
+                key = access.issue_api_key(
+                    tenant_id="tenant-b",
+                    role="CUSTOMER",
+                    scopes=("world:read",),
+                    label="integration",
+                )
+                access.grant_tile("tenant-b", tiles[1].tile_id)
+                access.grant_tile("tenant-b", tiles[2].tile_id)
+            with TestClient(create_app(settings)) as client:
+                params = {
+                    "minLatitude": -0.001,
+                    "maxLatitude": 0.001,
+                    "minLongitude": 0.008,
+                    "maxLongitude": 0.010,
+                    "pageSize": 1,
+                }
+                endpoint = "/api/autonomy/v1/world/coverage"
+                legacy = client.get(endpoint, params=params, headers=_auth(key.token))
+                first = client.get(
+                    endpoint,
+                    params={**params, "match": "extent"},
+                    headers=_auth(key.token),
+                )
+                past_end = client.get(
+                    endpoint,
+                    params={**params, "match": "extent", "page": 3},
+                    headers=_auth(key.token),
+                )
+            self.assertEqual(legacy.json()["data"], [])
+            self.assertEqual(first.status_code, 200)
+            self.assertEqual(first.headers["Cache-Control"], "private, no-store")
+            self.assertEqual(
+                [tile["tile_id"] for tile in first.json()["data"]], [tiles[1].tile_id]
+            )
+            self.assertEqual(first.json()["pagination"]["totalItems"], 2)
+            self.assertEqual(past_end.json()["data"], [])
+            self.assertEqual(past_end.json()["pagination"]["totalItems"], 2)
+
     def test_rejects_request_bodies_above_the_service_limit(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             settings = _settings(Path(directory))

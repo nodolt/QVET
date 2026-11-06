@@ -9,11 +9,34 @@ import sqlite3
 from dataclasses import dataclass
 from pathlib import Path
 from types import TracebackType
-from typing import Self
+from typing import Literal, Self
 
 from qvet_autonomy.contracts.world_tile import WorldFeatureV1, WorldTileV1
+from qvet_autonomy.localization.geo import enu_to_wgs84
 
-WORLDGRAPH_SCHEMA_VERSION = 1
+WORLDGRAPH_SCHEMA_VERSION = 2
+CoverageMatch = Literal["origin", "extent"]
+GeographicBox = tuple[float, float, float, float]
+
+_ORIGIN_MATCH_SQL = """
+SELECT spatial.tile_row_id
+FROM windows AS bounds CROSS JOIN world_tile_spatial_index AS spatial
+JOIN world_tile_versions AS tile ON tile.tile_row_id = spatial.tile_row_id
+WHERE spatial.max_latitude >= bounds.south AND spatial.min_latitude <= bounds.north
+  AND spatial.max_longitude >= bounds.west AND spatial.min_longitude <= bounds.east
+  AND tile.origin_latitude BETWEEN bounds.south AND bounds.north
+  AND tile.origin_longitude BETWEEN bounds.west AND bounds.east
+"""
+
+_EXTENT_MATCH_SQL = """
+SELECT DISTINCT extent.tile_row_id
+FROM windows AS bounds CROSS JOIN world_tile_extent_index AS spatial
+JOIN world_tile_extents AS extent ON extent.extent_id = spatial.extent_id
+WHERE spatial.max_latitude >= bounds.south AND spatial.min_latitude <= bounds.north
+  AND spatial.max_longitude >= bounds.west AND spatial.min_longitude <= bounds.east
+  AND extent.north >= bounds.south AND extent.south <= bounds.north
+  AND extent.east >= bounds.west AND extent.west <= bounds.east
+"""
 
 
 @dataclass(frozen=True, slots=True)
@@ -32,7 +55,11 @@ class WorldGraphStore:
         self._connection.row_factory = sqlite3.Row
         self._connection.execute("PRAGMA foreign_keys = ON")
         self._connection.execute("PRAGMA journal_mode = WAL")
-        self._initialize_schema()
+        try:
+            self._initialize_schema()
+        except BaseException:
+            self._connection.close()
+            raise
 
     def __enter__(self) -> Self:
         return self
@@ -115,9 +142,20 @@ class WorldGraphStore:
             if row_id is None:
                 raise RuntimeError("SQLite did not return a WorldGraph row identifier")
             if current_row is not None:
+                previous_id = int(current_row["tile_row_id"])
                 self._connection.execute(
                     "DELETE FROM world_tile_spatial_index WHERE tile_row_id = ?",
-                    (int(current_row["tile_row_id"]),),
+                    (previous_id,),
+                )
+                self._connection.execute(
+                    """DELETE FROM world_tile_extent_index WHERE extent_id IN (
+                        SELECT extent_id FROM world_tile_extents WHERE tile_row_id = ?
+                    )""",
+                    (previous_id,),
+                )
+                self._connection.execute(
+                    "DELETE FROM world_tile_extents WHERE tile_row_id = ?",
+                    (previous_id,),
                 )
             self._connection.execute(
                 """
@@ -136,6 +174,7 @@ class WorldGraphStore:
                 """,
                 (row_id, latitude, latitude, longitude, longitude),
             )
+            self._index_extent(row_id, published, latitude, longitude)
             self._connection.executemany(
                 """
                 INSERT INTO world_tile_sessions (tile_id, session_id, input_digest)
@@ -217,32 +256,95 @@ class WorldGraphStore:
         max_latitude: float,
         min_longitude: float,
         max_longitude: float,
+        match: CoverageMatch = "origin",
     ) -> tuple[WorldTileV1, ...]:
+        tiles, _ = self.query_coverage_page(
+            min_latitude=min_latitude,
+            max_latitude=max_latitude,
+            min_longitude=min_longitude,
+            max_longitude=max_longitude,
+            match=match,
+        )
+        return tiles
+
+    def query_coverage_page(
+        self,
+        *,
+        min_latitude: float,
+        max_latitude: float,
+        min_longitude: float,
+        max_longitude: float,
+        match: CoverageMatch = "origin",
+        entitled_tile_ids: frozenset[str] | None = None,
+        offset: int = 0,
+        limit: int = -1,
+    ) -> tuple[tuple[WorldTileV1, ...], int]:
         if not -90.0 <= min_latitude <= max_latitude <= 90.0:
             raise ValueError("latitude bounds are invalid")
-        if not -180.0 <= min_longitude <= max_longitude <= 180.0:
+        if not (-180.0 <= min_longitude <= 180.0 and -180.0 <= max_longitude <= 180.0):
             raise ValueError("longitude bounds are invalid")
-        return tuple(
-            _tile_from_row(row)
-            for row in self._connection.execute(
-                """
-                SELECT versions.* FROM world_tile_spatial_index AS spatial
-                JOIN world_tile_versions AS versions
-                  ON versions.tile_row_id = spatial.tile_row_id
-                WHERE spatial.max_latitude >= ?
-                  AND spatial.min_latitude <= ?
-                  AND spatial.max_longitude >= ?
-                  AND spatial.min_longitude <= ?
-                ORDER BY versions.tile_id
-                """,
-                (
-                    min_latitude,
-                    max_latitude,
-                    min_longitude,
-                    max_longitude,
-                ),
-            )
+        if match not in ("origin", "extent") or offset < 0 or limit < -1:
+            raise ValueError("coverage match or pagination is invalid")
+        if match == "origin" and min_longitude > max_longitude:
+            raise ValueError("longitude bounds are invalid")
+        if entitled_tile_ids is not None and not entitled_tile_ids:
+            return (), 0
+        boxes: tuple[GeographicBox, ...] = (
+            (min_latitude, max_latitude, min_longitude, max_longitude),
         )
+        if match == "extent":
+            boxes = _split_box(*boxes[0])
+        placeholders = ", ".join("(?, ?, ?, ?)" for _ in boxes)
+        match_sql = _EXTENT_MATCH_SQL if match == "extent" else _ORIGIN_MATCH_SQL
+        eligible = (
+            None if entitled_tile_ids is None else json.dumps(sorted(entitled_tile_ids))
+        )
+        rows = self._connection.execute(
+            f"""
+            WITH windows(south, north, west, east) AS (VALUES {placeholders}),
+            matched AS ({match_sql}),
+            eligible AS (
+                SELECT latest.tile_row_id, latest.tile_id FROM matched
+                JOIN world_tile_latest AS latest USING (tile_row_id)
+                WHERE ? IS NULL OR latest.tile_id IN (SELECT value FROM json_each(?))
+            ),
+            selected AS (
+                SELECT tile_row_id, tile_id FROM eligible ORDER BY tile_id LIMIT ? OFFSET ?
+            ),
+            totals AS (SELECT COUNT(*) AS total FROM eligible)
+            SELECT totals.total, versions.payload_json
+            FROM totals LEFT JOIN selected ON 1
+            LEFT JOIN world_tile_versions AS versions USING (tile_row_id)
+            ORDER BY selected.tile_id
+            """,
+            (
+                *(value for box in boxes for value in box),
+                eligible,
+                eligible,
+                limit,
+                min(offset, 2**63 - 1),
+            ),
+        ).fetchall()
+        return (
+            tuple(
+                _tile_from_row(row) for row in rows if row["payload_json"] is not None
+            ),
+            int(rows[0]["total"]),
+        )
+
+    def _index_extent(
+        self, row_id: int, tile: WorldTileV1, latitude: float, longitude: float
+    ) -> None:
+        for bounds in _tile_extents(tile, latitude, longitude):
+            cursor = self._connection.execute(
+                """INSERT INTO world_tile_extents (tile_row_id, south, north, west, east)
+                   VALUES (?, ?, ?, ?, ?)""",
+                (row_id, *bounds),
+            )
+            self._connection.execute(
+                "INSERT INTO world_tile_extent_index VALUES (?, ?, ?, ?, ?)",
+                (cursor.lastrowid, *bounds),
+            )
 
     def _lineage_overlap(self, candidate: WorldTileV1) -> bool:
         session_placeholders = ",".join("?" for _ in candidate.input_session_ids)
@@ -342,8 +444,51 @@ class WorldGraphStore:
             row = self._connection.execute(
                 "SELECT schema_version FROM worldgraph_metadata WHERE singleton = 1"
             ).fetchone()
-            if row is None or int(row["schema_version"]) != WORLDGRAPH_SCHEMA_VERSION:
+            if row is not None and int(row["schema_version"]) == 1:
+                self._migrate_extents()
+            elif row is None or int(row["schema_version"]) != WORLDGRAPH_SCHEMA_VERSION:
                 raise RuntimeError("unsupported WorldGraph database version")
+
+    def _migrate_extents(self) -> None:
+        self._connection.commit()
+        self._connection.execute("BEGIN IMMEDIATE")
+        version = self._connection.execute(
+            "SELECT schema_version FROM worldgraph_metadata WHERE singleton = 1"
+        ).fetchone()[0]
+        if version == WORLDGRAPH_SCHEMA_VERSION:
+            return
+        if version != 1:
+            raise RuntimeError("unsupported WorldGraph database version")
+        self._connection.execute(
+            """CREATE TABLE world_tile_extents (
+                extent_id INTEGER PRIMARY KEY,
+                tile_row_id INTEGER NOT NULL REFERENCES world_tile_versions(tile_row_id),
+                south REAL NOT NULL, north REAL NOT NULL,
+                west REAL NOT NULL, east REAL NOT NULL
+            )"""
+        )
+        self._connection.execute(
+            "CREATE INDEX world_tile_extents_tile ON world_tile_extents(tile_row_id)"
+        )
+        self._connection.execute(
+            """CREATE VIRTUAL TABLE world_tile_extent_index USING rtree(
+                extent_id, min_latitude, max_latitude, min_longitude, max_longitude
+            )"""
+        )
+        for row in self._connection.execute(
+            """SELECT versions.* FROM world_tile_latest AS latest
+               JOIN world_tile_versions AS versions USING (tile_row_id)"""
+        ):
+            self._index_extent(
+                int(row["tile_row_id"]),
+                _tile_from_row(row),
+                float(row["origin_latitude"]),
+                float(row["origin_longitude"]),
+            )
+        self._connection.execute(
+            "UPDATE worldgraph_metadata SET schema_version = ? WHERE singleton = 1",
+            (WORLDGRAPH_SCHEMA_VERSION,),
+        )
 
 
 def _initial_version(candidate: WorldTileV1) -> WorldTileV1:
@@ -491,6 +636,51 @@ def _tile_origin(tile_id: str) -> tuple[float, float]:
     if not -90.0 <= latitude <= 90.0 or not -180.0 <= longitude <= 180.0:
         raise ValueError("WorldGraph tile origin is outside WGS84 bounds")
     return latitude, longitude
+
+
+def _tile_extents(
+    tile: WorldTileV1, latitude: float, longitude: float
+) -> tuple[GeographicBox, ...]:
+    if tile.tile_id.count(":") != 4 or tile.coordinate_frame != "local_enu":
+        return ()
+    south, north, west, east = 90.0, -90.0, float("inf"), float("-inf")
+    for feature in tile.features:
+        if feature.coordinate_frame != "local_enu":
+            continue
+        for point in feature.geometry_xyz_m:
+            lat, lon, _ = enu_to_wgs84(*point, latitude, longitude, 0.0)
+            delta = lon - longitude
+            if delta > 180.0:
+                lon -= 360.0
+            elif delta < -180.0:
+                lon += 360.0
+            south, north = min(south, lat), max(north, lat)
+            west, east = min(west, lon), max(east, lon)
+    if south > north:
+        return ()
+    if east - west >= 180.0:
+        return ((south, north, -180.0, 180.0),)
+    if west < -180.0:
+        west += 360.0
+        if east < -180.0:
+            east += 360.0
+    elif east > 180.0:
+        east -= 360.0
+        if west >= 180.0:
+            west -= 360.0
+    return _split_box(south, north, west, east)
+
+
+def _split_box(
+    south: float, north: float, west: float, east: float
+) -> tuple[GeographicBox, ...]:
+    if west > east:
+        return ((south, north, west, 180.0), (south, north, -180.0, east))
+    if west == -180.0 and east < 180.0:
+        return ((south, north, west, east), (south, north, 180.0, 180.0))
+    if east == 180.0 and west > -180.0:
+        return ((south, north, west, east), (south, north, -180.0, -180.0))
+    return ((south, north, west, east),)
 
 
 def _tile_from_row(row: sqlite3.Row) -> WorldTileV1:

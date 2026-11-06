@@ -24,7 +24,7 @@ from qvet_autonomy.api.store import (
 from qvet_autonomy.contracts._validation import JSON_SAFE_INTEGER_MAX
 from qvet_autonomy.contracts.observation_chunk import ObservationChunkV1
 from qvet_autonomy.workflow.store import AutonomyWorkflowStore
-from qvet_autonomy.world.store import WorldGraphStore
+from qvet_autonomy.world.store import CoverageMatch, WorldGraphStore
 
 
 @dataclass(frozen=True, slots=True)
@@ -325,25 +325,26 @@ def create_app(settings: ApiSettings) -> FastAPI:
         max_longitude: Annotated[float, Query(alias="maxLongitude", ge=-180, le=180)],
         page: Annotated[int, Query(ge=1)] = 1,
         page_size: Annotated[int, Query(alias="pageSize", ge=1, le=100)] = 20,
+        match: CoverageMatch = "origin",
     ) -> JSONResponse:
-        try:
-            with WorldGraphStore(settings.worldgraph_database_path) as world:
-                tiles = world.query_geographic_coverage(
-                    min_latitude=min_latitude,
-                    max_latitude=max_latitude,
-                    min_longitude=min_longitude,
-                    max_longitude=max_longitude,
-                )
-        except ValueError as error:
-            raise ApiError(422, "VALIDATION_ERROR", str(error)) from error
         with EnterpriseStore(
             settings.enterprise_database_path, settings.capture_root
         ) as access:
             entitled = access.entitled_tile_ids(identity.tenant_id)
-        visible = tuple(tile for tile in tiles if tile.tile_id in entitled)
-        offset = (page - 1) * page_size
-        selected = visible[offset : offset + page_size]
-        total = len(visible)
+        try:
+            with WorldGraphStore(settings.worldgraph_database_path) as world:
+                selected, total = world.query_coverage_page(
+                    min_latitude=min_latitude,
+                    max_latitude=max_latitude,
+                    min_longitude=min_longitude,
+                    max_longitude=max_longitude,
+                    match=match,
+                    entitled_tile_ids=entitled,
+                    offset=(page - 1) * page_size,
+                    limit=page_size,
+                )
+        except ValueError as error:
+            raise ApiError(422, "VALIDATION_ERROR", str(error)) from error
         total_pages = (total + page_size - 1) // page_size
         return JSONResponse(
             {
