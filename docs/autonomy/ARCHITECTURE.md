@@ -351,19 +351,19 @@ The adapter:
 - supports optimistic parent-version checks for concurrent publishers;
 - returns only latest versions from geographic coverage queries.
 
-The RTree spatial index indexes the WGS84 origin encoded by `tile:enu:<latitude>:<longitude>` for bounding-box tile origin queries; polygon footprint intersections require explicit tile bounds metadata.
+The RTree spatial index uses the WGS84 origin encoded in the tile ID. The API queries those origins in a bounding box. It does not intersect feature footprints.
 
 ### Current enterprise boundary
 
 `qvet_autonomy.api` is the versioned customer and device boundary. It keeps domain behavior in the existing stores:
 
-- `EnterpriseStore` owns tenants, hashed API keys, roles, scopes, tile entitlements, campaign ownership, devices, capture sessions, and chunk manifests;
+- `EnterpriseStore` owns tenants, hashed API keys, roles, scopes, entitlements, devices, capture sessions, chunk manifests, processing leases, and dataset access;
 - `WorldGraphStore` remains the only WorldGraph version owner;
 - `AutonomyWorkflowStore` remains the only campaign and settlement workflow owner;
 - immutable accepted chunk contracts live below `QVET_CAPTURE_ROOT`;
-- `publish_capture_tile` validates exact capture lineage before publishing and grants the owning tenant tile access in the enterprise database.
+- The capture worker validates accepted chunks, applies calibrated transforms, and builds landmarks and ego-vehicle outputs. It publishes tenant-scoped tiles and persists each capture dataset and entitlement together.
 
-Each subsystem retains a dedicated transaction owner across the three SQLite stores (`EnterpriseStore`, `WorldGraphStore`, and `AutonomyWorkflowStore`), with storage interfaces structured to support PostgreSQL/PostGIS and distributed rate limiting for horizontally scaled deployments. Next.js acts strictly as the product client and delegates all enterprise API and settlement logic to the Python and Solana layers.
+Each subsystem retains a dedicated transaction owner across three SQLite stores. Enterprise publication uses a fenced lease and deterministic WorldGraph replay to recover across store commits. The workflow store binds mission coverage and the dataset digest to the reward quote. See [Enterprise API](ENTERPRISE_API.md) for the single-host worker, export, and settlement verification boundaries.
 
 ## 8. Storage boundaries
 

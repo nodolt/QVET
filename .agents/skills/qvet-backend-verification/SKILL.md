@@ -42,8 +42,10 @@ description: Verify and review QVET backend changes across qvet_autonomy, qvet_d
 ```powershell
 .\.venv\Scripts\python.exe -m unittest tests.autonomy.test_contracts tests.autonomy.test_missions tests.autonomy.test_rewards tests.autonomy.test_settlement
 .\.venv\Scripts\python.exe -m unittest tests.autonomy.test_workflow_store tests.autonomy.test_workflow_cli tests.autonomy.test_demo_bundle
+.\.venv\Scripts\python.exe -m unittest tests.autonomy.test_capture_processing tests.autonomy.test_capture_rewards
 .\.venv\Scripts\python.exe -m unittest tests.test_corridor_network tests.test_ntcip_gateway tests.test_cabinet_hardware
 pnpm test:solana
+pnpm test:marketplace:local
 ```
 
 For Rust or Anchor changes:

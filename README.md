@@ -183,7 +183,7 @@ python -m qvet_autonomy.cli workflow-status --state-db outputs/autonomy/workflow
 
 ### Enterprise API and device ingestion
 
-The Python service exposes the persistent WorldGraph and campaign stores through tenant-scoped API keys. It also owns resumable device upload state and immutable accepted chunks.
+The Python service exposes persistent WorldGraph, capture datasets, and campaigns through tenant-scoped API keys. Its capture worker validates completed uploads and publishes radar landmarks and ego-vehicle behavior.
 
 ```powershell
 $env:QVET_AUTONOMY_STATE_DIR = '.tmp/autonomy-api'
@@ -193,11 +193,11 @@ python -m qvet_autonomy.api issue-key tenant-a CONTRIBUTOR captures:read,capture
 python -m qvet_autonomy.api serve --host 127.0.0.1 --port 8080
 ```
 
-The credential command writes the token once to an exclusive file and does not print it. Transfer that file through the organization secret manager, then remove the local copy. See `docs/autonomy/ENTERPRISE_API.md` for endpoints, state ownership, configuration, and runtime dependencies.
+The credential command writes the token once to an exclusive file and does not print it. Transfer that file through the organization secret manager, then remove the local copy. Run `process-captures` in a separate terminal with the same state paths and a registered calibration manifest. See the [enterprise API guide](docs/autonomy/ENTERPRISE_API.md) for worker setup, datasets, and mission quotes.
 
 ### Solana marketplace settlement
 
-The unified `/autonomy/demo` interface runs the replay and duplicate-claim flow in local campaign escrow mode by default. Solana mode uses the connected Phantom or Solflare wallet as the settlement authority and fee payer. Configure only public account addresses in the browser build:
+The unified `/autonomy/demo` interface uses fixture replay and demo escrow by default. Wallet connection stays separate from funding. Configured Solana settlement requires an explicit transaction confirmation from a compatible wallet acting as the settlement authority and fee payer. Configure only public account addresses in the browser build:
 
 ```text
 NEXT_PUBLIC_QVET_MARKETPLACE_SPONSOR=<campaign-sponsor-address>
@@ -248,7 +248,7 @@ pnpm typecheck
 pnpm build
 ```
 
-`test:marketplace:local` creates an ephemeral six-decimal SPL mint, funds a campaign, settles one reward, verifies exact contributor and treasury balances, rejects a duplicate quote, restarts the durable workflow boundary, and finalizes accounting from authenticated RPC evidence. It never contacts devnet or mainnet.
+`test:marketplace:local` uploads a synthetic MCAP to the enterprise API, publishes and retrieves its WorldGraph dataset, and issues a reward for verified mission coverage. It funds a marketplace campaign with an ephemeral six-decimal SPL mint, settles that quote, verifies exact balances, rejects a duplicate claim, and reconciles the original contribution against finalized local-validator evidence. It never contacts devnet or mainnet.
 
 Run a bounded reconciliation batch against a configured RPC endpoint with:
 
