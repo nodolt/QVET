@@ -15,6 +15,7 @@ import uvicorn
 from qvet_autonomy.api.app import ApiSettings, create_app
 from qvet_autonomy.api.capture_worker import CaptureWorker, load_capture_calibrations
 from qvet_autonomy.api.contributions import quote_published_capture
+from qvet_autonomy.api.corridors import CorridorSpec, CorridorStore, publish_corridor
 from qvet_autonomy.api.store import EnterpriseStore
 from qvet_autonomy.contracts.mission import MappingMissionV1
 from qvet_autonomy.workflow.store import AutonomyWorkflowStore
@@ -24,6 +25,25 @@ from qvet_autonomy.world.store import WorldGraphStore
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="python -m qvet_autonomy.api")
     commands = parser.add_subparsers(dest="command", required=True)
+    corridor = commands.add_parser("publish-corridor")
+    corridor.add_argument("owner")
+    corridor.add_argument("release_id")
+    corridor.add_argument("version", type=int)
+    corridor.add_argument(
+        "--tile", action="append", required=True, metavar="ID@VERSION"
+    )
+    corridor.add_argument(
+        "--policy", choices=("private", "commercial", "local_test"), required=True
+    )
+    corridor.add_argument(
+        "--source", choices=("owned", "fixture", "research"), required=True
+    )
+    corridor.add_argument("--rights-reference", required=True)
+    corridor.add_argument("--price-atomic", default=0, type=int)
+    withdraw = commands.add_parser("withdraw-corridor")
+    withdraw.add_argument("owner")
+    withdraw.add_argument("release_id")
+    withdraw.add_argument("version", type=int)
     tenant = commands.add_parser("create-tenant")
     tenant.add_argument("tenant_id")
     tenant.add_argument("display_name")
@@ -78,6 +98,44 @@ def main(arguments: list[str] | None = None) -> int:
     with EnterpriseStore(
         settings.enterprise_database_path, settings.capture_root
     ) as store:
+        if options.command == "publish-corridor":
+            try:
+                pins = tuple(
+                    (value.rsplit("@", 1)[0], int(value.rsplit("@", 1)[1]))
+                    for value in options.tile
+                    if "@" in value
+                )
+                if len(pins) != len(options.tile):
+                    raise ValueError("each --tile requires ID@VERSION")
+                spec = CorridorSpec(
+                    options.release_id,
+                    options.version,
+                    options.owner,
+                    options.policy,
+                    options.source,
+                    options.rights_reference,
+                    pins,
+                    options.price_atomic,
+                )
+                with WorldGraphStore(settings.worldgraph_database_path) as world:
+                    print(
+                        json.dumps(
+                            publish_corridor(store, world, spec, now_ns=time.time_ns()),
+                            sort_keys=True,
+                        )
+                    )
+            except ValueError as error:
+                parser.error(str(error))
+            return 0
+        if options.command == "withdraw-corridor":
+            try:
+                with CorridorStore(settings.enterprise_database_path) as corridors:
+                    corridors.withdraw(
+                        options.owner, options.release_id, options.version
+                    )
+            except ValueError as error:
+                parser.error(str(error))
+            return 0
         if options.command in ("register-mission", "quote-capture"):
             try:
                 return _execute_mission_command(settings, store, options)

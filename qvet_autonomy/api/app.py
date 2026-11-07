@@ -11,10 +11,11 @@ from typing import Annotated
 
 from fastapi import Depends, FastAPI, Header, Query, Request, status
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from qvet_autonomy.api.corridors import CorridorIntegrityError, CorridorStore
 from qvet_autonomy.api.store import (
     MAX_CHUNK_BYTES,
     CaptureSession,
@@ -314,6 +315,43 @@ def create_app(settings: ApiSettings) -> FastAPI:
             ) from error
         return JSONResponse(
             tile.to_dict(), headers={"Cache-Control": "private, no-store"}
+        )
+
+    @app.get("/api/autonomy/v1/corridors/{release_id}/{version}", tags=["corridors"])
+    @app.get(
+        "/api/autonomy/v1/corridors/{release_id}/{version}/artifact", tags=["corridors"]
+    )
+    def get_corridor(
+        release_id: str,
+        version: int,
+        request: Request,
+        identity: Annotated[Principal, Depends(world_reader)],
+    ) -> Response:
+        if not 1 <= version < 2**31:
+            raise ApiError(404, "CORRIDOR_NOT_FOUND", "Corridor release not found")
+        try:
+            with CorridorStore(settings.enterprise_database_path) as store:
+                release = store.read(identity.tenant_id, release_id, version)
+        except CorridorIntegrityError as error:
+            raise ApiError(
+                503, "ARTIFACT_UNAVAILABLE", "Corridor artifact is unavailable"
+            ) from error
+        if release is None:
+            raise ApiError(404, "CORRIDOR_NOT_FOUND", "Corridor release not found")
+        manifest, artifact, digest = release
+        if request.url.path.rstrip("/").endswith("/artifact"):
+            return Response(
+                artifact,
+                media_type="application/geo+json",
+                headers={
+                    "Cache-Control": "private, no-store",
+                    "ETag": f'"{digest}"',
+                },
+            )
+        return Response(
+            manifest,
+            media_type="application/json",
+            headers={"Cache-Control": "private, no-store"},
         )
 
     @app.get("/api/autonomy/v1/world/coverage", tags=["world"])

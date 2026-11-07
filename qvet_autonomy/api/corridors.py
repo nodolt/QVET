@@ -1,0 +1,301 @@
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+import sqlite3
+from dataclasses import dataclass, replace
+from pathlib import Path
+from types import TracebackType
+from typing import Self
+
+from qvet_autonomy.api.store import EnterpriseStore
+from qvet_autonomy.contracts._base import JsonValue, canonical_json
+from qvet_autonomy.localization.geo import enu_to_wgs84
+from qvet_autonomy.world.store import WorldGraphStore, _tile_extents, _tile_origin
+
+MAX_RELEASE_BYTES = 8 * 1024 * 1024
+
+
+class CorridorIntegrityError(RuntimeError):
+    pass
+
+
+@dataclass(frozen=True, slots=True)
+class CorridorSpec:
+    release_id: str
+    version: int
+    owner: str
+    policy: str
+    source: str
+    rights_reference: str
+    tiles: tuple[tuple[str, int], ...]
+    price_atomic: int = 0
+
+
+class CorridorStore:
+    def __init__(self, database: Path) -> None:
+        self.connection = sqlite3.connect(database, timeout=5)
+        self.connection.row_factory = sqlite3.Row
+        self.connection.execute("PRAGMA foreign_keys = ON")
+        self.connection.executescript("""
+            CREATE TABLE IF NOT EXISTS corridor_releases (
+                release_id TEXT NOT NULL, version INTEGER NOT NULL,
+                owner TEXT NOT NULL REFERENCES tenants(tenant_id),
+                policy TEXT NOT NULL, price_atomic INTEGER NOT NULL,
+                request_digest TEXT NOT NULL, artifact_sha256 TEXT NOT NULL,
+                manifest_json TEXT NOT NULL, artifact BLOB NOT NULL,
+                withdrawn INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY(release_id, version)
+            );
+            CREATE TABLE IF NOT EXISTS corridor_purchases (
+                purchase_id TEXT PRIMARY KEY,
+                buyer TEXT NOT NULL REFERENCES tenants(tenant_id),
+                release_id TEXT NOT NULL, version INTEGER NOT NULL,
+                requirements_json TEXT NOT NULL,
+                expires_at INTEGER NOT NULL,
+                signature TEXT, finalized_slot INTEGER,
+                FOREIGN KEY(release_id, version) REFERENCES corridor_releases(release_id, version),
+                UNIQUE(buyer, release_id, version)
+            );
+            CREATE UNIQUE INDEX IF NOT EXISTS corridor_paid_signature
+                ON corridor_purchases(signature) WHERE finalized_slot IS NOT NULL;
+            """)
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_value: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
+        self.connection.close()
+
+    def read(
+        self, buyer: str, release_id: str, version: int
+    ) -> tuple[str, bytes, str] | None:
+        row = self.connection.execute(
+            """SELECT r.manifest_json, r.artifact, r.artifact_sha256
+               FROM corridor_releases AS r
+               WHERE r.release_id = ? AND r.version = ?
+               AND (r.owner = ? OR EXISTS (
+                   SELECT 1 FROM corridor_purchases AS p WHERE p.release_id = r.release_id
+                   AND p.version = r.version AND p.buyer = ? AND p.finalized_slot IS NOT NULL
+               ))""",
+            (release_id, version, buyer, buyer),
+        ).fetchone()
+        if row is None:
+            return None
+        artifact = bytes(row["artifact"])
+        digest = str(row["artifact_sha256"])
+        if hashlib.sha256(artifact).hexdigest() != digest:
+            raise CorridorIntegrityError(
+                "stored corridor artifact failed integrity verification"
+            )
+        return str(row["manifest_json"]), artifact, digest
+
+    def withdraw(self, owner: str, release_id: str, version: int) -> None:
+        with self.connection:
+            changed = self.connection.execute(
+                """UPDATE corridor_releases SET withdrawn = 1
+                   WHERE release_id = ? AND version = ? AND owner = ?""",
+                (release_id, version, owner),
+            ).rowcount
+            if changed != 1:
+                raise ValueError("corridor release not found")
+
+
+def publish_corridor(
+    access: EnterpriseStore,
+    world: WorldGraphStore,
+    spec: CorridorSpec,
+    *,
+    now_ns: int,
+) -> dict[str, object]:
+    refs = sorted(spec.tiles)
+    if (
+        not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", spec.release_id)
+        or type(spec.version) is not int
+        or not 1 <= spec.version < 2**31
+        or not 1 <= len(refs) <= 32
+        or len({tile for tile, _ in refs}) != len(refs)
+        or not 1 <= len(spec.rights_reference.strip()) <= 256
+        or spec.policy not in ("private", "commercial", "local_test")
+        or spec.source not in ("owned", "fixture", "research")
+        or type(spec.price_atomic) is not int
+        or not 0 <= spec.price_atomic <= 10**12
+        or (spec.price_atomic == 0) != (spec.policy == "private")
+        or (spec.policy == "commercial" and spec.source != "owned")
+        or (spec.policy == "local_test" and spec.source != "fixture")
+        or any(
+            type(version) is not int or not 1 <= version < 2**31 for _, version in refs
+        )
+    ):
+        raise ValueError("invalid corridor publication or rights policy")
+    features: list[JsonValue] = []
+    pins: list[JsonValue] = []
+    bounds: list[JsonValue] = []
+    starts, ends = [], []
+    provenance: dict[str, JsonValue] = {}
+    for tile_id, version in refs:
+        if not access.has_tile_access(spec.owner, tile_id):
+            raise ValueError("publisher does not have access to the pinned tile")
+        tile = world.version(tile_id, version)
+        lat, lon = _tile_origin(tile_id)
+        if tile_id.count(":") != 4 or tile.coordinate_frame != "local_enu":
+            raise ValueError(
+                "corridor export requires a canonical altitude-zero ENU tile"
+            )
+        starts.append(tile.observation_from_ns)
+        ends.append(tile.observation_to_ns)
+        pins.append(
+            {
+                "tile_id": tile_id,
+                "version": version,
+                "pipeline_version": tile.pipeline_version,
+                "tile_sha256": hashlib.sha256(tile.to_json().encode()).hexdigest(),
+                "input_session_ids": list(tile.input_session_ids),
+                "input_chunk_ids": list(tile.input_chunk_ids),
+            }
+        )
+        static_features = tuple(
+            feature
+            for feature in tile.features
+            if feature.coordinate_frame == "local_enu"
+            and feature.feature_type == "STATIC_RADAR_LANDMARK"
+        )
+        bounds.extend(
+            [west, south, east, north]
+            for south, north, west, east in _tile_extents(
+                replace(tile, features=static_features), lat, lon
+            )
+        )
+        if spec.source == "owned":
+            for session in tile.input_session_ids:
+                capture = access.get_capture_dataset(spec.owner, session)
+                if not capture or capture["tile_id"] != tile_id:
+                    raise ValueError(
+                        "owned releases require publisher-owned capture lineage"
+                    )
+                data = capture["data"]
+                if not isinstance(data, dict) or not re.fullmatch(
+                    r"sha256:[0-9a-f]{64}", str(data.get("calibration_id", ""))
+                ):
+                    raise ValueError(
+                        "owned releases require recorded calibration evidence"
+                    )
+                provenance[session] = {
+                    "data_sha256": str(capture["data_sha256"]),
+                    "calibration_id": str(data["calibration_id"]),
+                }
+        for feature in static_features:
+            for index, point in enumerate(feature.geometry_xyz_m):
+                latitude, longitude, altitude = enu_to_wgs84(*point, lat, lon, 0.0)
+                features.append(
+                    {
+                        "type": "Feature",
+                        "id": f"{tile_id}:{feature.feature_id}:{index}",
+                        "geometry": {
+                            "type": "Point",
+                            "coordinates": [
+                                round(longitude, 7),
+                                round(latitude, 7),
+                                round(altitude, 3),
+                            ],
+                        },
+                        "properties": {
+                            "tile_id": tile_id,
+                            "tile_version": version,
+                            "confidence": feature.confidence,
+                            "first_seen_ns": str(feature.first_seen_ns),
+                            "last_seen_ns": str(feature.last_seen_ns),
+                        },
+                    }
+                )
+                if len(features) > 15000:
+                    raise ValueError("corridor feature limit exceeded")
+    if not features or not bounds:
+        raise ValueError("corridor has no publishable landmark geometry")
+    artifact = canonical_json(
+        {"type": "FeatureCollection", "features": features}
+    ).encode()
+    if len(artifact) > MAX_RELEASE_BYTES:
+        raise ValueError("corridor artifact exceeds byte limit")
+    digest = hashlib.sha256(artifact).hexdigest()
+    manifest: dict[str, JsonValue] = {
+        "schema": "qvet.corridor_release/1",
+        "release_id": spec.release_id,
+        "version": spec.version,
+        "policy": spec.policy,
+        "source": spec.source,
+        "rights_reference": spec.rights_reference,
+        "price_atomic": spec.price_atomic,
+        "tiles": pins,
+        "capture_provenance": provenance,
+        "crs": "OGC:CRS84h",
+        "envelopes_wgs84": bounds,
+        "observation_from_ns": str(min(starts)),
+        "observation_to_ns": str(max(ends)),
+        "freshness_basis": "observation_to_ns",
+        "artifact_format": "application/geo+json",
+        "content": "static_radar_landmarks",
+        "feature_count": len(features),
+        "coverage_basis": "feature_envelopes_not_continuous_coverage",
+        "sensor_modalities": ["radar"],
+        "coordinate_precision": {
+            "horizontal_decimal_degrees": 7,
+            "vertical_decimal_metres": 3,
+        },
+        "quality": {
+            "confidence": "pipeline_score",
+            "positional_uncertainty": "not_estimated",
+        },
+        "intended_use": "landmark_discovery",
+        "artifact_sha256": digest,
+        "artifact_bytes": len(artifact),
+    }
+    request_digest = hashlib.sha256(canonical_json(manifest).encode()).hexdigest()
+    manifest["published_at_ns"] = str(now_ns)
+    with CorridorStore(access.path) as store, store.connection:
+        store.connection.execute("BEGIN IMMEDIATE")
+        current = store.connection.execute(
+            "SELECT owner, request_digest, manifest_json FROM corridor_releases WHERE release_id = ? AND version = ?",
+            (spec.release_id, spec.version),
+        ).fetchone()
+        if current is not None:
+            if (
+                current["owner"] != spec.owner
+                or current["request_digest"] != request_digest
+            ):
+                raise ValueError("corridor release version is immutable")
+            decoded: dict[str, object] = json.loads(str(current["manifest_json"]))
+            return decoded
+        previous = store.connection.execute(
+            "SELECT owner, version FROM corridor_releases WHERE release_id = ? ORDER BY version DESC LIMIT 1",
+            (spec.release_id,),
+        ).fetchone()
+        if previous is not None and (
+            previous["owner"] != spec.owner or int(previous["version"]) >= spec.version
+        ):
+            raise ValueError(
+                "corridor release version must advance under the same owner"
+            )
+        store.connection.execute(
+            """INSERT INTO corridor_releases
+               (release_id, version, owner, policy, price_atomic, request_digest, artifact_sha256, manifest_json, artifact)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (
+                spec.release_id,
+                spec.version,
+                spec.owner,
+                spec.policy,
+                spec.price_atomic,
+                request_digest,
+                digest,
+                canonical_json(manifest),
+                artifact,
+            ),
+        )
+    return dict(manifest)
