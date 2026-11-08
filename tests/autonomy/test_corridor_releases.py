@@ -1,0 +1,171 @@
+import hashlib
+import tempfile
+import unittest
+from pathlib import Path
+
+from fastapi.testclient import TestClient
+
+from qvet_autonomy.api.app import create_app
+from qvet_autonomy.api.corridors import CorridorSpec, CorridorStore, publish_corridor
+from qvet_autonomy.api.store import EnterpriseStore
+from qvet_autonomy.world.store import WorldGraphStore
+from scripts.corridor_consumer import count_landmarks
+from tests.autonomy.test_enterprise_api import _auth, _settings
+from tests.autonomy.test_world_store import _tile
+
+TILE = f"tile:enu:41.715100:44.827100:{'a' * 64}"
+
+
+class CorridorReleaseTests(unittest.TestCase):
+    def test_private_release_pins_bytes_across_reopen_and_new_tile_version(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            settings = _settings(Path(directory))
+            with (
+                EnterpriseStore(
+                    settings.enterprise_database_path, settings.capture_root
+                ) as access,
+                WorldGraphStore(settings.worldgraph_database_path) as world,
+            ):
+                for tenant in ("owner", "other"):
+                    access.create_tenant(tenant, tenant)
+                owner = access.issue_api_key(
+                    tenant_id="owner",
+                    role="CUSTOMER",
+                    scopes=("world:read",),
+                    label="owner",
+                )
+                other = access.issue_api_key(
+                    tenant_id="other",
+                    role="CUSTOMER",
+                    scopes=("world:read",),
+                    label="other",
+                )
+                world.publish(_tile(session="s1", chunk="c1", tile_id=TILE))
+                access.grant_tile("owner", TILE)
+                spec = CorridorSpec(
+                    "route-a",
+                    1,
+                    "owner",
+                    "private",
+                    "fixture",
+                    "fixture-local",
+                    ((TILE, 1),),
+                )
+                manifest = publish_corridor(access, world, spec, now_ns=500)
+                self.assertEqual(
+                    publish_corridor(access, world, spec, now_ns=600), manifest
+                )
+                world.publish(
+                    _tile(session="s2", chunk="c2", tile_id=TILE, produced_at_ns=700)
+                )
+                with self.assertRaises(ValueError):
+                    publish_corridor(
+                        access,
+                        world,
+                        CorridorSpec(
+                            "route-a",
+                            1,
+                            "owner",
+                            "private",
+                            "fixture",
+                            "fixture-local",
+                            ((TILE, 2),),
+                        ),
+                        now_ns=800,
+                    )
+            with TestClient(create_app(settings)) as client:
+                path = "/api/autonomy/v1/corridors/route-a/1"
+                self.assertEqual(
+                    client.get(path, headers=_auth(other.token)).status_code, 404
+                )
+                metadata = client.get(path, headers=_auth(owner.token))
+                artifact = client.get(f"{path}/artifact", headers=_auth(owner.token))
+                self.assertEqual(metadata.json(), manifest)
+                self.assertEqual(artifact.status_code, 200)
+                self.assertEqual(
+                    hashlib.sha256(artifact.content).hexdigest(),
+                    manifest["artifact_sha256"],
+                )
+                self.assertEqual(manifest["tiles"][0]["version"], 1)
+                self.assertEqual(
+                    artifact.json()["features"][0]["properties"]["tile_version"], 1
+                )
+                self.assertGreater(
+                    count_landmarks(
+                        metadata.json(),
+                        artifact.content,
+                        "route-a",
+                        1,
+                        (44, 41, 45, 42),
+                    ),
+                    0,
+                )
+                with self.assertRaisesRegex(ValueError, "does not match"):
+                    count_landmarks(
+                        metadata.json(),
+                        artifact.content + b" ",
+                        "route-a",
+                        1,
+                        (44, 41, 45, 42),
+                    )
+                with (
+                    CorridorStore(settings.enterprise_database_path) as store,
+                    store.connection,
+                ):
+                    store.connection.execute(
+                        "UPDATE corridor_releases SET artifact = ? WHERE release_id = ? AND version = ?",
+                        (b"tampered", "route-a", 1),
+                    )
+                unavailable = client.get(f"{path}/artifact", headers=_auth(owner.token))
+                self.assertEqual(unavailable.status_code, 503)
+                self.assertEqual(
+                    unavailable.json()["error"]["code"], "ARTIFACT_UNAVAILABLE"
+                )
+                self.assertEqual(
+                    client.get(path, headers=_auth(other.token)).status_code, 404
+                )
+
+    def test_research_and_unentitled_sources_fail_publication(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            settings = _settings(Path(directory))
+            with (
+                EnterpriseStore(
+                    settings.enterprise_database_path, settings.capture_root
+                ) as access,
+                WorldGraphStore(settings.worldgraph_database_path) as world,
+            ):
+                access.create_tenant("owner", "owner")
+                world.publish(_tile(session="s1", chunk="c1", tile_id=TILE))
+                with self.assertRaises(ValueError):
+                    publish_corridor(
+                        access,
+                        world,
+                        CorridorSpec(
+                            "route-a",
+                            1,
+                            "owner",
+                            "private",
+                            "fixture",
+                            "fixture",
+                            ((TILE, 1),),
+                        ),
+                        now_ns=500,
+                    )
+                access.grant_tile("owner", TILE)
+                with self.assertRaises(ValueError):
+                    publish_corridor(
+                        access,
+                        world,
+                        CorridorSpec(
+                            "route-a",
+                            1,
+                            "owner",
+                            "commercial",
+                            "research",
+                            "terms",
+                            ((TILE, 1),),
+                        ),
+                        now_ns=500,
+                    )
