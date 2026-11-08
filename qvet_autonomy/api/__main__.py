@@ -11,13 +11,16 @@ import time
 from pathlib import Path
 
 import uvicorn
+from solders.pubkey import Pubkey
 
 from qvet_autonomy.api.app import ApiSettings, create_app
 from qvet_autonomy.api.capture_worker import CaptureWorker, load_capture_calibrations
 from qvet_autonomy.api.contributions import quote_published_capture
+from qvet_autonomy.api.corridor_checkout import LocalCheckout, require_loopback
 from qvet_autonomy.api.corridors import CorridorSpec, CorridorStore, publish_corridor
 from qvet_autonomy.api.store import EnterpriseStore
 from qvet_autonomy.contracts.mission import MappingMissionV1
+from qvet_autonomy.workflow.reconciliation import HttpSolanaRpcTransport
 from qvet_autonomy.workflow.store import AutonomyWorkflowStore
 from qvet_autonomy.world.store import WorldGraphStore
 
@@ -86,7 +89,14 @@ def main(arguments: list[str] | None = None) -> int:
     options = parser.parse_args(arguments)
     settings = ApiSettings.from_environment()
     if options.command == "serve":
-        uvicorn.run(create_app(settings), host=options.host, port=options.port)
+        checkout = _local_checkout()
+        if checkout is not None and options.host != "127.0.0.1":
+            parser.error("local checkout server must bind to 127.0.0.1")
+        uvicorn.run(
+            create_app(settings, checkout=checkout),
+            host=options.host,
+            port=options.port,
+        )
         return 0
     if options.command == "process-captures":
         if not math.isfinite(options.poll_seconds) or options.poll_seconds < 0.1:
@@ -152,6 +162,32 @@ def main(arguments: list[str] | None = None) -> int:
     else:
         print(json.dumps(result, sort_keys=True, separators=(",", ":")))
     return 0
+
+
+def _local_checkout() -> LocalCheckout | None:
+    env = (
+        "QVET_LOCAL_CHECKOUT_RPC",
+        "QVET_LOCAL_CHECKOUT_GENESIS",
+        "QVET_LOCAL_CHECKOUT_MINT",
+        "QVET_LOCAL_CHECKOUT_MERCHANT",
+        "QVET_LOCAL_CHECKOUT_ORIGIN",
+    )
+    values = tuple(os.environ.get(key, "") for key in env)
+    if not any(values):
+        return None
+    if not all(values):
+        raise ValueError(
+            "local checkout requires all five QVET_LOCAL_CHECKOUT settings"
+        )
+    rpc, genesis, mint, merchant, origin = values
+    require_loopback(rpc)
+    return LocalCheckout(
+        HttpSolanaRpcTransport(rpc, timeout_seconds=5.0, loopback_only=True),
+        genesis,
+        Pubkey.from_string(mint),
+        Pubkey.from_string(merchant),
+        origin,
+    )
 
 
 def _execute_mission_command(

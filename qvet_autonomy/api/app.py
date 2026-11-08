@@ -15,6 +15,13 @@ from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from qvet_autonomy.api.corridor_checkout import (
+    CheckoutInvalid,
+    CheckoutPending,
+    LocalCheckout,
+    encode_header,
+    encode_receipt,
+)
 from qvet_autonomy.api.corridors import CorridorIntegrityError, CorridorStore
 from qvet_autonomy.api.store import (
     MAX_CHUNK_BYTES,
@@ -79,6 +86,10 @@ class CampaignRequest(_StrictRequest):
     max_bounty_atomic: int = Field(gt=0, le=JSON_SAFE_INTEGER_MAX)
     created_at_ns: int = Field(ge=0)
     expires_at_ns: int = Field(ge=0)
+
+
+class CorridorPurchaseRequest(_StrictRequest):
+    payer: str = Field(min_length=32, max_length=44)
 
 
 class ObservationChunkRequest(_StrictRequest):
@@ -196,7 +207,9 @@ class _RequestBodyLimitMiddleware:
         await response(scope, receive, send)
 
 
-def create_app(settings: ApiSettings) -> FastAPI:
+def create_app(
+    settings: ApiSettings, *, checkout: LocalCheckout | None = None
+) -> FastAPI:
     limiter = _CredentialRateLimiter(settings.request_limit_per_minute)
     app = FastAPI(
         title="QVET Autonomy Enterprise API",
@@ -315,6 +328,94 @@ def create_app(settings: ApiSettings) -> FastAPI:
             ) from error
         return JSONResponse(
             tile.to_dict(), headers={"Cache-Control": "private, no-store"}
+        )
+
+    @app.post(
+        "/api/autonomy/v1/corridors/{release_id}/{version}/purchase", tags=["corridors"]
+    )
+    def offer_corridor(
+        release_id: str,
+        version: int,
+        payload: CorridorPurchaseRequest,
+        identity: Annotated[Principal, Depends(world_reader)],
+    ) -> Response:
+        if checkout is None or not 1 <= version < 2**31:
+            raise ApiError(
+                404, "CORRIDOR_NOT_FOUND", "Purchasable corridor release not found"
+            )
+        try:
+            with CorridorStore(settings.enterprise_database_path) as store:
+                challenge = checkout.offer(
+                    store,
+                    identity.tenant_id,
+                    release_id,
+                    version,
+                    payload.payer,
+                    int(time.time()),
+                )
+        except CheckoutInvalid as error:
+            raise ApiError(422, "PAYMENT_INVALID", str(error)) from error
+        if challenge is None:
+            raise ApiError(
+                404, "CORRIDOR_NOT_FOUND", "Purchasable corridor release not found"
+            )
+        return _corridor_payment_required(challenge)
+
+    @app.get(
+        "/api/autonomy/v1/corridor-purchases/{purchase_id}/artifact", tags=["corridors"]
+    )
+    def purchased_corridor(
+        purchase_id: str,
+        identity: Annotated[Principal, Depends(world_reader)],
+        payment: Annotated[str | None, Header(alias="PAYMENT-SIGNATURE")] = None,
+    ) -> Response:
+        if checkout is None:
+            raise ApiError(404, "PURCHASE_NOT_FOUND", "Corridor purchase not found")
+        try:
+            with CorridorStore(settings.enterprise_database_path) as store:
+                result = checkout.purchase(
+                    store, identity.tenant_id, purchase_id, payment, int(time.time())
+                )
+                if result is None:
+                    raise ApiError(
+                        404, "PURCHASE_NOT_FOUND", "Corridor purchase not found"
+                    )
+                purchase, challenge = result
+                if purchase["finalized_slot"] is None:
+                    return _corridor_payment_required(challenge)
+                released = store.read(
+                    identity.tenant_id,
+                    str(purchase["release_id"]),
+                    int(purchase["version"]),
+                )
+        except CheckoutPending as error:
+            return JSONResponse(
+                {"status": "pending", "detail": str(error)},
+                status_code=202,
+                headers={
+                    "Cache-Control": "private, no-store",
+                    "Retry-After": "1",
+                },
+            )
+        except CheckoutInvalid as error:
+            raise ApiError(422, "PAYMENT_INVALID", str(error)) from error
+        except CorridorIntegrityError as error:
+            raise ApiError(
+                503, "ARTIFACT_UNAVAILABLE", "Purchased artifact is unavailable"
+            ) from error
+        if released is None:
+            raise ApiError(
+                503, "ARTIFACT_UNAVAILABLE", "Purchased artifact is unavailable"
+            )
+        _, artifact, digest = released
+        return Response(
+            artifact,
+            media_type="application/geo+json",
+            headers={
+                "Cache-Control": "private, no-store",
+                "ETag": f'"{digest}"',
+                "PAYMENT-RESPONSE": encode_receipt(purchase, challenge),
+            },
         )
 
     @app.get("/api/autonomy/v1/corridors/{release_id}/{version}", tags=["corridors"])
@@ -550,6 +651,17 @@ def create_app(settings: ApiSettings) -> FastAPI:
         return _capture_payload(session)
 
     return app
+
+
+def _corridor_payment_required(challenge: dict[str, object]) -> JSONResponse:
+    return JSONResponse(
+        challenge,
+        status_code=402,
+        headers={
+            "Cache-Control": "private, no-store",
+            "PAYMENT-REQUIRED": encode_header(challenge),
+        },
+    )
 
 
 def _capture_payload(session: CaptureSession) -> dict[str, object]:

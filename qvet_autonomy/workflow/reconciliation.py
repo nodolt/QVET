@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import binascii
 import hashlib
+import http.client
 import json
 import urllib.error
 import urllib.request
@@ -76,13 +77,31 @@ class _TransactionEvidence:
 class HttpSolanaRpcTransport:
     """Small JSON-RPC transport for a configured Solana HTTP endpoint."""
 
-    def __init__(self, endpoint: str, *, timeout_seconds: float = 10.0) -> None:
+    def __init__(
+        self,
+        endpoint: str,
+        *,
+        timeout_seconds: float = 10.0,
+        loopback_only: bool = False,
+    ) -> None:
         parsed = urlparse(endpoint)
         if parsed.scheme not in ("http", "https") or not parsed.netloc:
             raise ValueError("Solana RPC endpoint must be an HTTP URL")
         if timeout_seconds <= 0:
             raise ValueError("timeout_seconds must be positive")
+        if loopback_only and (
+            parsed.scheme != "http"
+            or parsed.hostname != "127.0.0.1"
+            or parsed.username is not None
+            or parsed.password is not None
+            or parsed.path not in ("", "/")
+            or parsed.params
+            or parsed.query
+            or parsed.fragment
+        ):
+            raise ValueError("expected a literal loopback HTTP endpoint")
         self._endpoint = endpoint
+        self._loopback_port = (parsed.port or 80) if loopback_only else None
         self._timeout_seconds = timeout_seconds
         self._request_id = 0
 
@@ -100,18 +119,35 @@ class HttpSolanaRpcTransport:
             },
             separators=(",", ":"),
         ).encode("utf-8")
-        request = urllib.request.Request(
-            self._endpoint,
-            data=payload,
-            headers={"Content-Type": "application/json"},
-            method="POST",
-        )
+        headers = {"Content-Type": "application/json"}
         try:
-            with urllib.request.urlopen(
-                request, timeout=self._timeout_seconds
-            ) as response:
-                response_payload = response.read()
-        except (TimeoutError, urllib.error.URLError) as error:
+            if self._loopback_port is not None:
+                connection = http.client.HTTPConnection(
+                    "127.0.0.1",
+                    self._loopback_port,
+                    timeout=self._timeout_seconds,
+                )
+                try:
+                    connection.request("POST", "/", body=payload, headers=headers)
+                    response = connection.getresponse()
+                    if response.status != 200:
+                        raise _RpcUnavailable(
+                            "loopback validator returned a non-success status"
+                        )
+                    response_payload = response.read(65537)
+                    if len(response_payload) > 65536:
+                        raise _RpcEvidenceUnavailable("RPC_INVALID_RESPONSE")
+                finally:
+                    connection.close()
+            else:
+                request = urllib.request.Request(
+                    self._endpoint, data=payload, headers=headers, method="POST"
+                )
+                with urllib.request.urlopen(
+                    request, timeout=self._timeout_seconds
+                ) as response:
+                    response_payload = response.read()
+        except (OSError, http.client.HTTPException) as error:
             raise _RpcUnavailable("Solana RPC request failed") from error
         try:
             decoded: object = json.loads(response_payload)
