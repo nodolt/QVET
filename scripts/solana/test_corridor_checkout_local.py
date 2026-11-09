@@ -1,0 +1,189 @@
+"""Exercise corridor checkout with a fresh local-validator mint."""
+
+from __future__ import annotations
+
+import argparse
+import base64
+import hashlib
+import json
+import time
+from pathlib import Path
+
+from fastapi.testclient import TestClient
+from solders.pubkey import Pubkey
+
+from qvet_autonomy.api.app import ApiSettings, create_app
+from qvet_autonomy.api.corridor_checkout import LocalCheckout, encode_header
+from qvet_autonomy.api.corridors import CorridorSpec, publish_corridor
+from qvet_autonomy.api.store import EnterpriseStore
+from qvet_autonomy.workflow.reconciliation import HttpSolanaRpcTransport
+from qvet_autonomy.world.store import WorldGraphStore
+from scripts.corridor_consumer import count_landmarks
+
+ORIGIN = "http://127.0.0.1:8080"
+RPC = "http://127.0.0.1:8899"
+OWNER = "local-validator-tenant"
+BUYER = "local-corridor-buyer"
+PRICE = 10_000
+RELEASE = "/api/autonomy/v1/corridors/local-validator-corridor/1"
+
+
+def offer(
+    root: Path, settings: ApiSettings, checkout: LocalCheckout, session: str, payer: str
+) -> dict[str, str]:
+    with (
+        EnterpriseStore(
+            settings.enterprise_database_path, settings.capture_root
+        ) as access,
+        WorldGraphStore(settings.worldgraph_database_path) as world,
+    ):
+        dataset = access.get_capture_dataset(OWNER, session)
+        if dataset is None:
+            raise RuntimeError("fixture capture was not published")
+        tile_id, tile_version = dataset["tile_id"], dataset["tile_version"]
+        if not isinstance(tile_id, str) or not isinstance(tile_version, int):
+            raise TypeError("invalid published capture version")
+        release = publish_corridor(
+            access,
+            world,
+            CorridorSpec(
+                "local-validator-corridor",
+                1,
+                OWNER,
+                "local_test",
+                "fixture",
+                "qvet-synthetic-mcap",
+                ((tile_id, tile_version),),
+                PRICE,
+            ),
+            now_ns=time.time_ns(),
+        )
+        access.create_tenant(BUYER, "Local corridor buyer")
+        credential = access.issue_api_key(
+            tenant_id=BUYER,
+            role="CUSTOMER",
+            scopes=("world:read",),
+            label="local corridor",
+        )
+    with TestClient(create_app(settings, checkout=checkout)) as client:
+        response = client.post(
+            RELEASE + "/purchase",
+            json={"payer": payer},
+            headers={"Authorization": f"Bearer {credential.token}"},
+        )
+        if response.status_code != 402:
+            raise RuntimeError(
+                f"checkout did not issue a payment offer: {response.status_code}"
+            )
+        challenge = json.loads(base64.b64decode(response.headers["PAYMENT-REQUIRED"]))
+    with (root / "corridor-checkout.json").open("x", encoding="utf-8") as handle:
+        json.dump(
+            {
+                "token": credential.token,
+                "digest": release["artifact_sha256"],
+                "challenge": challenge,
+            },
+            handle,
+        )
+    return {"memo": str(challenge["accepts"][0]["extra"]["memo"])}
+
+
+def pay(
+    root: Path,
+    settings: ApiSettings,
+    checkout: LocalCheckout,
+    transaction: str,
+) -> dict[str, str]:
+    state = json.loads((root / "corridor-checkout.json").read_text(encoding="utf-8"))
+    challenge = state["challenge"]
+    headers = {"Authorization": f"Bearer {state['token']}"}
+    resource = challenge["resource"]["url"].removeprefix(ORIGIN)
+    payment = encode_header(
+        {
+            "x402Version": 2,
+            "resource": challenge["resource"],
+            "accepted": challenge["accepts"][0],
+            "payload": {"transaction": transaction},
+        }
+    )
+    with TestClient(create_app(settings, checkout=checkout)) as client:
+        response = client.get(
+            resource, headers={**headers, "PAYMENT-SIGNATURE": payment}
+        )
+        if response.status_code not in (200, 202):
+            raise RuntimeError(
+                f"payment submission failed: {response.status_code} {response.text}"
+            )
+    with TestClient(create_app(settings, checkout=checkout)) as client:
+        deadline = time.monotonic() + 55
+        while True:
+            response = client.get(resource, headers=headers)
+            if response.status_code != 202 or time.monotonic() >= deadline:
+                break
+            time.sleep(1)
+        if response.status_code != 200:
+            raise RuntimeError(
+                f"payment did not finalize: {response.status_code} {response.text}"
+            )
+        digest = hashlib.sha256(response.content).hexdigest()
+        if digest != state["digest"] or response.headers["ETag"] != f'"{digest}"':
+            raise RuntimeError("artifact does not match the paid release")
+        receipt = json.loads(base64.b64decode(response.headers["PAYMENT-RESPONSE"]))
+        canonical = client.get(RELEASE + "/artifact", headers=headers)
+        if canonical.status_code != 200 or canonical.content != response.content:
+            raise RuntimeError("buyer cannot re-download the paid artifact")
+        manifest = client.get(RELEASE, headers=headers).raise_for_status().json()
+        if not count_landmarks(
+            manifest,
+            canonical.content,
+            "local-validator-corridor",
+            1,
+            (43.0, 41.0, 46.0, 43.0),
+        ):
+            raise RuntimeError(
+                "purchased artifact contains no landmarks in the fixture region"
+            )
+        retry = client.get(resource, headers={**headers, "PAYMENT-SIGNATURE": payment})
+        if (
+            retry.headers.get("PAYMENT-RESPONSE")
+            != response.headers["PAYMENT-RESPONSE"]
+        ):
+            raise RuntimeError("duplicate delivery did not return the original receipt")
+    return {"signature": str(receipt["transaction"]), "artifact_sha256": digest}
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("phase", choices=("offer", "pay"))
+    parser.add_argument("state_directory", type=Path)
+    parser.add_argument("genesis")
+    parser.add_argument("mint", type=Pubkey.from_string)
+    parser.add_argument("merchant", type=Pubkey.from_string)
+    parser.add_argument("value")
+    parser.add_argument("--payer")
+    args = parser.parse_args()
+    root = args.state_directory
+    settings = ApiSettings(
+        enterprise_database_path=root / "enterprise.sqlite3",
+        workflow_database_path=root / "workflow.sqlite3",
+        worldgraph_database_path=root / "worldgraph.sqlite3",
+        capture_root=root / "chunks",
+    )
+    checkout = LocalCheckout(
+        HttpSolanaRpcTransport(RPC, loopback_only=True),
+        args.genesis,
+        args.mint,
+        args.merchant,
+        ORIGIN,
+    )
+    if args.phase == "offer":
+        if args.payer is None:
+            parser.error("offer requires --payer")
+        result = offer(root, settings, checkout, args.value, args.payer)
+    else:
+        result = pay(root, settings, checkout, args.value)
+    print(json.dumps(result))
+
+
+if __name__ == "__main__":
+    main()

@@ -10,6 +10,7 @@ import path from "node:path";
 
 import {
   AccountRole,
+  address,
   appendTransactionMessageInstructions,
   assertIsSignature,
   createSolanaRpc,
@@ -55,6 +56,10 @@ const MAX_BOUNTY_ATOMIC = BigInt(2_500_000);
 const FEE_BPS = 200;
 const MINT_ACCOUNT_SIZE = BigInt(82);
 const TOKEN_DECIMALS = 6;
+const CORRIDOR_PRICE_ATOMIC = BigInt(10_000);
+const MEMO_PROGRAM_ADDRESS = address(
+  "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr",
+);
 const addressEncoder = getAddressEncoder();
 
 type LocalInstruction = Instruction & InstructionWithSigners;
@@ -459,6 +464,30 @@ async function runMarketplaceFlow(
   assert.equal(reconciliation.capture_session_id, capture_session_id);
   assert.equal(reconciliation.reward_quote_id, reward_quote_id);
 
+  await sendInstructions(rpc, sponsor, [
+    mintToInstruction({
+      mint: mint.address,
+      destination: sponsorTokenAccount,
+      authority: sponsor,
+      amountAtomic: CORRIDOR_PRICE_ATOMIC,
+    }),
+  ]);
+  const sale = await runCorridorSale({
+    rpc,
+    stateDirectory,
+    captureSessionId: capture_session_id,
+    payer: sponsor,
+    mint: mint.address,
+    merchant: treasuryOwner.address,
+    source: sponsorTokenAccount,
+    destination: treasuryTokenAccount,
+  });
+  assert.equal(await tokenBalance(rpc, sponsorTokenAccount), BigInt(0));
+  assert.equal(
+    await tokenBalance(rpc, treasuryTokenAccount),
+    expectedFeeAtomic + CORRIDOR_PRICE_ATOMIC,
+  );
+
   return {
     execution_mode: "local-validator",
     source: "synthetic-mcap",
@@ -475,7 +504,80 @@ async function runMarketplaceFlow(
     duplicate_claim: "rejected",
     reconciliation_status: "FINALIZED",
     recovered_after_submission: "true",
+    corridor_sale_signature: sale.signature,
+    corridor_artifact_sha256: sale.artifact_sha256,
   };
+}
+
+async function runCorridorSale(input: {
+  readonly rpc: LocalRpc;
+  readonly stateDirectory: string;
+  readonly captureSessionId: string;
+  readonly payer: KeyPairSigner;
+  readonly mint: Address;
+  readonly merchant: Address;
+  readonly source: Address;
+  readonly destination: Address;
+}): Promise<{ signature: string; artifact_sha256: string }> {
+  const genesis = await input.rpc.getGenesisHash().send();
+  const args = [input.stateDirectory, genesis, input.mint, input.merchant];
+  const script = "scripts.solana.test_corridor_checkout_local";
+  const { memo } = runPython(script, [
+    "offer",
+    ...args,
+    input.captureSessionId,
+    "--payer",
+    input.payer.address,
+  ]);
+  assert(typeof memo === "string");
+  assert.match(memo, /^qvet:[a-f0-9]{32}$/u);
+  const data = new Uint8Array(10);
+  data[0] = 12;
+  new DataView(data.buffer).setBigUint64(1, CORRIDOR_PRICE_ATOMIC, true);
+  data[9] = TOKEN_DECIMALS;
+  const blockhash = (
+    await input.rpc.getLatestBlockhash({ commitment: "confirmed" }).send()
+  ).value;
+  const signed = await signTransactionMessageWithSigners(
+    pipe(
+      createTransactionMessage({ version: "legacy" }),
+      (message) => setTransactionMessageFeePayerSigner(input.payer, message),
+      (message) =>
+        setTransactionMessageLifetimeUsingBlockhash(blockhash, message),
+      (message) =>
+        appendTransactionMessageInstructions(
+          [
+            {
+              programAddress: TOKEN_PROGRAM_ADDRESS,
+              accounts: [
+                { address: input.source, role: AccountRole.WRITABLE },
+                { address: input.mint, role: AccountRole.READONLY },
+                { address: input.destination, role: AccountRole.WRITABLE },
+                {
+                  address: input.payer.address,
+                  role: AccountRole.READONLY_SIGNER,
+                },
+              ],
+              data,
+            },
+            {
+              programAddress: MEMO_PROGRAM_ADDRESS,
+              data: new TextEncoder().encode(memo),
+            },
+          ],
+          message,
+        ),
+    ),
+  );
+  const { signature, artifact_sha256 } = runPython(script, [
+    "pay",
+    ...args,
+    getBase64EncodedWireTransaction(signed),
+  ]);
+  assert(typeof signature === "string" && typeof artifact_sha256 === "string");
+  assertIsSignature(signature);
+  assert.match(artifact_sha256, /^[a-f0-9]{64}$/u);
+  return { signature, artifact_sha256 };
 }
 
 function runDurableReconciliation(input: {
