@@ -98,9 +98,17 @@ Each transform contains XYZ translation in metres followed by an XYZW unit quate
 
 Workers decode and build outside a write transaction. The enterprise lease fences the short publication step. If a process stops after WorldGraph commits but before the enterprise transaction commits, replay verifies the candidate digest and binds the dataset to the first tile version containing that capture. Applying the same capture does not create a second tile version.
 
+## Geographic coverage
+
+`GET /api/autonomy/v1/world/coverage` requires `world:read`. The default `match=origin` retains the original origin search and requires ordered longitude bounds. Use `match=extent` to find the latest entitled tiles whose feature envelopes intersect a WGS84 bounding box. Extent searches accept `minLongitude > maxLongitude` for boxes that cross the antimeridian. Both modes include touching boundaries. Pagination uses tile ID order and counts only entitled matches.
+
+Extent matching uses the vertices of published local ENU features. It does not prove that every point inside the envelope was observed. Older tile IDs without the capture-worker namespace lack a persisted ellipsoidal reference altitude and stay available through origin lookup. Tiles with no indexable geometry do not appear in extent results.
+
+On first open, WorldGraph upgrades schema v1 to v2 and builds the latest-version extent index in one transaction. Stop old writers and take a consistent SQLite backup before upgrading a persistent database. Older binaries reject schema v2. Roll back by restoring the backup, not by changing the schema version in place.
+
 ## Dataset delivery and mission rewards
 
-The dataset endpoint requires `world:read` in the capture tenant. Each response binds the per-capture dataset to the exact published tile version, not the latest tile. Validate against `schemas/autonomy/qvet.capture_dataset.v1.json` and verify `data_sha256` over canonical UTF-8 JSON for its `data` member. Input chunk IDs and payload digests use matching positions. The dataset contains static radar landmarks, GNSS ego trajectory, and rule-derived ego behavior. It does not contain independently tracked objects or human annotations. Nanosecond fields in the export use decimal strings. The tile ENU origin uses latitude and longitude rounded to six decimals and zero WGS84 ellipsoidal altitude. Ego behavior has its own ENU origin at the first WGS84 pose, recorded as `ego_behavior_origin_wgs84`. Tile IDs include a tenant namespace. Geographic coverage queries still index tile origins.
+The dataset endpoint requires `world:read` in the capture tenant. Each response binds the per-capture dataset to the exact published tile version, not the latest tile. Validate against `schemas/autonomy/qvet.capture_dataset.v1.json` and verify `data_sha256` over canonical UTF-8 JSON for its `data` member. Input chunk IDs and payload digests use matching positions. The dataset contains static radar landmarks, GNSS ego trajectory, and rule-derived ego behavior. It does not contain independently tracked objects or human annotations. Nanosecond fields in the export use decimal strings. The tile ENU origin uses latitude and longitude rounded to six decimals and zero WGS84 ellipsoidal altitude. Ego behavior has its own ENU origin at the first WGS84 pose, recorded as `ego_behavior_origin_wgs84`. Tile IDs include a tenant namespace.
 
 Register a mission against an existing campaign assigned to the tenant, then quote a published capture:
 
@@ -114,6 +122,35 @@ The quote operation checks the mission window, registered calibration, and local
 
 Quoting does not sign or submit a transaction. The local-validator check uploads a synthetic MCAP through the authenticated API, retrieves its dataset, settles its issued quote against the marketplace program, rejects replay, then reconciles the same contribution from finalized RPC evidence. The test uses an ephemeral mint and local accounts. The receipt records the reconciliation observation time. The workflow audit event records the separate, estimated chain block time when the RPC returns it.
 
+## Pinned corridor releases
+
+An operator publishes a release from one to 32 exact WorldGraph tile versions. The owner needs an entitlement to every tile. The release stores a canonical manifest and its GeoJSON artifact in the enterprise database. Repeating the same publication returns the original version. Changing inputs, terms, or content requires a higher version under the same owner.
+
+```powershell
+python -m qvet_autonomy.api publish-corridor tenant-a corridor-a 1 --tile "$tileId@1" --policy private --source owned --rights-reference rights-record-a
+python -m scripts.corridor_consumer https://enterprise.example corridor-a 1 44.80 41.70 44.85 41.75
+python -m qvet_autonomy.api withdraw-corridor tenant-a corridor-a 1
+```
+
+Set `QVET_CORRIDOR_API_TOKEN` to the authenticated consumer's credential through your secret store. The reference client retrieves the manifest and artifact, checks pinned identity, byte count and SHA-256, then counts landmarks inside the supplied west/south/east/north bounds. A west value greater than east crosses the antimeridian.
+
+Both `GET /api/autonomy/v1/corridors/{release_id}/{version}` and its `/artifact` subroute require `world:read` and an owner or paid entitlement. Unauthorized callers receive 404. GeoJSON stores longitude, latitude and WGS84 ellipsoidal altitude for static radar landmarks. The manifest specifies encoding precision, feature envelopes, observation times, input sessions and chunks, and the pinned tile digests. Envelopes do not imply continuous coverage. Confidence represents a pipeline score; this export does not estimate positional uncertainty or include object tracks. An integrity mismatch returns 503 and never delivers the invalid bytes.
+
+`private` publishes without a price. `commercial` requires owned captures, recorded calibration references and an explicit rights reference in the release manifest. External research stays private. `local_test` accepts fixtures and a price for isolated local-validator checkout. Withdrawal stops new offers without removing owner access, outstanding purchase reconciliation, or paid delivery. Back up the enterprise database with SQLite's online backup API or with writers stopped; keep a matching WorldGraph backup to preserve the source versions as well.
+
+### Local Solana checkout
+
+Run `pnpm test:marketplace:local` for synthetic MCAP ingestion, contributor escrow payout and a separate buyer-to-merchant corridor purchase. The test uses a fresh validator, ephemeral SPL mint and temporary state. It verifies merchant and buyer token deltas, finality, artifact identity, geographic query results and repeat delivery. Contributor escrow and dataset sales do not share a payment ledger.
+
+The enterprise CLI leaves checkout disabled unless all five `QVET_LOCAL_CHECKOUT_{RPC,GENESIS,MINT,MERCHANT,ORIGIN}` variables are set. Use literal loopback HTTP origins and a non-public genesis hash. The test harness configures these inputs programmatically. The checkout transport does not follow redirects or use proxy environment variables.
+
+1. `POST /api/autonomy/v1/corridors/{release_id}/{version}/purchase` with `{"payer":"<buyer public key>"}` returns 402 and `PAYMENT-REQUIRED` for an eligible tenant and fixture release.
+2. Sign a legacy transaction with the buyer as fee payer. Include only the exact six-decimal SPL `TransferChecked` between the canonical token accounts and the offered Solana memo. Send the x402 V2 payload as `PAYMENT-SIGNATURE` on the offered artifact URL.
+3. On 202, poll the same URL with your bearer credential. On an uncertain submission, resend the identical signed bytes before expiry. The service pins the signature before submission and never substitutes a new signature for an unresolved attempt. An expired unsigned offer is replaceable. Expiry stops submission retries; it does not block reconciliation of an already-pinned signature.
+4. After finality, the service returns the artifact and `PAYMENT-RESPONSE`. A retry or a request to the canonical artifact route returns the same bytes without paying again. If artifact delivery fails, restore the stored bytes and retry the original URL.
+
+The implementation uses [x402 V2 Exact SVM](https://github.com/x402-foundation/x402/blob/main/specs/schemes/exact/scheme_exact_svm.md) headers and memo terms with a buyer-paid local legacy transaction rather than a sponsored facilitator flow. Public-chain execution and upstream SDK interoperability are validated as separate gates. Do not remove unresolved intents or finalized entitlement rows as part of short-lived cache or log retention.
+
 ## Verification
 
 ```powershell
@@ -123,4 +160,4 @@ Quoting does not sign or submit a transaction. The local-validator check uploads
 .\.venv\Scripts\mypy.exe --strict --follow-imports=silent qvet_autonomy\api
 ```
 
-TLS, network access control, and rate limiting belong at the deployment ingress. Settlement submission stays with the marketplace client; reconciliation reads chain state and never holds a signer.
+TLS, network access control, and rate limiting belong at the deployment ingress. Contributor settlement submission stays with the marketplace client; contributor reconciliation reads chain state and never holds a signer. The isolated corridor route relays only the transaction already signed by its buyer.

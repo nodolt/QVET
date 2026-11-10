@@ -30,7 +30,50 @@ These references are guidance, not frozen API contracts. Check current official 
 
 The existing repository already uses `@solana/kit`. Keep current Kit-based architecture for new TypeScript payment clients instead of reintroducing legacy `@solana/web3.js` unless a dependency forces it.
 
+## Current technology decisions
+
+| Requirement                    | Decision                                                                                                                                                                                                                                                          | Revisit when                                                                           |
+| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| Geographic tile discovery      | Keep SQLite and add RTree feature envelopes. Use exact stored bounds to remove float32 index false positives. Use H3 separately for mission economics, not as a geometry predicate.                                                                               | Exact spatial joins or concurrent distributed writers justify a PostGIS evaluation.    |
+| Repeat-visit mapping           | Experiment with pose-only versus small_gicp. Use KISS-ICP as a separate LiDAR odometry baseline. Treat Multi-Mapcher as a research reference, not a GPL code import.                                                                                              | Held-out visits show an accuracy benefit and acceptable latency and memory.            |
+| Recorded evidence              | Evaluate a small, attributed Boreas release in an external benchmark store using pyboreas. Scanning radar data does not substitute for QVET Doppler observations. Use PriorEye, HeLiPR, and View of Delft as research references, not commercial training inputs. | An exact release, intended use, consent, and rights pass review.                       |
+| Paid machine access            | Evaluate upstream x402 SVM against the QVET contract. Use an explicit release catalog and durable fulfillment ledger requiring owned captures and recorded calibration evidence for commercial releases. Keep marketplace escrow in the existing Anchor program.  | Local tests prove replay-safe redelivery and recovery after ambiguous settlement.      |
+| Specifications and agent tools | Keep product contracts and acceptance tests authoritative. Use small requirement and scenario sections in existing documents. Trial OpenSpec on a cross-runtime change only if it reduces review or handoff cost without duplicating the contracts.               | A concrete change needs separate proposals, deltas, and archive history across agents. |
+
+The extent verification command is `python -m unittest tests.autonomy.test_world_store tests.autonomy.test_enterprise_api`. It exercises the v1 backfill, antimeridian queries, new versions, tenant filtering, and pagination on temporary databases. [SQLite RTree precision](https://www.sqlite.org/rtree.html#roundoff_error), [RFC 7946 §5.2](https://www.rfc-editor.org/rfc/rfc7946.html#section-5.2), [PostGIS geometry intersections](https://postgis.net/docs/ST_Intersects.html), and [OGC API Features](https://ogcapi.ogc.org/features/) provide comparison points. QVET does not claim GeoJSON or OGC API Features conformance for its coverage endpoint.
+
+## Recorded repeat-visit result
+
+Run `python -m scripts.boreas_repeat_visit` to reproduce the pose-only versus trimmed reciprocal-nearest rigid registration comparison. [Boreas original Velodyne release](https://registry.opendata.aws/boreas/), University of Toronto ASRL, CC BY 4.0. The harness fetches four sweeps, two bounded CSV prefixes and two calibration matrices into memory from the official bucket. It emits object URLs, byte counts and SHA-256 for each input and publishes no raw data.
+
+| Visit                     | Fit sweep timestamp, microseconds | Held-out sweep timestamp, microseconds |
+| ------------------------- | --------------------------------: | -------------------------------------: |
+| `boreas-2020-11-26-13-58` |                  1606417118244019 |                       1606417121873169 |
+| `boreas-2020-12-01-13-26` |                  1606847209831970 |                       1606847213461121 |
+
+In one local run the harness fetched 21,454,946 bytes. Both calibration files hashed to `e32772bcc7d617c62db0c3047e896e3626760d3f148fa83e26ad24b0c8f024db`. Fit and held-out pose pairs were 0.609 m and 1.039 m apart. The harness used the supplied LiDAR poses, a 3 to 30 m horizontal region of interest, a 0.65 m voxel sample, and at most 2,400 points per sweep. It did not deskew individual points.
+
+| Held-out result                  | Pose-only | Candidate correction |
+| -------------------------------- | --------: | -------------------: |
+| Median nearest-neighbor residual |   0.432 m |              0.424 m |
+| p90 nearest-neighbor residual    |   1.346 m |              1.341 m |
+
+Fit reciprocal overlap was 45.1%. The evaluation took 5.84 seconds after data preparation and peaked at 23.5 MB of traced allocations for the run, not process RSS. The 1.9% median improvement missed the 10% gate, so WorldGraph retains pose-only updates by default. This measures residual agreement on separate sweeps from two visits to one location rather than ground-truth localization error or held-out-city generalization. Compare a native GICP candidate on independent segments with pose perturbations, false associations and external reference measurements before adopting repeat-visit correction.
+
 ## URLs
+
+Run `python -m tests.autonomy.bench_world_coverage` to compare eager decoding with SQL-side pagination over the same synthetic extent matches. The benchmark uses 1,000 persisted tiles, 250 entitlements, a 20-item page, and seven batches of ten queries per plan. It verifies that each plan returns the same page and count before timing. It measures store reads, not service or fleet throughput.
+
+Run `python -m tests.autonomy.bench_world_coverage --diverse` for 1,200 synthetic tiles over three geographic clusters, 1,600 versions, and four entitlement and pagination scenarios. Each plan has 36 read samples after page equivalence checks. One Windows run measured these latencies:
+
+| Query         | Eager median / p95 | SQL median / p95 |
+| ------------- | -----------------: | ---------------: |
+| Neighborhood  |   34.14 / 46.81 ms |   2.63 / 4.61 ms |
+| Street window |     4.19 / 7.38 ms |   2.36 / 3.85 ms |
+| Antimeridian  |    6.57 / 10.41 ms |   1.15 / 1.94 ms |
+| Empty         |     0.31 / 0.58 ms |   1.23 / 1.97 ms |
+
+Neighborhood peak traced Python allocations moved from 1.17 MB to 0.09 MB. The empty lookup regressed; SQL pagination stages an entitlement set even when no geometry matches. Profile workload mix before adding a second lookup to optimize misses.
 
 - https://solana.com/docs/payments
 - https://solana.com/docs/clients/official/javascript

@@ -351,7 +351,7 @@ The adapter:
 - supports optimistic parent-version checks for concurrent publishers;
 - returns only latest versions from geographic coverage queries.
 
-The RTree spatial index uses the WGS84 origin encoded in the tile ID. The API queries those origins in a bounding box. It does not intersect feature footprints.
+The coverage API supports origin lookup and feature-envelope intersection. The latter indexes WGS84 bounds of published local ENU geometry for canonical capture-worker tiles. Split envelopes at the antimeridian and recheck RTree candidates against the stored double-precision bounds. This is a tile-level discovery query, not a geometry clip, a surveyed footprint, or proof of drivable coverage.
 
 ### Current enterprise boundary
 

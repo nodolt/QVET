@@ -86,6 +86,9 @@ Use `.agents/skills/qvet-backend-verification/SKILL.md` for backend contract,
 traffic safety, dependency, or Solana verification work. Keep mock settlement,
 deterministic simulation, physical hardware, and live-chain evidence distinct.
 
+Use `.agents/skills/qvet-technology-research/SKILL.md` when evaluating an
+external dependency, dataset, algorithm, or architecture boundary for Autonomy.
+
 For interface changes, also run `pnpm qa:visual` against the production build and inspect 1440, 1280, 1024, 768, 430, 390, 360, and 320 pixel widths. Confirm keyboard navigation, focus visibility, reduced motion, image fallbacks, no horizontal overflow, and a clean browser console.
 
 Do not commit or push unless the repository owner explicitly requests it.

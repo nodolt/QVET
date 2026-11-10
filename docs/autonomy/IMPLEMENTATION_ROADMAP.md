@@ -2,6 +2,17 @@
 
 Goal: add the autonomy product to the existing QVET repo with minimum regression risk and maximum operator-facing coherence.
 
+## Product boundary: versioned corridor data
+
+The implemented release pins exact tile versions, exports static radar landmarks with lineage, and serves the manifest and verified bytes through the tenant API. An isolated Solana validator verifies a fixture sale, finalized delivery and repeat retrieval alongside the independent campaign payout flow. See [enterprise delivery](ENTERPRISE_API.md#pinned-corridor-releases).
+
+1. **Establish repeat-visit accuracy.** The first Boreas candidate failed the held-out improvement gate. Benchmark a native registration candidate across independent corridors. Keep pose-only WorldGraph updates until an association policy passes terrain and calibration uncertainty, false matches, and late-observation tests.
+2. **Validate a rights-cleared field release.** Verify capture calibration, positional uncertainty, coverage gaps, and downstream usefulness on a customer-relevant corridor before adding formats or independently tracked road-user content.
+3. **Verify an interoperable payment rail.** Test upstream SVM clients, sponsor policy, and unknown-outcome recovery in an authorized environment. Keep real sales closed until those checks pass.
+4. **Measure operations.** Benchmark varied geography and entitlements; instrument publication latency and payment recovery without logging customer locations or raw trajectories.
+
+See [research references and decisions](RESEARCH_REFERENCES.md) for the comparison gates.
+
 ## Phase 0: Architecture and Boundary Specification
 
 Deliver:
