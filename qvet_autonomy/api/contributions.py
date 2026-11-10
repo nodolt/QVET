@@ -25,7 +25,10 @@ def quote_published_capture(
     now_ns: int,
 ) -> RewardQuoteV1:
     mission = workflow.mapping_mission(mission_id)
-    if not access.owns_campaign(tenant_id, mission.campaign_id):
+    owner = workflow.campaign_owner(mission.campaign_id) or access.campaign_owner(
+        mission.campaign_id
+    )
+    if owner != tenant_id:
         raise ValueError("mapping mission is not assigned to the tenant")
     dataset = access.get_capture_dataset(tenant_id, session_id)
     if dataset is None:

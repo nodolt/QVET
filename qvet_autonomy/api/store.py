@@ -245,15 +245,18 @@ class EnterpriseStore:
                 "INSERT OR IGNORE INTO campaign_ownership (tenant_id, campaign_id) VALUES (?, ?)",
                 (tenant_id, campaign_id),
             )
+            if self.campaign_owner(campaign_id) != tenant_id:
+                raise ValueError("Campaign is not available to this tenant")
 
     def owns_campaign(self, tenant_id: str, campaign_id: str) -> bool:
-        return (
-            self._connection.execute(
-                "SELECT 1 FROM campaign_ownership WHERE tenant_id = ? AND campaign_id = ?",
-                (tenant_id, campaign_id),
-            ).fetchone()
-            is not None
-        )
+        return self.campaign_owner(campaign_id) == tenant_id
+
+    def campaign_owner(self, campaign_id: str) -> str | None:
+        row = self._connection.execute(
+            "SELECT tenant_id FROM campaign_ownership WHERE campaign_id = ?",
+            (campaign_id,),
+        ).fetchone()
+        return None if row is None else str(row["tenant_id"])
 
     def register_device(self, tenant_id: str, device_id: str) -> None:
         self._require_tenant(tenant_id)

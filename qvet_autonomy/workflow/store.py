@@ -199,6 +199,8 @@ class AutonomyWorkflowStore:
         max_bounty_atomic: int,
         created_at_ns: int,
         expires_at_ns: int,
+        owner_tenant_id: str | None = None,
+        legacy_owner_tenant_id: str | None = None,
     ) -> CampaignSnapshot:
         require_identifier(campaign_id, "campaign_id")
         budget = require_positive_atomic(budget_atomic, "budget_atomic")
@@ -211,7 +213,10 @@ class AutonomyWorkflowStore:
             raise ValueError("campaign expiration must follow creation")
 
         expected = (budget, bounty, created_at_ns, expires_at_ns)
+        if owner_tenant_id is not None:
+            require_identifier(owner_tenant_id, "owner_tenant_id")
         with self._connection:
+            self._connection.execute("BEGIN IMMEDIATE")
             existing = self._connection.execute(
                 """
                 SELECT budget_atomic, max_bounty_atomic, created_at_ns, expires_at_ns
@@ -219,6 +224,12 @@ class AutonomyWorkflowStore:
                 """,
                 (campaign_id,),
             ).fetchone()
+            if owner_tenant_id is not None:
+                owner = self.campaign_owner(campaign_id) or legacy_owner_tenant_id
+                if (owner is not None and owner != owner_tenant_id) or (
+                    existing is not None and owner is None
+                ):
+                    raise ValueError("Campaign is not available to this tenant")
             if existing is None:
                 self._connection.execute(
                     """
@@ -231,7 +242,20 @@ class AutonomyWorkflowStore:
                 )
             elif tuple(existing) != expected:
                 raise ValueError("campaign ID already exists with different terms")
+            if owner_tenant_id is not None:
+                self._connection.execute(
+                    """INSERT INTO campaign_tenants (campaign_id, tenant_id) VALUES (?, ?)
+                       ON CONFLICT (campaign_id) DO NOTHING""",
+                    (campaign_id, owner_tenant_id),
+                )
         return self.campaign_snapshot(campaign_id)
+
+    def campaign_owner(self, campaign_id: str) -> str | None:
+        row = self._connection.execute(
+            "SELECT tenant_id FROM campaign_tenants WHERE campaign_id = ?",
+            (campaign_id,),
+        ).fetchone()
+        return None if row is None else str(row["tenant_id"])
 
     def register_mission(self, mission: MappingMissionV1) -> MappingMissionV1:
         payload = mission.to_json()
@@ -1164,6 +1188,11 @@ class AutonomyWorkflowStore:
                     settled_atomic INTEGER NOT NULL DEFAULT 0 CHECK (settled_atomic >= 0),
                     CHECK (max_bounty_atomic <= budget_atomic),
                     CHECK (settled_atomic <= budget_atomic)
+                );
+
+                CREATE TABLE IF NOT EXISTS campaign_tenants (
+                    campaign_id TEXT PRIMARY KEY REFERENCES campaigns(campaign_id),
+                    tenant_id TEXT NOT NULL
                 );
 
                 CREATE TABLE IF NOT EXISTS missions (

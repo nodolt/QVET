@@ -4,6 +4,7 @@ import base64
 import hashlib
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from pathlib import Path
 
@@ -266,6 +267,79 @@ class EnterpriseApiTests(unittest.TestCase):
             self.assertEqual(authorized.status_code, 200)
             self.assertEqual(authorized.json()["campaign"]["campaign_id"], "campaign-a")
             self.assertEqual(hidden.status_code, 404)
+
+    def test_only_one_tenant_may_create_campaign_with_same_terms(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            settings = _settings(Path(directory))
+            with EnterpriseStore(
+                settings.enterprise_database_path, settings.capture_root
+            ) as store:
+                headers = []
+                for tenant in ("tenant-a", "tenant-b"):
+                    store.create_tenant(tenant, tenant)
+                    key = store.issue_api_key(
+                        tenant_id=tenant,
+                        role="CUSTOMER",
+                        scopes=("campaigns:read", "campaigns:write"),
+                        label=tenant,
+                    )
+                    headers.append(_auth(key.token))
+            path = "/api/autonomy/v1/campaigns"
+            terms = {
+                "campaign_id": "campaign-race",
+                "budget_atomic": 1000,
+                "max_bounty_atomic": 200,
+                "created_at_ns": 100,
+                "expires_at_ns": 1000,
+            }
+            with (
+                TestClient(create_app(settings)) as client,
+                ThreadPoolExecutor(max_workers=2) as pool,
+            ):
+                results = list(
+                    pool.map(
+                        lambda auth: client.post(path, headers=auth, json=terms),
+                        headers,
+                    )
+                )
+                self.assertEqual(
+                    sorted(result.status_code for result in results), [201, 409]
+                )
+                winner = next(
+                    index
+                    for index, result in enumerate(results)
+                    if result.status_code == 201
+                )
+                self.assertEqual(
+                    client.get(
+                        path + "/campaign-race", headers=headers[1 - winner]
+                    ).status_code,
+                    404,
+                )
+                self.assertEqual(
+                    client.post(path, headers=headers[winner], json=terms).status_code,
+                    201,
+                )
+                with AutonomyWorkflowStore(settings.workflow_database_path) as workflow:
+                    workflow.register_campaign(
+                        campaign_id="operator-only",
+                        budget_atomic=1000,
+                        max_bounty_atomic=200,
+                        created_at_ns=100,
+                        expires_at_ns=1000,
+                    )
+                unowned = client.post(
+                    path,
+                    headers=headers[winner],
+                    json={**terms, "campaign_id": "operator-only"},
+                )
+                self.assertEqual(unowned.status_code, 409)
+                self.assertEqual(
+                    client.get(
+                        path + "/operator-only", headers=headers[winner]
+                    ).status_code,
+                    404,
+                )
 
     def test_customer_creates_and_reads_campaign(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

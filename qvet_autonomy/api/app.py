@@ -513,18 +513,21 @@ def create_app(
         identity: Annotated[Principal, Depends(campaign_writer)],
     ) -> JSONResponse:
         try:
-            with AutonomyWorkflowStore(settings.workflow_database_path) as workflow:
+            with (
+                EnterpriseStore(
+                    settings.enterprise_database_path, settings.capture_root
+                ) as access,
+                AutonomyWorkflowStore(settings.workflow_database_path) as workflow,
+            ):
                 campaign = workflow.register_campaign(
                     campaign_id=payload.campaign_id,
                     budget_atomic=payload.budget_atomic,
                     max_bounty_atomic=payload.max_bounty_atomic,
                     created_at_ns=payload.created_at_ns,
                     expires_at_ns=payload.expires_at_ns,
+                    owner_tenant_id=identity.tenant_id,
+                    legacy_owner_tenant_id=access.campaign_owner(payload.campaign_id),
                 )
-            with EnterpriseStore(
-                settings.enterprise_database_path, settings.capture_root
-            ) as access:
-                access.assign_campaign(identity.tenant_id, payload.campaign_id)
         except (TypeError, ValueError) as error:
             raise ApiError(409, "CAMPAIGN_CONFLICT", str(error)) from error
         return JSONResponse(campaign.to_dict(), status_code=status.HTTP_201_CREATED)
@@ -534,13 +537,18 @@ def create_app(
         campaign_id: str,
         identity: Annotated[Principal, Depends(campaign_reader)],
     ) -> JSONResponse:
-        with EnterpriseStore(
-            settings.enterprise_database_path, settings.capture_root
-        ) as access:
-            if not access.owns_campaign(identity.tenant_id, campaign_id):
-                raise ApiError(404, "CAMPAIGN_NOT_FOUND", "Campaign was not found")
         try:
-            with AutonomyWorkflowStore(settings.workflow_database_path) as workflow:
+            with (
+                EnterpriseStore(
+                    settings.enterprise_database_path, settings.capture_root
+                ) as access,
+                AutonomyWorkflowStore(settings.workflow_database_path) as workflow,
+            ):
+                owner = workflow.campaign_owner(campaign_id) or access.campaign_owner(
+                    campaign_id
+                )
+                if owner != identity.tenant_id:
+                    raise ApiError(404, "CAMPAIGN_NOT_FOUND", "Campaign was not found")
                 snapshot = workflow.snapshot(campaign_id)
         except ValueError as error:
             raise ApiError(

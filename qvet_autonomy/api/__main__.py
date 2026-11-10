@@ -198,7 +198,10 @@ def _execute_mission_command(
             mission = MappingMissionV1.from_json(
                 options.mission_file.read_text(encoding="utf-8")
             )
-            if not store.owns_campaign(options.tenant_id, mission.campaign_id):
+            owner = workflow.campaign_owner(
+                mission.campaign_id
+            ) or store.campaign_owner(mission.campaign_id)
+            if owner != options.tenant_id:
                 raise ValueError("campaign is not assigned to the tenant")
             output = workflow.register_mission(mission).to_json()
         else:
