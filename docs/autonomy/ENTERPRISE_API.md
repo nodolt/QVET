@@ -122,6 +122,8 @@ The quote operation checks the mission window, registered calibration, and local
 
 Quoting does not sign or submit a transaction. The local-validator check uploads a synthetic MCAP through the authenticated API, retrieves its dataset, settles its issued quote against the marketplace program, rejects replay, then reconciles the same contribution from finalized RPC evidence. The test uses an ephemeral mint and local accounts. The receipt records the reconciliation observation time. The workflow audit event records the separate, estimated chain block time when the RPC returns it.
 
+The workflow database commits new campaign ownership and financial terms together. Legacy operator assignments remain readable and migrate to authoritative ownership on an identical owner retry. A campaign already present without an owner is not claimable through the API; assign it through the operator CLI.
+
 ## Pinned corridor releases
 
 An operator publishes a release from one to 32 exact WorldGraph tile versions. The owner needs an entitlement to every tile. The release stores a canonical manifest and its GeoJSON artifact in the enterprise database. Repeating the same publication returns the original version. Changing inputs, terms, or content requires a higher version under the same owner.
