@@ -1,0 +1,2 @@
+-r requirements-autonomy.txt
+jsonschema-rs==0.64.1

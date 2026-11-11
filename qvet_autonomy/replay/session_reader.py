@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import json
+import os
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
+from importlib import import_module
 from io import BufferedReader, FileIO
 from pathlib import Path
-from typing import Iterator
 
 from jsonschema import Draft202012Validator
 from mcap.reader import make_reader
@@ -19,6 +21,50 @@ from .session_writer import MCAP_PROFILE
 
 class SessionReadError(ValueError):
     """Raised when a QVET MCAP session fails integrity or schema validation."""
+
+
+SchemaIssue = tuple[tuple[str, ...], str]
+ChannelValidator = Callable[[dict[str, JsonValue]], SchemaIssue | None]
+
+
+def _reject_external_schema(uri: str) -> dict[str, JsonValue]:
+    raise ValueError("MCAP channel schemas must resolve within their own document")
+
+
+def _channel_validator(schema: dict[str, JsonValue], engine: str) -> ChannelValidator:
+    if engine == "python":
+        python_validator = Draft202012Validator(schema)
+
+        def validate_python(payload: dict[str, JsonValue]) -> SchemaIssue | None:
+            issues = (
+                (tuple(map(str, error.path)), error.message)
+                for error in python_validator.iter_errors(payload)
+            )
+            return min(issues, key=lambda issue: issue[0], default=None)
+
+        return validate_python
+    if engine != "rust":
+        raise SessionReadError(
+            "unsupported MCAP schema engine; expected python or rust"
+        )
+    try:
+        module = import_module("jsonschema_rs")
+    except ImportError as error:
+        raise SessionReadError(
+            "Rust MCAP validation requires requirements-autonomy-rust.txt"
+        ) from error
+    rust_validator = module.Draft202012Validator(
+        schema, validate_formats=False, retriever=_reject_external_schema
+    )
+
+    def validate_rust(payload: dict[str, JsonValue]) -> SchemaIssue | None:
+        issues = (
+            (tuple(map(str, error.instance_path)), str(error.message))
+            for error in rust_validator.iter_errors(payload)
+        )
+        return min(issues, key=lambda issue: issue[0], default=None)
+
+    return validate_rust
 
 
 class _SequentialBufferedReader(BufferedReader):
@@ -77,8 +123,9 @@ class SessionReader:
         last_log_time_ns = -1
         last_sequence = -1
         validated_schema_ids: set[int] = set()
+        engine = os.environ.get("QVET_MCAP_SCHEMA_ENGINE", "python")
         validators = {
-            topic: Draft202012Validator(definition.schema_document)
+            topic: _channel_validator(definition.schema_document, engine)
             for topic, definition in CHANNEL_BY_TOPIC.items()
         }
         with self.path.open("rb") as header_stream:
@@ -89,9 +136,7 @@ class SessionReader:
             )
         with _SequentialBufferedReader(FileIO(self.path, "r")) as stream:
             reader = make_reader(stream, validate_crcs=True)
-            for schema, channel, message in reader.iter_messages(
-                log_time_order=False
-            ):
+            for schema, channel, message in reader.iter_messages(log_time_order=False):
                 definition = CHANNEL_BY_TOPIC.get(channel.topic)
                 if definition is None:
                     raise SessionReadError(
@@ -103,7 +148,10 @@ class SessionReader:
                         "schema mismatch for "
                         f"{channel.topic}: expected {definition.schema_name}, got {actual}"
                     )
-                if channel.message_encoding != "json" or schema.encoding != "jsonschema":
+                if (
+                    channel.message_encoding != "json"
+                    or schema.encoding != "jsonschema"
+                ):
                     raise SessionReadError(
                         f"schema mismatch: {channel.topic} must use JSON and JSON Schema"
                     )
@@ -129,15 +177,13 @@ class SessionReader:
                     raise SessionReadError(
                         f"schema mismatch: {channel.topic} payload must be an object"
                     )
-                errors = sorted(
-                    validators[channel.topic].iter_errors(payload),
-                    key=lambda error: tuple(str(part) for part in error.path),
-                )
-                if errors:
-                    location = ".".join(str(part) for part in errors[0].path)
+                issue = validators[channel.topic](payload)
+                if issue is not None:
+                    error_path, message_text = issue
+                    location = ".".join(error_path)
                     raise SessionReadError(
                         f"schema mismatch for {channel.topic} at {location or '<root>'}: "
-                        f"{errors[0].message}"
+                        f"{message_text}"
                     )
                 canonical_data = canonical_json(payload).encode("utf-8")
                 if message.data != canonical_data:

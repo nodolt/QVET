@@ -4,18 +4,48 @@ import base64
 import hashlib
 import json
 import math
+import os
 import subprocess
 import sys
 import tempfile
 import unittest
+from importlib.util import find_spec
 from pathlib import Path
+from unittest.mock import patch
 
 from qvet_autonomy.ingest.pipeline import events_to_observation_chunks
 from qvet_autonomy.replay.fixture import generate_deterministic_fixture
-from qvet_autonomy.replay.session_reader import SessionReadError, SessionReader
+from qvet_autonomy.replay.session_reader import SessionReader, SessionReadError
 
 
 class McapReplayTests(unittest.TestCase):
+    def test_unsupported_schema_engine_fails_closed(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            capture = Path(directory) / "fixture.mcap"
+            generate_deterministic_fixture(capture, duration_s=0.5)
+            with (
+                patch.dict(os.environ, {"QVET_MCAP_SCHEMA_ENGINE": "unsupported"}),
+                self.assertRaisesRegex(
+                    SessionReadError, "unsupported MCAP schema engine"
+                ),
+            ):
+                tuple(SessionReader(capture).iter_events())
+
+    @unittest.skipUnless(find_spec("jsonschema_rs"), "requires the opt-in Rust wheel")
+    def test_rust_engine_preserves_replay_bytes_and_rejects_corruption(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            capture = Path(directory) / "fixture.mcap"
+            generate_deterministic_fixture(capture, duration_s=1.0)
+            with patch.dict(os.environ, {"QVET_MCAP_SCHEMA_ENGINE": "python"}):
+                expected = tuple(SessionReader(capture).iter_events())
+            with patch.dict(os.environ, {"QVET_MCAP_SCHEMA_ENGINE": "rust"}):
+                self.assertEqual(tuple(SessionReader(capture).iter_events()), expected)
+                damaged = bytearray(capture.read_bytes())
+                damaged[len(damaged) // 2] ^= 0xFF
+                capture.write_bytes(damaged)
+                with self.assertRaises(SessionReadError):
+                    tuple(SessionReader(capture).iter_events())
+
     def test_same_seed_produces_byte_identical_capture(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             first = Path(directory) / "first.mcap"
@@ -26,12 +56,12 @@ class McapReplayTests(unittest.TestCase):
 
             self.assertEqual(first.read_bytes(), second.read_bytes())
 
-    def test_round_trip_recovers_timestamp_order_and_builds_lineage_chunks(self) -> None:
+    def test_round_trip_recovers_timestamp_order_and_builds_lineage_chunks(
+        self,
+    ) -> None:
         with tempfile.TemporaryDirectory() as directory:
             capture = Path(directory) / "session.mcap"
-            generated = generate_deterministic_fixture(
-                capture, duration_s=1.0, seed=7
-            )
+            generated = generate_deterministic_fixture(capture, duration_s=1.0, seed=7)
 
             reader = SessionReader(capture)
             events = tuple(reader.iter_events())
@@ -68,7 +98,9 @@ class McapReplayTests(unittest.TestCase):
             self.assertEqual(chunks[-1].sequence_end, events[-1].sequence)
             for chunk in chunks:
                 payload = base64.b64decode(chunk.payload_base64, validate=True)
-                self.assertEqual(hashlib.sha256(payload).hexdigest(), chunk.checksum_sha256)
+                self.assertEqual(
+                    hashlib.sha256(payload).hexdigest(), chunk.checksum_sha256
+                )
                 self.assertEqual(chunk.uncompressed_size_bytes, len(payload))
 
     def test_capture_pose_velocity_is_the_derivative_of_position(self) -> None:
@@ -84,15 +116,13 @@ class McapReplayTests(unittest.TestCase):
                 before = pose_events[index - 1].payload
                 current = pose_events[index].payload
                 after = pose_events[index + 1].payload
-                elapsed_s = (
-                    after["utc_ns"] - before["utc_ns"]
-                ) / 1_000_000_000.0
-                latitude_m = (
-                    after["lat_deg"] - before["lat_deg"]
-                ) * 111_320.0
+                elapsed_s = (after["utc_ns"] - before["utc_ns"]) / 1_000_000_000.0
+                latitude_m = (after["lat_deg"] - before["lat_deg"]) * 111_320.0
                 longitude_m = (
-                    after["lon_deg"] - before["lon_deg"]
-                ) * 111_320.0 * math.cos(math.radians(41.7151))
+                    (after["lon_deg"] - before["lon_deg"])
+                    * 111_320.0
+                    * math.cos(math.radians(41.7151))
+                )
                 velocity = current["velocity_enu_mps"]
                 self.assertAlmostEqual(longitude_m / elapsed_s, velocity[0], delta=0.01)
                 self.assertAlmostEqual(latitude_m / elapsed_s, velocity[1], delta=0.01)
