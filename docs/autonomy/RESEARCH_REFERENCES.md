@@ -60,6 +60,14 @@ In one local run the harness fetched 21,454,946 bytes. Both calibration files ha
 
 Fit reciprocal overlap was 45.1%. The evaluation took 5.84 seconds after data preparation and peaked at 23.5 MB of traced allocations for the run, not process RSS. The 1.9% median improvement missed the 10% gate, so WorldGraph retains pose-only updates by default. This measures residual agreement on separate sweeps from two visits to one location rather than ground-truth localization error or held-out-city generalization. Compare a native GICP candidate on independent segments with pose perturbations, false associations and external reference measurements before adopting repeat-visit correction.
 
+## Rust-backed MCAP validation
+
+A profile of the 10-second canonical capture attributed 6.38 of 9.25 profiled WorldGraph build seconds to per-message JSON Schema validation. A separate warm benchmark on Windows used Python 3.12.14, `jsonschema` 4.26.0 and [jsonschema-rs](https://pypi.org/project/jsonschema-rs/0.64.1/) 0.64.1. Both engines read the same MCAP, verify framing, CRC, embedded schemas and ordered messages, and emit equivalent canonical WorldGraph output. The pilot matched 191 schema acceptance decisions on valid and altered messages.
+
+Over 12 measured builds per engine, the Python and Rust-backed paths took 1,304 ms and 443 ms at the median, with 1,761 ms and 912 ms observed p95. The candidate passed the predeclared 25% end-to-end improvement gate. The sample set does not characterize production tail latency, memory growth, HTTP throughput, or long-running worker contention.
+
+Install `requirements-autonomy-rust.txt` and set `QVET_MCAP_SCHEMA_ENGINE=rust` to opt into Rust validation. The default remains Python. Unknown engine values, missing libraries and external schema retrieval fail closed. Reproduce with `python -m tests.autonomy.bench_mcap_validation`. The FastAPI control plane and SQLite ownership boundary stay unchanged; revisit a Rust service only if an equivalent authenticated HTTP benchmark shows a persistent service bottleneck.
+
 ## URLs
 
 Run `python -m tests.autonomy.bench_world_coverage` to compare eager decoding with SQL-side pagination over the same synthetic extent matches. The benchmark uses 1,000 persisted tiles, 250 entitlements, a 20-item page, and seven batches of ten queries per plan. It verifies that each plan returns the same page and count before timing. It measures store reads, not service or fleet throughput.
