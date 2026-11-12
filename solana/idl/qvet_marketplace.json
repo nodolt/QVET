@@ -1,0 +1,686 @@
+{
+  "address": "E6ehHatZJdKX1HiyEpSDxqcRYpPW8ixH7zCauw4QVmBR",
+  "metadata": {
+    "name": "qvet_marketplace",
+    "version": "0.1.0",
+    "spec": "0.1.0",
+    "description": "QVET Autonomy stablecoin campaign escrow and reward settlement"
+  },
+  "instructions": [
+    {
+      "name": "cancel_or_reclaim_campaign",
+      "discriminator": [237, 87, 186, 52, 132, 155, 190, 180],
+      "accounts": [
+        {
+          "name": "marketplace_config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  109, 97, 114, 107, 101, 116, 112, 108, 97, 99, 101, 95, 99,
+                  111, 110, 102, 105, 103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "campaign",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [99, 97, 109, 112, 97, 105, 103, 110]
+              },
+              {
+                "kind": "account",
+                "path": "campaign.sponsor",
+                "account": "Campaign"
+              },
+              {
+                "kind": "account",
+                "path": "campaign.campaign_id",
+                "account": "Campaign"
+              }
+            ]
+          }
+        },
+        {
+          "name": "campaign_vault",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "account",
+                "path": "campaign"
+              },
+              {
+                "kind": "const",
+                "value": [
+                  6, 221, 246, 225, 215, 101, 161, 147, 217, 203, 225, 70, 206,
+                  235, 121, 172, 28, 180, 133, 237, 95, 91, 55, 145, 58, 140,
+                  245, 133, 126, 255, 0, 169
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "mint"
+              }
+            ],
+            "program": {
+              "kind": "const",
+              "value": [
+                140, 151, 37, 143, 78, 36, 137, 241, 187, 61, 16, 41, 20, 142,
+                13, 131, 11, 90, 19, 153, 218, 255, 16, 132, 4, 142, 123, 216,
+                219, 233, 248, 89
+              ]
+            }
+          }
+        },
+        {
+          "name": "mint",
+          "relations": ["campaign"]
+        },
+        {
+          "name": "sponsor_token_account",
+          "writable": true
+        },
+        {
+          "name": "sponsor",
+          "writable": true,
+          "signer": true,
+          "relations": ["campaign"]
+        },
+        {
+          "name": "token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "create_campaign",
+      "discriminator": [111, 131, 187, 98, 160, 193, 114, 244],
+      "accounts": [
+        {
+          "name": "marketplace_config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  109, 97, 114, 107, 101, 116, 112, 108, 97, 99, 101, 95, 99,
+                  111, 110, 102, 105, 103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "campaign",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [99, 97, 109, 112, 97, 105, 103, 110]
+              },
+              {
+                "kind": "account",
+                "path": "sponsor"
+              },
+              {
+                "kind": "arg",
+                "path": "campaign_id"
+              }
+            ]
+          }
+        },
+        {
+          "name": "campaign_vault",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "account",
+                "path": "campaign"
+              },
+              {
+                "kind": "const",
+                "value": [
+                  6, 221, 246, 225, 215, 101, 161, 147, 217, 203, 225, 70, 206,
+                  235, 121, 172, 28, 180, 133, 237, 95, 91, 55, 145, 58, 140,
+                  245, 133, 126, 255, 0, 169
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "mint"
+              }
+            ],
+            "program": {
+              "kind": "const",
+              "value": [
+                140, 151, 37, 143, 78, 36, 137, 241, 187, 61, 16, 41, 20, 142,
+                13, 131, 11, 90, 19, 153, 218, 255, 16, 132, 4, 142, 123, 216,
+                219, 233, 248, 89
+              ]
+            }
+          }
+        },
+        {
+          "name": "mint"
+        },
+        {
+          "name": "sponsor_token_account",
+          "writable": true
+        },
+        {
+          "name": "sponsor",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        },
+        {
+          "name": "associated_token_program",
+          "address": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "campaign_id",
+          "type": "string"
+        },
+        {
+          "name": "budget_atomic",
+          "type": "u64"
+        },
+        {
+          "name": "max_bounty_atomic",
+          "type": "u64"
+        },
+        {
+          "name": "duration_seconds",
+          "type": "i64"
+        }
+      ]
+    },
+    {
+      "name": "initialize_marketplace",
+      "discriminator": [47, 81, 64, 0, 96, 56, 105, 7],
+      "accounts": [
+        {
+          "name": "marketplace_config",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  109, 97, 114, 107, 101, 116, 112, 108, 97, 99, 101, 95, 99,
+                  111, 110, 102, 105, 103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "admin",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "settlement_authority"
+        },
+        {
+          "name": "allowed_mint"
+        },
+        {
+          "name": "treasury"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "fee_bps",
+          "type": "u16"
+        }
+      ]
+    },
+    {
+      "name": "settle_reward",
+      "discriminator": [199, 79, 145, 49, 213, 101, 70, 251],
+      "accounts": [
+        {
+          "name": "marketplace_config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  109, 97, 114, 107, 101, 116, 112, 108, 97, 99, 101, 95, 99,
+                  111, 110, 102, 105, 103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "campaign",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [99, 97, 109, 112, 97, 105, 103, 110]
+              },
+              {
+                "kind": "account",
+                "path": "campaign.sponsor",
+                "account": "Campaign"
+              },
+              {
+                "kind": "account",
+                "path": "campaign.campaign_id",
+                "account": "Campaign"
+              }
+            ]
+          }
+        },
+        {
+          "name": "campaign_vault",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "account",
+                "path": "campaign"
+              },
+              {
+                "kind": "const",
+                "value": [
+                  6, 221, 246, 225, 215, 101, 161, 147, 217, 203, 225, 70, 206,
+                  235, 121, 172, 28, 180, 133, 237, 95, 91, 55, 145, 58, 140,
+                  245, 133, 126, 255, 0, 169
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "mint"
+              }
+            ],
+            "program": {
+              "kind": "const",
+              "value": [
+                140, 151, 37, 143, 78, 36, 137, 241, 187, 61, 16, 41, 20, 142,
+                13, 131, 11, 90, 19, 153, 218, 255, 16, 132, 4, 142, 123, 216,
+                219, 233, 248, 89
+              ]
+            }
+          }
+        },
+        {
+          "name": "mint",
+          "relations": ["campaign"]
+        },
+        {
+          "name": "contributor"
+        },
+        {
+          "name": "contributor_token_account",
+          "writable": true
+        },
+        {
+          "name": "treasury_token_account",
+          "writable": true
+        },
+        {
+          "name": "reward_claim",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [99, 108, 97, 105, 109]
+              },
+              {
+                "kind": "account",
+                "path": "campaign"
+              },
+              {
+                "kind": "arg",
+                "path": "quote_id"
+              }
+            ]
+          }
+        },
+        {
+          "name": "settlement_authority",
+          "writable": true,
+          "signer": true,
+          "relations": ["marketplace_config"]
+        },
+        {
+          "name": "token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "quote_id",
+          "type": "string"
+        },
+        {
+          "name": "amount_atomic",
+          "type": "u64"
+        },
+        {
+          "name": "expires_at",
+          "type": "i64"
+        }
+      ]
+    }
+  ],
+  "accounts": [
+    {
+      "name": "Campaign",
+      "discriminator": [50, 40, 49, 11, 157, 220, 229, 192]
+    },
+    {
+      "name": "MarketplaceConfig",
+      "discriminator": [169, 22, 247, 131, 182, 200, 81, 124]
+    },
+    {
+      "name": "RewardClaim",
+      "discriminator": [194, 80, 130, 80, 113, 62, 2, 91]
+    }
+  ],
+  "events": [
+    {
+      "name": "RewardSettled",
+      "discriminator": [21, 47, 221, 87, 142, 120, 209, 169]
+    }
+  ],
+  "errors": [
+    {
+      "code": 6000,
+      "name": "FeeTooHigh",
+      "msg": "Marketplace fee exceeds the configured hard cap"
+    },
+    {
+      "code": 6001,
+      "name": "InvalidAuthority",
+      "msg": "Settlement authority is invalid"
+    },
+    {
+      "code": 6002,
+      "name": "InvalidTreasury",
+      "msg": "Treasury address is invalid"
+    },
+    {
+      "code": 6003,
+      "name": "InvalidMintDecimals",
+      "msg": "Stablecoin mint must use six decimals"
+    },
+    {
+      "code": 6004,
+      "name": "MarketplacePaused",
+      "msg": "Marketplace settlement is paused"
+    },
+    {
+      "code": 6005,
+      "name": "InvalidIdentifier",
+      "msg": "Identifier must contain between 1 and 32 UTF-8 bytes"
+    },
+    {
+      "code": 6006,
+      "name": "InvalidAmount",
+      "msg": "Atomic token amount must be positive"
+    },
+    {
+      "code": 6007,
+      "name": "InvalidBountyCap",
+      "msg": "Maximum bounty must be positive and no greater than campaign budget"
+    },
+    {
+      "code": 6008,
+      "name": "InvalidDuration",
+      "msg": "Campaign duration must be positive"
+    },
+    {
+      "code": 6009,
+      "name": "ArithmeticOverflow",
+      "msg": "Integer arithmetic overflow"
+    },
+    {
+      "code": 6010,
+      "name": "CampaignNotActive",
+      "msg": "Campaign is not active"
+    },
+    {
+      "code": 6011,
+      "name": "CampaignExpired",
+      "msg": "Campaign has expired"
+    },
+    {
+      "code": 6012,
+      "name": "QuoteExpired",
+      "msg": "Reward quote has expired"
+    },
+    {
+      "code": 6013,
+      "name": "BountyCapExceeded",
+      "msg": "Reward amount exceeds campaign maximum bounty"
+    },
+    {
+      "code": 6014,
+      "name": "InsufficientCampaignBudget",
+      "msg": "Reward amount exceeds remaining campaign budget"
+    },
+    {
+      "code": 6015,
+      "name": "UnauthorizedSettlementAuthority",
+      "msg": "Settlement authority did not authorize this reward"
+    },
+    {
+      "code": 6016,
+      "name": "InvalidMint",
+      "msg": "Campaign mint does not match the allowed stablecoin mint"
+    },
+    {
+      "code": 6017,
+      "name": "InvalidVault",
+      "msg": "Campaign vault does not match campaign state"
+    },
+    {
+      "code": 6018,
+      "name": "UnauthorizedSponsor",
+      "msg": "Only the campaign sponsor may reclaim funds"
+    },
+    {
+      "code": 6019,
+      "name": "CampaignNotExpired",
+      "msg": "Campaign has not expired"
+    }
+  ],
+  "types": [
+    {
+      "name": "Campaign",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "sponsor",
+            "type": "pubkey"
+          },
+          {
+            "name": "mint",
+            "type": "pubkey"
+          },
+          {
+            "name": "vault",
+            "type": "pubkey"
+          },
+          {
+            "name": "budget_atomic",
+            "type": "u64"
+          },
+          {
+            "name": "remaining_budget_atomic",
+            "type": "u64"
+          },
+          {
+            "name": "max_bounty_atomic",
+            "type": "u64"
+          },
+          {
+            "name": "expires_at",
+            "type": "i64"
+          },
+          {
+            "name": "status",
+            "type": {
+              "defined": {
+                "name": "CampaignStatus"
+              }
+            }
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          },
+          {
+            "name": "campaign_id",
+            "type": "string"
+          }
+        ]
+      }
+    },
+    {
+      "name": "CampaignStatus",
+      "type": {
+        "kind": "enum",
+        "variants": [
+          {
+            "name": "Active"
+          },
+          {
+            "name": "Reclaimed"
+          }
+        ]
+      }
+    },
+    {
+      "name": "MarketplaceConfig",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "admin",
+            "type": "pubkey"
+          },
+          {
+            "name": "settlement_authority",
+            "type": "pubkey"
+          },
+          {
+            "name": "allowed_mint",
+            "type": "pubkey"
+          },
+          {
+            "name": "treasury",
+            "type": "pubkey"
+          },
+          {
+            "name": "fee_bps",
+            "type": "u16"
+          },
+          {
+            "name": "is_paused",
+            "type": "bool"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "RewardClaim",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "contributor",
+            "type": "pubkey"
+          },
+          {
+            "name": "amount_atomic",
+            "type": "u64"
+          },
+          {
+            "name": "settled_at",
+            "type": "i64"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          },
+          {
+            "name": "quote_id",
+            "type": "string"
+          }
+        ]
+      }
+    },
+    {
+      "name": "RewardSettled",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "quote_id",
+            "type": "string"
+          },
+          {
+            "name": "campaign_id",
+            "type": "string"
+          },
+          {
+            "name": "contributor",
+            "type": "pubkey"
+          },
+          {
+            "name": "amount_atomic",
+            "type": "u64"
+          },
+          {
+            "name": "contributor_amount_atomic",
+            "type": "u64"
+          },
+          {
+            "name": "fee_atomic",
+            "type": "u64"
+          }
+        ]
+      }
+    }
+  ]
+}

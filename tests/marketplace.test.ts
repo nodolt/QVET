@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { describe, it } from "node:test";
 
-import { address, generateKeyPairSigner } from "@solana/kit";
+import { address, generateKeyPairSigner, getAddressEncoder } from "@solana/kit";
+import { decodeCampaign } from "../lib/solana/marketplace/campaign-account.ts";
 
 import {
   AUTONOMY_CHUNK_IDS,
@@ -37,6 +39,39 @@ const treasury = address("Vote111111111111111111111111111111111111111");
 const usdcMint = address("4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU");
 
 describe("QVET Autonomy marketplace", () => {
+  it("decodes the Anchor campaign layout before the trailing string", () => {
+    const bytes = Buffer.alloc(174);
+    createHash("sha256")
+      .update("account:Campaign")
+      .digest()
+      .copy(bytes, 0, 0, 8);
+    const accounts = getAddressEncoder();
+    bytes.set(accounts.encode(sponsor), 8);
+    bytes.set(accounts.encode(usdcMint), 40);
+    bytes.set(accounts.encode(treasury), 72);
+    bytes.writeBigUInt64LE(BigInt(50_000_000), 104);
+    bytes.writeBigUInt64LE(BigInt(47_500_000), 112);
+    bytes.writeBigUInt64LE(BigInt(2_500_000), 120);
+    bytes.writeBigInt64LE(BigInt(1_800_000_010), 128);
+    bytes[137] = 254;
+    bytes.writeUInt32LE(10, 138);
+    bytes.write("campaign-a", 142, "utf8");
+    assert.deepEqual(decodeCampaign(bytes), {
+      sponsor,
+      mint: usdcMint,
+      vault: treasury,
+      campaignId: "campaign-a",
+      budgetAtomic: BigInt(50_000_000),
+      remainingBudgetAtomic: BigInt(47_500_000),
+      maxBountyAtomic: BigInt(2_500_000),
+      expiresAtUnixSeconds: BigInt(1_800_000_010),
+      status: "active",
+      bump: 254,
+    });
+    assert.throws(() => decodeCampaign(bytes.subarray(0, 145)), /length/u);
+    bytes[136] = 2;
+    assert.throws(() => decodeCampaign(bytes), /status/u);
+  });
   it("uses the dedicated marketplace program identity", () => {
     const cluster = new MarketplaceMockCluster(usdcMint);
     assert.equal(
