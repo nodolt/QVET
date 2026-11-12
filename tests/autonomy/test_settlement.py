@@ -12,7 +12,6 @@ from jsonschema import Draft202012Validator
 from qvet_autonomy.contracts.reward_quote import RewardQuoteV1
 from qvet_autonomy.rewards.quoter import write_reward_quote
 
-
 ROOT = Path(__file__).resolve().parents[2]
 RECEIPT_SCHEMA = ROOT / "schemas" / "autonomy" / "qvet.settlement_receipt.v1.json"
 
@@ -42,7 +41,14 @@ class SettlementCliTests(unittest.TestCase):
             write_reward_quote(quote, quote_path)
 
             first = self._settle(quote_path, first_path)
-            second = self._settle(quote_path, second_path)
+            second = self._settle(
+                quote_path,
+                second_path,
+                "--keypair",
+                "offline-settlement-authority.json",
+                "--rpc",
+                "mock://localnet",
+            )
 
             self.assertEqual(first.returncode, 0, first.stderr)
             self.assertEqual(second.returncode, 0, second.stderr)
@@ -56,9 +62,14 @@ class SettlementCliTests(unittest.TestCase):
             self.assertGreaterEqual(len(first_payload["transaction_signature"]), 80)
             schema = json.loads(RECEIPT_SCHEMA.read_text(encoding="utf-8"))
             Draft202012Validator(schema).validate(first_payload)
+            rejected = self._settle(
+                quote_path, root / "rejected.json", "--rpc", "https://example.invalid"
+            )
+            self.assertNotEqual(rejected.returncode, 0)
+            self.assertFalse((root / "rejected.json").exists())
 
     def _settle(
-        self, quote_path: Path, output_path: Path
+        self, quote_path: Path, output_path: Path, *options: str
     ) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
             [
@@ -70,10 +81,7 @@ class SettlementCliTests(unittest.TestCase):
                 str(quote_path),
                 "--campaign-id",
                 "campaign-001",
-                "--keypair",
-                "offline-settlement-authority.json",
-                "--rpc",
-                "mock://localnet",
+                *options,
                 "--mock",
                 "--output",
                 str(output_path),

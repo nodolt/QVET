@@ -10,7 +10,6 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from qvet_autonomy import __version__
-from qvet_autonomy.contracts._base import canonical_json
 from qvet_autonomy.adapters.geojson_export import (
     load_world_tile,
     world_tile_to_geojson,
@@ -22,13 +21,14 @@ from qvet_autonomy.behavior.extractor import (
     extract_behavior,
     write_behavior_extraction,
 )
+from qvet_autonomy.contracts._base import canonical_json
 from qvet_autonomy.demo.bundle import build_demo_bundle, write_demo_bundle
 from qvet_autonomy.freshness.decay import (
     DEFAULT_HALF_LIFE_SECONDS,
     freshness_gain,
 )
-from qvet_autonomy.ingest.pipeline import events_to_observation_chunks
 from qvet_autonomy.ingest.boreas import ingest_boreas_session
+from qvet_autonomy.ingest.pipeline import events_to_observation_chunks
 from qvet_autonomy.missions.manager import (
     generate_mapping_mission,
     load_mapping_mission,
@@ -45,11 +45,6 @@ from qvet_autonomy.rewards.settlement import (
     create_mock_settlement_receipt,
     write_settlement_receipt,
 )
-from qvet_autonomy.world.tile_builder import (
-    build_world_tile,
-    world_tile_summary,
-    write_world_tile,
-)
 from qvet_autonomy.workflow import (
     AutonomyWorkflowStore,
     HttpSolanaRpcTransport,
@@ -57,6 +52,11 @@ from qvet_autonomy.workflow import (
     SettlementReconciler,
     run_deterministic_workflow,
     write_workflow_execution,
+)
+from qvet_autonomy.world.tile_builder import (
+    build_world_tile,
+    world_tile_summary,
+    write_world_tile,
 )
 
 SCHEMA_VERSIONS = (
@@ -97,9 +97,7 @@ def build_parser() -> argparse.ArgumentParser:
         "replay", help="Validate and summarize a QVET MCAP session"
     )
     replay.add_argument("--input", required=True, help="Source .mcap path")
-    replay.add_argument(
-        "--json", action="store_true", help="Emit the summary as JSON"
-    )
+    replay.add_argument("--json", action="store_true", help="Emit the summary as JSON")
     ingest_boreas_parser = subcommands.add_parser(
         "ingest-boreas",
         help="Convert a Boreas radar and Applanix sequence into QVET MCAP",
@@ -168,12 +166,8 @@ def build_parser() -> argparse.ArgumentParser:
         "--valid-until-ns", type=int, default=SAMPLE_MISSION_VALID_UNTIL_NS
     )
     dispatch_mission.add_argument("--minimum-quality", type=float, default=0.8)
-    dispatch_mission.add_argument(
-        "--budget-atomic", type=int, default=50_000_000
-    )
-    dispatch_mission.add_argument(
-        "--max-bounty-atomic", type=int, default=2_500_000
-    )
+    dispatch_mission.add_argument("--budget-atomic", type=int, default=50_000_000)
+    dispatch_mission.add_argument("--max-bounty-atomic", type=int, default=2_500_000)
     dispatch_mission.add_argument(
         "--json", action="store_true", help="Emit the mission as JSON"
     )
@@ -203,16 +197,22 @@ def build_parser() -> argparse.ArgumentParser:
     settle_reward_parser = subcommands.add_parser(
         "settle-reward", help="Settle an approved reward quote through Solana"
     )
-    settle_reward_parser.add_argument("--quote", required=True, help="Reward quote JSON")
+    settle_reward_parser.add_argument(
+        "--quote", required=True, help="Reward quote JSON"
+    )
     settle_reward_parser.add_argument(
         "--campaign-id",
         required=True,
         help="Campaign identifier that owns the reward quote",
     )
     settle_reward_parser.add_argument(
-        "--keypair", required=True, help="Settlement authority keypair path"
+        "--keypair",
+        default="offline-settlement-authority.json",
+        help="Legacy mock identity label; no file is read",
     )
-    settle_reward_parser.add_argument("--rpc", required=True, help="Solana RPC URL")
+    settle_reward_parser.add_argument(
+        "--rpc", default="mock://localnet", help="Mock network identity"
+    )
     settle_reward_parser.add_argument(
         "--mock", action="store_true", help="Use deterministic local settlement"
     )
@@ -522,9 +522,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 quality_score=tile.confidence,
                 freshness_multiplier=freshness_multiplier,
                 base_bounty_atomic=(
-                    mission.max_bounty_atomic
-                    if base_bounty is None
-                    else base_bounty
+                    mission.max_bounty_atomic if base_bounty is None else base_bounty
                 ),
                 created_at_ns=current_time_ns,
             )
@@ -560,7 +558,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         rpc_url = _string_argument(args, "rpc")
         output_path = _string_argument(args, "output")
         if not bool(getattr(args, "mock", False)):
-            parser.error("settle-reward requires --mock for local deterministic execution")
+            parser.error(
+                "settle-reward requires --mock for local deterministic execution"
+            )
         try:
             quote = load_reward_quote(quote_path)
             receipt = create_mock_settlement_receipt(
@@ -634,7 +634,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         session = bundle["session_metadata"]
         target = bundle["target_h3_cell"]
         reward = bundle["mission_and_reward"]
-        if not isinstance(session, dict) or not isinstance(target, dict) or not isinstance(reward, dict):
+        if (
+            not isinstance(session, dict)
+            or not isinstance(target, dict)
+            or not isinstance(reward, dict)
+        ):
             raise RuntimeError("demo bundle summary fields must be objects")
         print(
             json.dumps(
@@ -684,9 +688,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         batch_size = _integer_argument(args, "batch_size")
         rpc_timeout_seconds = _float_argument(args, "rpc_timeout_seconds")
         try:
-            rpc = HttpSolanaRpcTransport(
-                rpc_url, timeout_seconds=rpc_timeout_seconds
-            )
+            rpc = HttpSolanaRpcTransport(rpc_url, timeout_seconds=rpc_timeout_seconds)
             with AutonomyWorkflowStore(state_path) as store:
                 result = SettlementReconciler(
                     store=store,
@@ -733,9 +735,7 @@ def _integer_argument(namespace: argparse.Namespace, name: str) -> int:
     return value
 
 
-def _optional_integer_argument(
-    namespace: argparse.Namespace, name: str
-) -> int | None:
+def _optional_integer_argument(namespace: argparse.Namespace, name: str) -> int | None:
     value = getattr(namespace, name, None)
     if value is None:
         return None
@@ -744,9 +744,7 @@ def _optional_integer_argument(
     return value
 
 
-def _string_list_argument(
-    namespace: argparse.Namespace, name: str
-) -> tuple[str, ...]:
+def _string_list_argument(namespace: argparse.Namespace, name: str) -> tuple[str, ...]:
     value = getattr(namespace, name, None)
     if value is None:
         return ()

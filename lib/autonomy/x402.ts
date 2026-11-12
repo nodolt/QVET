@@ -149,6 +149,10 @@ export class SignatureReplayCache {
 
 const routeReplayCache = new SignatureReplayCache();
 
+export function getFixtureX402Config(): X402Config {
+  return getX402Config({ QVET_X402_MODE: "mock" });
+}
+
 export function getX402Config(
   environment: X402Environment = process.env,
 ): X402Config {

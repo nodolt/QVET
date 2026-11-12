@@ -2,7 +2,7 @@ import { WORLD_TILE } from "@/lib/autonomy/demo-data";
 import {
   createPaymentRequired,
   encodeX402Header,
-  getX402Config,
+  getFixtureX402Config,
   verifyAndSettleX402Payment,
   X402PaymentError,
   type X402PaymentRequired,
@@ -30,9 +30,9 @@ export async function GET(
   }
 
   let requirement: X402PaymentRequired;
-  let config: ReturnType<typeof getX402Config>;
+  let config: ReturnType<typeof getFixtureX402Config>;
   try {
-    config = getX402Config();
+    config = getFixtureX402Config();
     requirement = createPaymentRequired(request.url, tileId, config);
   } catch {
     return Response.json(
