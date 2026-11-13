@@ -4,9 +4,19 @@ import {
   spawnSync,
   type ChildProcessWithoutNullStreams,
 } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import {
+  constants,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { createServer } from "node:net";
+import { homedir, tmpdir } from "node:os";
 import path from "node:path";
+import { parseArgs } from "node:util";
 
 import {
   AccountRole,
@@ -46,10 +56,13 @@ import {
   dispatchMarketplaceSettlement,
   prepareMarketplaceSettlement,
 } from "../../lib/solana/marketplace/live-client.ts";
+import { decodeCampaign } from "../../lib/solana/marketplace/campaign-account.ts";
 
 const RPC_URL = "http://127.0.0.1:8899";
 const LOCAL_RPC_URL = devnet(RPC_URL);
 const WSL_DISTRO = process.env.QVET_WSL_DISTRO ?? "Ubuntu";
+const USE_WSL = process.platform === "win32";
+let wslToolPath: string | undefined;
 const CAMPAIGN_ID = "local-mission-001";
 const CAMPAIGN_BUDGET_ATOMIC = BigInt(10_000_000);
 const MAX_BOUNTY_ATOMIC = BigInt(2_500_000);
@@ -64,7 +77,7 @@ const addressEncoder = getAddressEncoder();
 
 type LocalInstruction = Instruction & InstructionWithSigners;
 type LocalRpc = ReturnType<typeof createLocalRpc>;
-type WslPaths = Readonly<{
+type ValidatorPaths = Readonly<{
   repository: string;
   sbfOutputDirectory: string;
   sbfProgram: string;
@@ -77,10 +90,22 @@ function createLocalRpc() {
 }
 
 async function main(): Promise<void> {
-  const paths = resolveWslPaths();
+  const { values } = parseArgs({
+    options: { "evidence-dir": { type: "string" } },
+  });
+  const started = performance.now();
+  const paths = resolveValidatorPaths();
   buildMarketplaceProgram(paths);
-  const ledgerPath = `/tmp/qvet-marketplace-validator-${process.pid}`;
-  assert.match(ledgerPath, /^\/tmp\/qvet-marketplace-validator-\d+$/u);
+  const built = performance.now();
+  await assertRpcPortAvailable();
+  const ledgerPath = USE_WSL
+    ? runToolText("mktemp", ["-d", "/tmp/qvet-marketplace-validator.XXXXXXXX"])
+    : mkdtempSync(path.join(tmpdir(), "qvet-marketplace-validator."));
+  if (USE_WSL)
+    assert.match(
+      ledgerPath,
+      /^\/tmp\/qvet-marketplace-validator\.[a-zA-Z0-9]{8}$/u,
+    );
   const validator = startValidator(
     ledgerPath,
     paths.sbfProgram,
@@ -101,36 +126,80 @@ async function main(): Promise<void> {
     );
     try {
       const result = await runMarketplaceFlow(stateDirectory);
-      console.log(JSON.stringify(result, undefined, 2));
+      const evidence = JSON.stringify(
+        {
+          ...result,
+          launcher: USE_WSL ? "windows-wsl" : process.platform,
+          build_ms: Math.round(built - started),
+          total_ms: Math.round(performance.now() - started),
+        },
+        undefined,
+        2,
+      );
+      if (values["evidence-dir"]) {
+        const output = path.resolve(values["evidence-dir"]);
+        mkdirSync(output);
+        for (const name of ["corridor.geojson", "corridor-manifest.json"]) {
+          copyFileSync(
+            path.join(stateDirectory, name),
+            path.join(output, name),
+            constants.COPYFILE_EXCL,
+          );
+        }
+        writeFileSync(
+          path.join(output, "local-validator-evidence.json"),
+          evidence + "\n",
+          { flag: "wx" },
+        );
+      }
+      console.log(evidence);
     } finally {
       rmSync(stateDirectory, { recursive: true, force: true });
     }
   } finally {
-    stopValidator(validator, ledgerPath);
+    await stopValidator(validator, ledgerPath);
   }
 }
 
-function resolveWslPaths(): WslPaths {
-  const repository = windowsPathToWsl(process.cwd());
-  const home = runWslText(["bash", "-lc", 'printf "%s" "$HOME"']);
-  const solanaTestValidator = runWslText([
-    "bash",
-    "-lc",
-    "command -v solana-test-validator",
-  ]);
-  if (!repository.startsWith("/") || !home.startsWith("/")) {
-    throw new Error("WSL returned an invalid repository or home path");
+function resolveValidatorPaths(): ValidatorPaths {
+  const repository = USE_WSL ? windowsPathToWsl(process.cwd()) : process.cwd();
+  let home = homedir();
+  if (USE_WSL) {
+    const result = spawnSync(
+      "wsl",
+      ["-d", WSL_DISTRO, "--exec", "/usr/bin/printenv", "HOME"],
+      {
+        encoding: "utf8",
+        windowsHide: true,
+        timeout: 45_000,
+      },
+    );
+    if (result.status !== 0 || !result.stdout.trim()) {
+      throw new Error(
+        `Cannot resolve the WSL home directory: ${result.error?.message ?? result.stderr.trim()}`,
+      );
+    }
+    home = result.stdout.trim();
+    wslToolPath =
+      process.env.QVET_WSL_TOOL_PATH ??
+      [
+        `${home}/.local/share/solana/install/active_release/bin`,
+        `${home}/.cargo/bin`,
+        "/usr/local/bin",
+        "/usr/bin",
+        "/bin",
+      ].join(":");
   }
-  if (!solanaTestValidator.startsWith("/")) {
-    throw new Error("solana-test-validator was not found in WSL");
-  }
+  assert.ok(home.startsWith("/"), "Validator build requires a POSIX home");
+  runToolText("solana-test-validator", ["--version"]);
+  runToolText("cargo", ["build-sbf", "--version"]);
   const sbfOutputDirectory = `${home}/.cache/qvet-sbf-output`;
   return {
     repository,
     sbfOutputDirectory,
     sbfProgram: `${sbfOutputDirectory}/qvet_marketplace.so`,
     sbfTargetDirectory: `${home}/.cache/qvet-sbf-target`,
-    solanaTestValidator,
+    solanaTestValidator: "solana-test-validator",
   };
 }
 
@@ -152,51 +221,79 @@ function windowsPathToWsl(windowsPath: string): string {
   );
 }
 
-function runWslText(arguments_: readonly string[]): string {
-  const result = spawnSync("wsl", ["-d", WSL_DISTRO, "--", ...arguments_], {
+function commandFor(
+  executable: string,
+  args: readonly string[],
+): [string, string[]] {
+  return USE_WSL
+    ? [
+        "wsl",
+        [
+          "-d",
+          WSL_DISTRO,
+          "--exec",
+          "env",
+          `PATH=${wslToolPath}`,
+          executable,
+          ...args,
+        ],
+      ]
+    : [executable, [...args]];
+}
+
+function runToolText(
+  executable: string,
+  args: readonly string[],
+  timeout = USE_WSL ? 45_000 : 10_000,
+): string {
+  const [command, arguments_] = commandFor(executable, args);
+  const result = spawnSync(command, arguments_, {
     encoding: "utf8",
     stdio: "pipe",
     windowsHide: true,
+    timeout,
+    maxBuffer: 4 * 1024 * 1024,
   });
   if (result.status !== 0) {
-    throw new Error(`WSL command failed:\n${result.stdout}\n${result.stderr}`);
+    throw new Error(
+      `${executable} failed: ${result.error?.message ?? result.status}\n${result.stdout}\n${result.stderr}`,
+    );
   }
   return result.stdout.trim();
 }
 
-function buildMarketplaceProgram(paths: WslPaths): void {
-  const repository = quoteWslPath(paths.repository);
-  const outputDirectory = quoteWslPath(paths.sbfOutputDirectory);
-  const targetDirectory = quoteWslPath(paths.sbfTargetDirectory);
-  const buildScript = [
-    `cd ${repository}`,
-    `mkdir -p ${outputDirectory} ${targetDirectory}`,
+function buildMarketplaceProgram(paths: ValidatorPaths): void {
+  if (USE_WSL)
+    runToolText("mkdir", [
+      "-p",
+      "--",
+      paths.sbfOutputDirectory,
+      paths.sbfTargetDirectory,
+    ]);
+  else
+    for (const dir of [paths.sbfOutputDirectory, paths.sbfTargetDirectory])
+      mkdirSync(dir, { recursive: true });
+  runToolText(
+    "env",
     [
       "NO_DNA=1",
-      `CARGO_TARGET_DIR=${targetDirectory}`,
-      "cargo build-sbf",
-      "--manifest-path solana/programs/qvet_marketplace/Cargo.toml",
-      `--sbf-out-dir ${outputDirectory}`,
-      "--skip-tools-install --jobs 2 -- --locked",
-    ].join(" "),
-  ].join(" && ");
-  const result = spawnSync(
-    "wsl",
-    ["-d", WSL_DISTRO, "--", "bash", "-lc", buildScript],
-    { encoding: "utf8", stdio: "pipe", windowsHide: true },
+      `CARGO_TARGET_DIR=${paths.sbfTargetDirectory}`,
+      "cargo",
+      "build-sbf",
+      "--manifest-path",
+      `${paths.repository}/solana/programs/qvet_marketplace/Cargo.toml`,
+      "--sbf-out-dir",
+      paths.sbfOutputDirectory,
+      ...(process.env.QVET_SBF_BOOTSTRAP === "1"
+        ? []
+        : ["--skip-tools-install"]),
+      "--jobs",
+      "2",
+      "--",
+      "--locked",
+    ],
+    15 * 60_000,
   );
-  if (result.status !== 0) {
-    throw new Error(
-      `Marketplace SBF build failed:\n${result.stdout}\n${result.stderr}`,
-    );
-  }
-}
-
-function quoteWslPath(value: string): string {
-  if (!value.startsWith("/") || value.includes("\0") || value.includes("'")) {
-    throw new Error(`Unsafe WSL path: ${value}`);
-  }
-  return `'${value}'`;
 }
 
 function startValidator(
@@ -204,24 +301,30 @@ function startValidator(
   sbfProgram: string,
   solanaTestValidator: string,
 ): ChildProcessWithoutNullStreams {
-  return spawn(
-    "wsl",
-    [
-      "-d",
-      WSL_DISTRO,
-      "--",
-      solanaTestValidator,
-      "--reset",
-      "--ledger",
-      ledgerPath,
-      "--rpc-port",
-      "8899",
-      "--bpf-program",
-      QVET_MARKETPLACE_PROGRAM_ADDRESS,
-      sbfProgram,
-    ],
-    { stdio: "pipe", windowsHide: true },
-  );
+  const [command, args] = commandFor(solanaTestValidator, [
+    "--ledger",
+    ledgerPath,
+    "--bind-address",
+    "127.0.0.1",
+    "--rpc-port",
+    "8899",
+    "--bpf-program",
+    QVET_MARKETPLACE_PROGRAM_ADDRESS,
+    sbfProgram,
+  ]);
+  return spawn(command, args, { stdio: "pipe", windowsHide: true });
+}
+
+async function assertRpcPortAvailable(): Promise<void> {
+  await new Promise<void>((resolve, reject) => {
+    const probe = createServer();
+    probe.once("error", (error) =>
+      reject(new Error("Local RPC port 8899 must be free", { cause: error })),
+    );
+    probe.listen(8899, "127.0.0.1", () =>
+      probe.close((error) => (error ? reject(error) : resolve())),
+    );
+  });
 }
 
 async function waitForValidator(
@@ -236,7 +339,12 @@ async function waitForValidator(
       );
     }
     try {
-      if ((await rpc.getHealth().send()) === "ok") return;
+      if (
+        (await rpc
+          .getHealth()
+          .send({ abortSignal: AbortSignal.timeout(1_000) })) === "ok"
+      )
+        return;
     } catch {
       await delay(250);
     }
@@ -244,21 +352,38 @@ async function waitForValidator(
   throw new Error(`Local validator did not become ready:\n${output()}`);
 }
 
-function stopValidator(
+async function stopValidator(
   validator: ChildProcessWithoutNullStreams,
   ledgerPath: string,
-): void {
-  validator.kill("SIGTERM");
-  spawnSync(
-    "wsl",
-    ["-d", WSL_DISTRO, "--", "pkill", "-TERM", "-f", ledgerPath],
-    { encoding: "utf8", stdio: "pipe", windowsHide: true },
-  );
-  spawnSync("wsl", ["-d", WSL_DISTRO, "--", "rm", "-rf", "--", ledgerPath], {
-    encoding: "utf8",
-    stdio: "pipe",
-    windowsHide: true,
-  });
+): Promise<void> {
+  if (USE_WSL) {
+    const [command, args] = commandFor("pkill", [
+      "-TERM",
+      "-f",
+      "--",
+      `^solana-test-validator --ledger ${ledgerPath} `,
+    ]);
+    spawnSync(command, args, {
+      stdio: "ignore",
+      windowsHide: true,
+      timeout: 5_000,
+    });
+  }
+  if (validator.exitCode === null && validator.signalCode === null) {
+    validator.kill("SIGTERM");
+    for (
+      let attempt = 0;
+      attempt < 20 &&
+      validator.exitCode === null &&
+      validator.signalCode === null;
+      attempt++
+    )
+      await delay(100);
+    if (validator.exitCode === null && validator.signalCode === null)
+      validator.kill("SIGKILL");
+  }
+  if (USE_WSL) runToolText("rm", ["-rf", "--", ledgerPath]);
+  else rmSync(ledgerPath, { recursive: true, force: true });
 }
 
 async function runMarketplaceFlow(
@@ -494,6 +619,7 @@ async function runMarketplaceFlow(
     capture_session_id,
     dataset_sha256,
     reward_quote_id,
+    claim_address: prepared.claimPda,
     program: QVET_MARKETPLACE_PROGRAM_ADDRESS,
     transaction_signature: settlement.signature,
     slot: settlement.slot.toString(),
@@ -629,14 +755,20 @@ function runPython(
   module: string,
   args: readonly string[],
 ): Record<string, unknown> {
+  const venv = path.join(
+    process.cwd(),
+    ".venv",
+    ...(USE_WSL ? ["Scripts", "python.exe"] : ["bin", "python"]),
+  );
   const python =
     process.env.QVET_PYTHON ??
-    path.join(process.cwd(), ".venv", "Scripts", "python.exe");
+    (existsSync(venv) ? venv : USE_WSL ? "python" : "python3");
   const result = spawnSync(python, ["-m", module, ...args], {
     cwd: process.cwd(),
     encoding: "utf8",
     stdio: "pipe",
     windowsHide: true,
+    timeout: 120_000,
   });
   if (result.status !== 0) {
     throw new Error(`${module} failed:\n${result.stdout}\n${result.stderr}`);
@@ -906,13 +1038,11 @@ async function campaignRemainingBudget(
   if (account === null) {
     throw new Error("Campaign account was not found after settlement");
   }
-  const payload = Buffer.from(account.data[0], "base64");
-  assert.ok(payload.byteLength >= 120);
-  return new DataView(
-    payload.buffer,
-    payload.byteOffset,
-    payload.byteLength,
-  ).getBigUint64(112, true);
+  assert.equal(account.owner, QVET_MARKETPLACE_PROGRAM_ADDRESS);
+  const state = decodeCampaign(Buffer.from(account.data[0], "base64"));
+  assert.equal(state.campaignId, CAMPAIGN_ID);
+  assert.equal(state.budgetAtomic, CAMPAIGN_BUDGET_ATOMIC);
+  return state.remainingBudgetAtomic;
 }
 
 function signerMeta(signer: KeyPairSigner): AccountSignerMeta {

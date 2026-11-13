@@ -149,6 +149,11 @@ def pay(
             != response.headers["PAYMENT-RESPONSE"]
         ):
             raise RuntimeError("duplicate delivery did not return the original receipt")
+        (root / "corridor.geojson").write_bytes(canonical.content)
+        (root / "corridor-manifest.json").write_text(
+            json.dumps(manifest, sort_keys=True, separators=(",", ":")) + "\n",
+            encoding="utf-8",
+        )
     return {"signature": str(receipt["transaction"]), "artifact_sha256": digest}
 
 
