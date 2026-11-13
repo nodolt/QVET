@@ -6973,6 +6973,16 @@ h3 {
   margin: 0 0 1rem;
 }
 
+.autonomy-demo__proof summary {
+  align-content: center;
+  min-height: 44px;
+  cursor: pointer;
+}
+
+.autonomy-demo__proof code {
+  overflow-wrap: anywhere;
+}
+
 .autonomy-demo__ledger > div {
   align-items: baseline;
   border-bottom: 1px solid #292e36;
@@ -6985,6 +6995,15 @@ h3 {
 .autonomy-demo__ledger dd {
   margin: 0;
   text-align: right;
+}
+.autonomy-demo__ledger > .autonomy-demo__proof-fingerprint {
+  display: grid;
+  gap: 0.25rem;
+  grid-template-columns: minmax(0, 1fr);
+}
+.autonomy-demo__proof-fingerprint dd {
+  font-size: 0.8125rem;
+  text-align: left;
 }
 .autonomy-demo__primary {
   background: #eeeae1 !important;

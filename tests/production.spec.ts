@@ -1314,6 +1314,37 @@ test.describe("autonomy paid WorldGraph route", () => {
 });
 
 test.describe("autonomy unified demo", () => {
+  test("exposes the pinned replay proof without a wallet at supported widths", async ({
+    page,
+  }) => {
+    await page.route("https://tiles.openfreemap.org/**", (route) =>
+      route.abort(),
+    );
+    await page.goto("/autonomy/demo");
+    const proof = page
+      .locator("details")
+      .filter({ hasText: "Replay evidence" });
+    await proof.locator("summary").focus();
+    await proof.locator("summary").press("Enter");
+    await expect(proof).toHaveAttribute("open", "");
+    await expect(
+      proof.getByText("Deterministic fixture", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      proof.getByText("b723e2738fa0be32004a8adf742e1bc5", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      proof.getByText("No finalized chain receipt", { exact: true }),
+    ).toBeVisible();
+    for (const width of [1440, 1280, 1024, 768, 430, 390, 360, 320]) {
+      await page.setViewportSize({ width, height: 900 });
+      const overflow = await proof.evaluate(
+        (node) => node.scrollWidth - node.clientWidth,
+      );
+      expect(overflow, `proof overflow at ${width}px`).toBeLessThanOrEqual(1);
+    }
+  });
+
   for (const width of [1440, 390, 320]) {
     test(`keeps the operational demo within ${width}px`, async ({ page }) => {
       await page.setViewportSize({ width, height: 900 });

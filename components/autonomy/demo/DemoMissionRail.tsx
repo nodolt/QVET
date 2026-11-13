@@ -68,6 +68,7 @@ const CLUSTER_MODES: readonly { value: ClusterMode; label: string }[] = [
 ];
 
 const DEVNET_CONFIGURED = Boolean(
+  process.env.NEXT_PUBLIC_QVET_DEVNET_DEMO === "enabled" &&
   process.env.NEXT_PUBLIC_QVET_MARKETPLACE_SPONSOR &&
   process.env.NEXT_PUBLIC_QVET_MARKETPLACE_MINT &&
   process.env.NEXT_PUBLIC_QVET_MARKETPLACE_CONTRIBUTOR &&
@@ -624,6 +625,42 @@ export function DemoMissionRail({
           </dd>
         </div>
       </dl>
+
+      <details className="autonomy-demo__proof">
+        <summary>Replay evidence</summary>
+        <dl className="autonomy-demo__ledger">
+          <div>
+            <dt>Source</dt>
+            <dd>Deterministic fixture</dd>
+          </div>
+          <div className="autonomy-demo__proof-fingerprint">
+            <dt>Capture SHA-256</dt>
+            <dd>
+              <code>{bundle.session_metadata.mcap_sha256}</code>
+            </dd>
+          </div>
+          <div className="autonomy-demo__proof-fingerprint">
+            <dt>Quote ID</dt>
+            <dd>
+              <code>{reward.reward_quote.reward_quote_id}</code>
+            </dd>
+          </div>
+          <div className="autonomy-demo__proof-fingerprint">
+            <dt>Replay SHA-256</dt>
+            <dd>
+              <code>{bundle.bundle_payload_sha256}</code>
+            </dd>
+          </div>
+          <div>
+            <dt>Replay status</dt>
+            <dd>
+              {mode === "demo" && state === "SETTLED"
+                ? "Demo receipt recorded"
+                : "No finalized chain receipt"}
+            </dd>
+          </div>
+        </dl>
+      </details>
 
       {mode === "devnet" && (
         <div className="autonomy-demo__wallets">
