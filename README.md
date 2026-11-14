@@ -1,10 +1,15 @@
 # QVET
 
-QVET is the decentralized environment-intelligence network for autonomous vehicles, robotaxis, and delivery robots.
+QVET builds radar-powered environment intelligence for autonomous machines. The autonomy pipeline turns mobile sensor observations into versioned WorldGraph landmarks, ego-motion summaries, and geographic coverage exports. Solana owns campaign escrow and contributor payouts; sensor data stays off-chain.
 
-By equipping commercial and fleet vehicles with compact 76-81 GHz FMCW radar sensing pods, QVET transforms ordinary urban vehicle movement into an all-weather, continuously refreshed Physical AI intelligence layer. QVET Cloud converts sparse, privacy-minimizing RF observations into machine-ready environment intelligence: road geometry, physical changes, human driving behavior, stopping and parking patterns, pedestrian interaction priors, and spatial freshness.
+Open the [autonomy demo](https://www.qvet.ai/autonomy/demo) for a deterministic replay, without a wallet. Rebuild its capture digest, quote and fee split with Python 3.12:
 
-Autonomous mobility companies fund targeted mapping missions in USDC on Solana to understand and enter cities faster. Fleet contributors earn instant stablecoin bounties for collecting fresh, high-value data on miles they already drive.
+```bash
+python -m pip install -r requirements-autonomy.txt
+python -m scripts.verify_autonomy_demo
+```
+
+The command reports `deterministic_browser_fixture`, a SHA-256 capture digest and a 2,500,000-atomic-unit quote without signing or submitting a transaction. Run `pnpm test:marketplace:local` with Node 22, pnpm 11.17.0 and the [local validator prerequisites](docs/autonomy/RELEASE.md) to execute end-to-end settlement and corridor fulfillment against an isolated validator using an ephemeral SPL mint.
 
 ---
 
@@ -54,10 +59,10 @@ Anchor 1.2.0 USDC Escrow Vaults, Replay-Protected Claim PDAs, and Payouts
 
 ## 2. Why RF Radar Over Optical Cameras
 
-- **Pixel-Free by Design**: Zero optical cameras, faces, license plates, storefronts, or video streams. Solves GDPR, biometric liability, and driver surveillance concerns at the hardware physics level.
-- **All-Weather & Glare Resilient**: 76-81 GHz millimeter-wave radar penetrates heavy rain, fog, dust, darkness, and direct headlight or sun glare where computer vision fails.
-- **Native Kinematic Doppler**: Directly measures radial velocity and movement vectors rather than approximating velocity across noisy video frame deltas.
-- **Compact & Efficient**: Sparse point cloud reflections and extracted features produce micro-bandwidth uploads (~10-50 KB/km) instead of gigabytes of raw video.
+- **Pixel-Free Capture Profile**: Records range, bearing, and radial Doppler without optical frames, faces, or license plates.
+- **All-Weather Illumination Independence**: 76-81 GHz millimeter-wave sensing operates without ambient light and through rain, fog, dust, or glare.
+- **Direct Kinematic Doppler**: Native radial velocity measurements feed ego-motion compensation and static landmark extraction.
+- **Structured Spatial Exports**: Compact point clouds and versioned WorldGraph landmarks separate capture replay, spatial coverage, and geographic dataset delivery.
 
 ---
 
@@ -66,7 +71,7 @@ Anchor 1.2.0 USDC Escrow Vaults, Replay-Protected Claim PDAs, and Payouts
 QVET is structured into two isolated tracks sharing core RF perception and Solana settlement mechanics:
 
 1. **QVET Autonomy (`qvet_autonomy/`, `solana/programs/qvet_marketplace/`)**: The primary commercial platform providing mobile RF sensing, WorldGraph environment intelligence, behavior extraction, and Solana USDC marketplace settlement.
-2. **QVET Traffic Foundation (`qvet_demo/`, `solana/programs/qvet_protocol/`)**: Preserved foundational physical sensing, multi-radar edge perception, and NEMA TS2 / NTCIP 1202 controller gateways proving real-world hardware reliability, zero-biometric edge zeroization, and safety-critical fail-safe operation.
+2. **QVET Traffic Foundation (`qvet_demo/`, `solana/programs/qvet_protocol/`)**: Separate edge perception, deterministic simulation, controller adapters, and corridor state attestation. The Autonomy evidence release does not include field actuation.
 
 ```text
 app/ and components/                    Next.js Digital Twin & Operator Console (3D WebGL visualizer & Corridor Explorer)
@@ -134,7 +139,7 @@ pnpm install --frozen-lockfile
 # Python virtual environment
 python -m venv .venv
 source .venv/bin/activate  # On Windows: .venv\Scripts\Activate.ps1
-pip install -r requirements.txt
+pip install -r requirements-autonomy.txt
 ```
 
 ### End-to-End Autonomy Demonstration Pipeline
@@ -169,8 +174,8 @@ python -m qvet_autonomy.cli export-ros --input outputs/autonomy/sample_session.m
 # 9. Export the WorldGraph tile as WGS84 GeoJSON
 python -m qvet_autonomy.cli export-geojson --input-tile outputs/autonomy/sample_tile.json --output outputs/autonomy/sample_tile.geojson
 
-# 10. Build the canonical artifact consumed by /autonomy/demo
-python -m qvet_autonomy.cli demo-bundle --input outputs/autonomy/sample_session.mcap --output public/autonomy/demo-bundle.json
+# 10. Verify the canonical artifact consumed by /autonomy/demo
+python -m scripts.verify_autonomy_demo
 
 # 11. Execute and persist the complete local mission-to-settlement workflow
 python -m qvet_autonomy.cli run-workflow --input outputs/autonomy/sample_session.mcap --state-db outputs/autonomy/workflow.sqlite3 --output outputs/autonomy/workflow.json
@@ -197,32 +202,11 @@ The credential command writes the token once to an exclusive file and does not p
 
 ### Solana marketplace settlement
 
-The unified `/autonomy/demo` interface uses fixture replay and demo escrow by default. Wallet connection stays separate from funding. Configured Solana settlement requires an explicit transaction confirmation from a compatible wallet acting as the settlement authority and fee payer. Configure only public account addresses in the browser build:
-
-```text
-NEXT_PUBLIC_QVET_MARKETPLACE_SPONSOR=<campaign-sponsor-address>
-NEXT_PUBLIC_QVET_MARKETPLACE_MINT=<usdc-mint-address>
-NEXT_PUBLIC_QVET_MARKETPLACE_CONTRIBUTOR=<contributor-address>
-NEXT_PUBLIC_QVET_MARKETPLACE_CONTRIBUTOR_TOKEN=<contributor-usdc-token-account>
-NEXT_PUBLIC_QVET_MARKETPLACE_TREASURY_TOKEN=<treasury-usdc-token-account>
-NEXT_PUBLIC_QVET_SOLANA_RPC_URL=https://api.devnet.solana.com
-```
-
-The marketplace program ID is `E6ehHatZJdKX1HiyEpSDxqcRYpPW8ixH7zCauw4QVmBR`. Live cluster settlement requires that this program is deployed and the referenced campaign is initialized and funded. Private keys never enter browser configuration.
+The browser uses fixture replay and simulated escrow so visitors do not spend real funds. Wallet connection stays separate from funding, and `pnpm solana:demo:preflight` inspects finalized cluster program and campaign state without signing. See the [release guide](docs/autonomy/RELEASE.md) for local verification and Devnet configuration gates.
 
 ### Paid WorldGraph route
 
-`GET /api/autonomy/v1/world/tiles/{tileId}` uses x402 V2 exact-payment headers with an exact 10,000 atomic unit USDC challenge and bounded replay protection. Configure a Solana facilitator for transaction verification and settlement:
-
-```text
-QVET_X402_MODE=devnet
-QVET_X402_FACILITATOR_URL=https://facilitator.example
-QVET_X402_RECIPIENT=<merchant-wallet-address>
-QVET_X402_FEE_PAYER=<sponsor-wallet-address>
-QVET_X402_PRICE_ATOMIC=10000
-```
-
-Prices are validated as bounded integer atomic units. The route never accepts legacy x402 V1 payment headers.
+The Next.js WorldGraph fixture endpoint only accepts deterministic demo payment credentials. Persistent corridor releases and local payment fulfillment use the [enterprise API](docs/autonomy/ENTERPRISE_API.md#pinned-corridor-releases).
 
 ---
 
@@ -238,7 +222,7 @@ python -m unittest discover -s tests -p "test_*.py"
 pnpm test:solana
 
 # 3. Build and exercise qvet_marketplace on an isolated local validator
-# Windows requires WSL with Rust, Solana CLI, and cargo-build-sbf installed.
+# Use a native POSIX validator or Windows with WSL.
 pnpm test:marketplace:local
 
 # 4. Code formatting, linter, and typecheck gates
@@ -270,7 +254,7 @@ The browser application is built with Next.js 16.4.5 and React 19.2.8. It provid
 
 The operator-facing autonomy cockpit is `/autonomy/demo`. It switches between a driver-facing Tbilisi MapLibre city view and a system-proof replay with authentic H3 freshness polygons, coverage campaign planning, x402 WorldGraph access, and Solana USDC settlement.
 
-Runnable Windows and macOS packages are published as GitHub Release assets attached to a tagged source revision. Installers and ZIP archives are not stored in Git history. Each release manifest records the exact source commit, tree SHA, and tag that produced the build.
+[QVET Demo v1.5.0](https://github.com/z12ob/qvet/releases/tag/v1.5.0) provides the desktop distribution. The [Autonomy evidence package](docs/autonomy/RELEASE.md) bundles canonical MCAP replay, proof manifests, and generated Anchor IDL interfaces for offline verification and dataset inspection.
 
 ---
 

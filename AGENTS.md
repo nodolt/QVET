@@ -68,7 +68,7 @@ pnpm test:e2e:chromium
 .\.venv\Scripts\python.exe -m unittest discover -s tests -p "test_*.py"
 ```
 
-Run focused backend checks before the full suite. The marketplace local-validator test requires WSL with Rust, Solana CLI, and `cargo-build-sbf`:
+Run focused backend checks before the full suite. For the no-wallet proof and local marketplace test, use the [autonomy release guide](docs/autonomy/RELEASE.md). Native Linux uses its installed validator toolchain; Windows uses WSL. Rust-backed MCAP validation is opt-in and does not change the contracts:
 
 ```bash
 .\.venv\Scripts\ruff.exe format --check qvet_autonomy\api tests\autonomy\test_enterprise_api.py tests\autonomy\test_enterprise_api_cli.py tests\autonomy\test_ingestion_store.py

@@ -1,0 +1,35 @@
+# QVET Autonomy evidence release
+
+The hosted demo shows a deterministic replay. The portable evidence ZIP verifies the capture, quote, generated marketplace interface and a synthetic corridor sample without accessing a network or wallet. The source checkout runs the actual local settlement harness.
+
+## Reproduce
+
+Use Python 3.12, Node 22, pnpm 11.17.0, Anchor 1.2.0 for IDL generation, and Agave 3.1.10 with its preinstalled SBF platform tools. Native Linux uses its installed Cargo and Agave tools. Windows uses WSL for the validator and the host virtual environment for Python. Set `QVET_PYTHON` if the interpreter is not in `.venv`; set `QVET_WSL_TOOL_PATH` only for a nonstandard WSL tool installation. Reserve loopback port 8899.
+
+```bash
+python -m pip install -r requirements-autonomy.txt
+pnpm install --frozen-lockfile
+python -m scripts.verify_autonomy_demo
+pnpm test:marketplace:local --evidence-dir .tmp/autonomy-evidence
+python -m scripts.autonomy_release build .tmp/QVET-Autonomy-1.6.0-candidate.zip --version 1.6.0 --evidence-dir .tmp/autonomy-evidence --candidate
+python -m scripts.autonomy_release verify .tmp/QVET-Autonomy-1.6.0-candidate.zip
+```
+
+Create `.tmp` before the commands. The evidence directory and output ZIP must not exist. The browser verifier accepts an optional `--sponsor` public key and derives campaign and claim addresses without signing. The local validator separately issues a time-windowed contribution and quote. Its output includes the confirmed token deltas, finalized reconciliation and purchased artifact digest. A local signature is not queryable from public RPC.
+
+Regenerate the checked-in interface from the source program with Anchor 1.2.0:
+
+```bash
+cd solana
+anchor idl build -p qvet_marketplace --provider.cluster localnet -o ../.tmp/qvet_marketplace.json -- --locked
+```
+
+Compare the JSON objects with `solana/idl/qvet_marketplace.json`. Release builds (without `--candidate`) enforce a clean Git tree, record the source fingerprint, and exclude local databases and credentials from the archive.
+
+## Public network gate
+
+`pnpm solana:demo:preflight --cluster devnet` verifies cluster genesis and reads the configured program account at finalized commitment. Supply `--sponsor PUBLIC_KEY` to derive and look up the replay's campaign and claim without signing.
+
+Devnet and mainnet deployments require verifying initializer and upgrade authority, settlement-key rotation, pause and recovery controls, rent exemption, and the canonical USDC mint against the checked-in IDL and reproducible SBF binary. Local validator runs use an ephemeral six-decimal SPL mint rather than live USDC.
+
+Roadside traffic control modules (`qvet_demo/`) remain separate from the Autonomy evidence archive and include gateway initialization and per-frame watchdog checks.
