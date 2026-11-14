@@ -227,7 +227,7 @@ def _trajectory(
         imu = imu_by_time.get(pose.utc_ns)
         acceleration = _number_array(imu, "acceleration_mps2") if imu else [0.0, 0.0, 0.0]
         angular = _number_array(imu, "angular_velocity_rps") if imu else [0.0, 0.0, 0.0]
-        position = wgs84_to_enu(
+        raw_position = wgs84_to_enu(
             pose.lat_deg,
             pose.lon_deg,
             pose.alt_m,
@@ -235,6 +235,7 @@ def _trajectory(
             origin.lon_deg,
             origin.alt_m,
         )
+        position = [round(axis, 6) or 0.0 for axis in raw_position]
         qx, qy, qz, qw = pose.orientation_enu_xyzw
         yaw = math.atan2(2.0 * (qw * qz + qx * qy), 1.0 - 2.0 * (qy * qy + qz * qz))
         speed = math.hypot(pose.velocity_enu_mps[0], pose.velocity_enu_mps[1])

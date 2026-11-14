@@ -47,9 +47,9 @@ class QvetRadarAdapter:
             raise ValueError("frame_seq must be non-negative")
         points = tuple(
             RadarPointSI(
-                x_m=point.cartesian[0],
-                y_m=point.cartesian[1],
-                z_m=point.cartesian[2],
+                x_m=round(point.cartesian[0], 6) or 0.0,
+                y_m=round(point.cartesian[1], 6) or 0.0,
+                z_m=round(point.cartesian[2], 6) or 0.0,
                 radial_velocity_mps=point.radial_velocity_mps,
                 radial_velocity_confidence=1.0,
                 rcs_dbsm=point.rcs_dbsm,
