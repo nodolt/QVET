@@ -250,12 +250,93 @@
         {
           "name": "system_program",
           "address": "11111111111111111111111111111111"
+        },
+        {
+          "name": "program",
+          "address": "E6ehHatZJdKX1HiyEpSDxqcRYpPW8ixH7zCauw4QVmBR"
+        },
+        {
+          "name": "program_data"
+        },
+        {
+          "name": "upgrade_authority",
+          "signer": true
         }
       ],
       "args": [
         {
           "name": "fee_bps",
           "type": "u16"
+        }
+      ]
+    },
+    {
+      "name": "rotate_settlement_authority",
+      "discriminator": [11, 75, 247, 55, 191, 69, 248, 144],
+      "accounts": [
+        {
+          "name": "marketplace_config",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  109, 97, 114, 107, 101, 116, 112, 108, 97, 99, 101, 95, 99,
+                  111, 110, 102, 105, 103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "admin",
+          "signer": true,
+          "relations": ["marketplace_config"]
+        },
+        {
+          "name": "new_settlement_authority",
+          "signer": true
+        },
+        {
+          "name": "program",
+          "address": "E6ehHatZJdKX1HiyEpSDxqcRYpPW8ixH7zCauw4QVmBR"
+        },
+        {
+          "name": "program_data"
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "set_marketplace_paused",
+      "discriminator": [77, 116, 34, 28, 36, 239, 101, 100],
+      "accounts": [
+        {
+          "name": "marketplace_config",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  109, 97, 114, 107, 101, 116, 112, 108, 97, 99, 101, 95, 99,
+                  111, 110, 102, 105, 103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "admin",
+          "signer": true,
+          "relations": ["marketplace_config"]
+        }
+      ],
+      "args": [
+        {
+          "name": "paused",
+          "type": "bool"
         }
       ]
     },
@@ -517,6 +598,31 @@
       "code": 6019,
       "name": "CampaignNotExpired",
       "msg": "Campaign has not expired"
+    },
+    {
+      "code": 6020,
+      "name": "InvalidProgramData",
+      "msg": "Program data is not bound to this marketplace executable"
+    },
+    {
+      "code": 6021,
+      "name": "UnauthorizedBootstrap",
+      "msg": "Only the deployed program upgrade authority may bootstrap the marketplace"
+    },
+    {
+      "code": 6022,
+      "name": "UnauthorizedAdmin",
+      "msg": "Only the marketplace admin may change governance state"
+    },
+    {
+      "code": 6023,
+      "name": "AuthorityOverlap",
+      "msg": "Marketplace governance roles must use distinct authorities"
+    },
+    {
+      "code": 6024,
+      "name": "AliasedTokenAccount",
+      "msg": "Reward token accounts must be distinct"
     }
   ],
   "types": [

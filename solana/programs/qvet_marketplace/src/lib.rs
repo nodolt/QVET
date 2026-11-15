@@ -21,6 +21,12 @@ pub mod qvet_marketplace {
             Pubkey::default(),
             MarketplaceError::InvalidAuthority
         );
+        require!(
+            ctx.accounts.admin.key() != ctx.accounts.upgrade_authority.key()
+                && ctx.accounts.settlement_authority.key() != ctx.accounts.upgrade_authority.key()
+                && ctx.accounts.admin.key() != ctx.accounts.settlement_authority.key(),
+            MarketplaceError::AuthorityOverlap
+        );
         require_keys_neq!(
             ctx.accounts.treasury.key(),
             Pubkey::default(),
@@ -35,6 +41,27 @@ pub mod qvet_marketplace {
         config.fee_bps = fee_bps;
         config.is_paused = false;
         config.bump = ctx.bumps.marketplace_config;
+        Ok(())
+    }
+
+    pub fn set_marketplace_paused(ctx: Context<GovernMarketplace>, paused: bool) -> Result<()> {
+        ctx.accounts.marketplace_config.is_paused = paused;
+        Ok(())
+    }
+
+    pub fn rotate_settlement_authority(ctx: Context<RotateSettlementAuthority>) -> Result<()> {
+        let successor = ctx.accounts.new_settlement_authority.key();
+        require_keys_neq!(
+            successor,
+            Pubkey::default(),
+            MarketplaceError::InvalidAuthority
+        );
+        require!(
+            successor != ctx.accounts.admin.key()
+                && ctx.accounts.program_data.upgrade_authority_address != Some(successor),
+            MarketplaceError::AuthorityOverlap
+        );
+        ctx.accounts.marketplace_config.settlement_authority = successor;
         Ok(())
     }
 
@@ -252,6 +279,39 @@ pub struct InitializeMarketplace<'info> {
     #[account(token::mint = allowed_mint)]
     pub treasury: Account<'info, TokenAccount>,
     pub system_program: Program<'info, System>,
+    pub program: Program<'info, crate::program::QvetMarketplace>,
+    #[account(
+        constraint = program.programdata_address()? == Some(program_data.key()) @ MarketplaceError::InvalidProgramData,
+        constraint = program_data.upgrade_authority_address == Some(upgrade_authority.key()) @ MarketplaceError::UnauthorizedBootstrap
+    )]
+    pub program_data: Account<'info, ProgramData>,
+    pub upgrade_authority: Signer<'info>,
+}
+
+#[derive(Accounts)]
+pub struct GovernMarketplace<'info> {
+    #[account(
+        mut, seeds = [b"marketplace_config"], bump = marketplace_config.bump,
+        has_one = admin @ MarketplaceError::UnauthorizedAdmin
+    )]
+    pub marketplace_config: Account<'info, MarketplaceConfig>,
+    pub admin: Signer<'info>,
+}
+
+#[derive(Accounts)]
+pub struct RotateSettlementAuthority<'info> {
+    #[account(
+        mut, seeds = [b"marketplace_config"], bump = marketplace_config.bump,
+        has_one = admin @ MarketplaceError::UnauthorizedAdmin
+    )]
+    pub marketplace_config: Account<'info, MarketplaceConfig>,
+    pub admin: Signer<'info>,
+    pub new_settlement_authority: Signer<'info>,
+    pub program: Program<'info, crate::program::QvetMarketplace>,
+    #[account(
+        constraint = program.programdata_address()? == Some(program_data.key()) @ MarketplaceError::InvalidProgramData
+    )]
+    pub program_data: Account<'info, ProgramData>,
 }
 
 #[derive(Accounts)]
@@ -317,7 +377,11 @@ pub struct SettleReward<'info> {
     pub mint: Box<Account<'info, Mint>>,
     /// CHECK: The token-account authority constraint binds this recipient address.
     pub contributor: UncheckedAccount<'info>,
-    #[account(mut, token::mint = mint, token::authority = contributor)]
+    #[account(
+        mut, token::mint = mint, token::authority = contributor,
+        constraint = contributor_token_account.key() != campaign_vault.key() @ MarketplaceError::AliasedTokenAccount,
+        constraint = contributor_token_account.key() != treasury_token_account.key() @ MarketplaceError::AliasedTokenAccount
+    )]
     pub contributor_token_account: Box<Account<'info, TokenAccount>>,
     #[account(
         mut,
@@ -343,8 +407,7 @@ pub struct SettleReward<'info> {
 pub struct CancelOrReclaimCampaign<'info> {
     #[account(
         seeds = [b"marketplace_config"],
-        bump = marketplace_config.bump,
-        constraint = !marketplace_config.is_paused @ MarketplaceError::MarketplacePaused
+        bump = marketplace_config.bump
     )]
     pub marketplace_config: Account<'info, MarketplaceConfig>,
     #[account(
@@ -475,6 +538,16 @@ pub enum MarketplaceError {
     UnauthorizedSponsor,
     #[msg("Campaign has not expired")]
     CampaignNotExpired,
+    #[msg("Program data is not bound to this marketplace executable")]
+    InvalidProgramData,
+    #[msg("Only the deployed program upgrade authority may bootstrap the marketplace")]
+    UnauthorizedBootstrap,
+    #[msg("Only the marketplace admin may change governance state")]
+    UnauthorizedAdmin,
+    #[msg("Marketplace governance roles must use distinct authorities")]
+    AuthorityOverlap,
+    #[msg("Reward token accounts must be distinct")]
+    AliasedTokenAccount,
 }
 
 fn validate_identifier(value: &str) -> Result<()> {
@@ -499,4 +572,22 @@ fn calculate_fee_atomic(amount_atomic: u64, fee_bps: u16) -> Result<u64> {
     whole_fee
         .checked_add(remainder_fee)
         .ok_or(MarketplaceError::ArithmeticOverflow.into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fee_rounds_down_without_overflow() {
+        for amount in [0, 1, 499, 500, 2_500_000, u64::MAX] {
+            for bps in [0, 1, 200, MAX_FEE_BPS] {
+                let expected = (u128::from(amount) * u128::from(bps)) / 10_000;
+                assert_eq!(
+                    u128::from(calculate_fee_atomic(amount, bps).unwrap()),
+                    expected
+                );
+            }
+        }
+    }
 }
