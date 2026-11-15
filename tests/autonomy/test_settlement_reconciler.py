@@ -144,6 +144,18 @@ class SettlementReconcilerTests(unittest.TestCase):
             ["getSignatureStatuses", "getTransaction", "getMultipleAccounts"],
         )
 
+    def test_finalized_reward_survives_later_pause_and_rotation(self) -> None:
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            _seed_store(Path(directory) / "workflow.sqlite3") as store,
+        ):
+            rpc = SequenceRpc(_finalized_responses(rotated_and_paused=True))
+            result = _reconciler(store, rpc).reconcile_batch(now_ns=CONFIRMED_AT_NS + 1)
+            self.assertEqual(result.finalized, 1)
+            self.assertEqual(
+                store.snapshot("campaign-001").campaign.settled_atomic, 2_500_000
+            )
+
     def test_accepts_documented_optional_token_balance_metadata_omission(
         self,
     ) -> None:
@@ -387,7 +399,11 @@ def _seed_store(
     return store
 
 
-def _finalized_responses(*, contributor_post: int = 2_450_000) -> list[object]:
+def _finalized_responses(
+    *,
+    contributor_post: int = 2_450_000,
+    rotated_and_paused: bool = False,
+) -> list[object]:
     return [
         {
             "context": {"slot": 123},
@@ -404,7 +420,10 @@ def _finalized_responses(*, contributor_post: int = 2_450_000) -> list[object]:
         {
             "context": {"slot": 123},
             "value": [
-                _account(PROGRAM, _marketplace_config_data()),
+                _account(
+                    PROGRAM,
+                    _marketplace_config_data(rotated_and_paused=rotated_and_paused),
+                ),
                 _account(PROGRAM, _campaign_data()),
                 _account(PROGRAM, _claim_data()),
             ],
@@ -414,6 +433,7 @@ def _finalized_responses(*, contributor_post: int = 2_450_000) -> list[object]:
 
 def _transaction(*, contributor_post: int) -> object:
     accounts = [
+        SIGNER,
         CONFIG,
         CAMPAIGN,
         VAULT,
@@ -422,7 +442,6 @@ def _transaction(*, contributor_post: int) -> object:
         CONTRIBUTOR_TOKEN,
         TREASURY_TOKEN,
         CLAIM,
-        SIGNER,
         TOKEN_PROGRAM,
         SYSTEM_PROGRAM,
         PROGRAM,
@@ -442,14 +461,14 @@ def _transaction(*, contributor_post: int) -> object:
             "preBalances": [0] * len(accounts),
             "postBalances": [0] * len(accounts),
             "preTokenBalances": [
-                _token_balance(2, CAMPAIGN, 10_000_000),
-                _token_balance(5, RECIPIENT, 0),
-                _token_balance(6, CONFIG, 0),
+                _token_balance(3, CAMPAIGN, 10_000_000),
+                _token_balance(6, RECIPIENT, 0),
+                _token_balance(7, CONFIG, 0),
             ],
             "postTokenBalances": [
-                _token_balance(2, CAMPAIGN, 7_500_000),
-                _token_balance(5, RECIPIENT, contributor_post),
-                _token_balance(6, CONFIG, 50_000),
+                _token_balance(3, CAMPAIGN, 7_500_000),
+                _token_balance(6, RECIPIENT, contributor_post),
+                _token_balance(7, CONFIG, 50_000),
             ],
             "loadedAddresses": {"writable": [], "readonly": []},
         },
@@ -466,7 +485,7 @@ def _transaction(*, contributor_post: int) -> object:
                 "instructions": [
                     {
                         "programIdIndex": 11,
-                        "accounts": list(range(11)),
+                        "accounts": [1, 2, 3, 4, 5, 6, 7, 8, 0, 9, 10],
                         "data": _base58_encode(instruction),
                         "stackHeight": 1,
                     }
@@ -503,16 +522,16 @@ def _account(owner: str, payload: bytes) -> object:
     }
 
 
-def _marketplace_config_data() -> bytes:
+def _marketplace_config_data(*, rotated_and_paused: bool = False) -> bytes:
     return b"".join(
         (
             _anchor_discriminator("account", "MarketplaceConfig"),
             _base58_decode(SIGNER),
-            _base58_decode(SIGNER),
+            _base58_decode(RECIPIENT if rotated_and_paused else SIGNER),
             _base58_decode(MINT),
             _base58_decode(TREASURY_TOKEN),
             (200).to_bytes(2, "little"),
-            b"\x00",
+            bytes([rotated_and_paused]),
             b"\xff",
         )
     )

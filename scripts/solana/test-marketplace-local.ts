@@ -29,6 +29,7 @@ import {
   generateKeyPairSigner,
   getAddressEncoder,
   getBase64EncodedWireTransaction,
+  getProgramDerivedAddress,
   lamports,
   pipe,
   setTransactionMessageFeePayerSigner,
@@ -70,6 +71,11 @@ const FEE_BPS = 200;
 const MINT_ACCOUNT_SIZE = BigInt(82);
 const TOKEN_DECIMALS = 6;
 const CORRIDOR_PRICE_ATOMIC = BigInt(10_000);
+const RECLAIM_BUDGET_ATOMIC = BigInt(500_000);
+const RECLAIM_CAMPAIGN_ID = "local-reclaim-001";
+const UPGRADEABLE_LOADER = address(
+  "BPFLoaderUpgradeab1e11111111111111111111111",
+);
 const MEMO_PROGRAM_ADDRESS = address(
   "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr",
 );
@@ -106,10 +112,12 @@ async function main(): Promise<void> {
       ledgerPath,
       /^\/tmp\/qvet-marketplace-validator\.[a-zA-Z0-9]{8}$/u,
     );
+  const upgradeAuthority = await generateKeyPairSigner(false);
   const validator = startValidator(
     ledgerPath,
     paths.sbfProgram,
     paths.solanaTestValidator,
+    upgradeAuthority.address,
   );
   let validatorOutput = "";
   validator.stdout.on("data", (chunk: Buffer) => {
@@ -125,7 +133,7 @@ async function main(): Promise<void> {
       path.join(tmpdir(), "qvet-marketplace-capture-"),
     );
     try {
-      const result = await runMarketplaceFlow(stateDirectory);
+      const result = await runMarketplaceFlow(stateDirectory, upgradeAuthority);
       const evidence = JSON.stringify(
         {
           ...result,
@@ -300,6 +308,7 @@ function startValidator(
   ledgerPath: string,
   sbfProgram: string,
   solanaTestValidator: string,
+  upgradeAuthority: Address,
 ): ChildProcessWithoutNullStreams {
   const [command, args] = commandFor(solanaTestValidator, [
     "--ledger",
@@ -308,9 +317,10 @@ function startValidator(
     "127.0.0.1",
     "--rpc-port",
     "8899",
-    "--bpf-program",
+    "--upgradeable-program",
     QVET_MARKETPLACE_PROGRAM_ADDRESS,
     sbfProgram,
+    upgradeAuthority,
   ]);
   return spawn(command, args, { stdio: "pipe", windowsHide: true });
 }
@@ -388,16 +398,19 @@ async function stopValidator(
 
 async function runMarketplaceFlow(
   stateDirectory: string,
+  upgradeAuthority: KeyPairSigner,
 ): Promise<Record<string, string>> {
   const rpc = createLocalRpc();
   const sponsor = await generateKeyPairSigner(false);
   const settlementAuthority = await generateKeyPairSigner(false);
+  const successor = await generateKeyPairSigner(false);
   const contributor = await generateKeyPairSigner(false);
   const treasuryOwner = await generateKeyPairSigner(false);
   const mint = await generateKeyPairSigner(false);
 
   await airdrop(rpc, sponsor.address, BigInt(10_000_000_000));
   await airdrop(rpc, settlementAuthority.address, BigInt(5_000_000_000));
+  await airdrop(rpc, successor.address, BigInt(5_000_000_000));
 
   const mintRent = await rpc
     .getMinimumBalanceForRentExemption(MINT_ACCOUNT_SIZE)
@@ -453,20 +466,52 @@ async function runMarketplaceFlow(
       mint: mint.address,
       destination: sponsorTokenAccount,
       authority: sponsor,
-      amountAtomic: CAMPAIGN_BUDGET_ATOMIC,
+      amountAtomic: CAMPAIGN_BUDGET_ATOMIC + RECLAIM_BUDGET_ATOMIC,
     }),
   ]);
 
   const [marketplaceConfig] = await findMarketplaceConfigPda();
-  await sendInstructions(rpc, sponsor, [
-    await initializeMarketplaceInstruction({
-      admin: sponsor,
-      settlementAuthority: settlementAuthority.address,
-      marketplaceConfig,
-      mint: mint.address,
-      treasuryTokenAccount,
-    }),
-  ]);
+  const [programData] = await getProgramDerivedAddress({
+    programAddress: UPGRADEABLE_LOADER,
+    seeds: [addressEncoder.encode(QVET_MARKETPLACE_PROGRAM_ADDRESS)],
+  });
+  const initTerms = {
+    admin: sponsor,
+    settlementAuthority: settlementAuthority.address,
+    marketplaceConfig,
+    mint: mint.address,
+    treasuryTokenAccount,
+    programData,
+    upgradeAuthority,
+  };
+  const wrongBootstrap = await initializeMarketplaceInstruction({
+    ...initTerms,
+    upgradeAuthority: settlementAuthority,
+  });
+  await assert.rejects(
+    sendInstructions(rpc, sponsor, [wrongBootstrap]),
+    /UnauthorizedBootstrap/u,
+  );
+  assert.equal(
+    (await rpc.getAccountInfo(marketplaceConfig, { encoding: "base64" }).send())
+      .value,
+    null,
+  );
+  await assert.rejects(
+    sendInstructions(rpc, sponsor, [
+      await initializeMarketplaceInstruction({
+        ...initTerms,
+        programData: mint.address,
+      }),
+    ]),
+    /AccountOwnedByWrongProgram/u,
+  );
+  const initialize = await initializeMarketplaceInstruction(initTerms);
+  await sendInstructions(rpc, sponsor, [initialize]);
+  await assert.rejects(
+    sendInstructions(rpc, sponsor, [initialize]),
+    /already in use/u,
+  );
 
   const [campaign] = await findCampaignPda({
     sponsor: sponsor.address,
@@ -476,17 +521,62 @@ async function runMarketplaceFlow(
     campaign,
     mint: mint.address,
   });
+  const campaignTerms = {
+    sponsor,
+    marketplaceConfig,
+    campaign,
+    campaignVault,
+    mint: mint.address,
+    sponsorTokenAccount,
+  };
+  const [reclaimCampaign] = await findCampaignPda({
+    sponsor: sponsor.address,
+    campaignId: RECLAIM_CAMPAIGN_ID,
+  });
+  const [reclaimVault] = await findCampaignVaultPda({
+    campaign: reclaimCampaign,
+    mint: mint.address,
+  });
+  const create = await createCampaignInstruction(campaignTerms);
+  const pause = await setPausedInstruction(marketplaceConfig, sponsor, true);
+  const resume = await setPausedInstruction(marketplaceConfig, sponsor, false);
+  await assert.rejects(
+    sendInstructions(rpc, sponsor, [
+      await setPausedInstruction(marketplaceConfig, settlementAuthority, true),
+    ]),
+    /UnauthorizedAdmin/u,
+  );
+  await sendInstructions(rpc, sponsor, [pause]);
+  await assert.rejects(
+    sendInstructions(rpc, sponsor, [create]),
+    /MarketplacePaused/u,
+  );
+  assert.equal(
+    await tokenBalance(rpc, sponsorTokenAccount),
+    CAMPAIGN_BUDGET_ATOMIC + RECLAIM_BUDGET_ATOMIC,
+  );
+  await sendInstructions(rpc, sponsor, [resume]);
   await sendInstructions(rpc, sponsor, [
+    create,
     await createCampaignInstruction({
-      sponsor,
-      marketplaceConfig,
-      campaign,
-      campaignVault,
-      mint: mint.address,
-      sponsorTokenAccount,
+      ...campaignTerms,
+      campaign: reclaimCampaign,
+      campaignVault: reclaimVault,
+      campaignId: RECLAIM_CAMPAIGN_ID,
+      budgetAtomic: RECLAIM_BUDGET_ATOMIC,
+      durationSeconds: 20,
     }),
   ]);
   assert.equal(await tokenBalance(rpc, campaignVault), CAMPAIGN_BUDGET_ATOMIC);
+  const reclaim = await reclaimCampaignInstruction({
+    ...campaignTerms,
+    campaign: reclaimCampaign,
+    campaignVault: reclaimVault,
+  });
+  await assert.rejects(
+    sendInstructions(rpc, sponsor, [reclaim]),
+    /CampaignNotExpired/u,
+  );
 
   const proof = runPython("scripts.solana.test_capture_marketplace", [
     stateDirectory,
@@ -518,8 +608,7 @@ async function runMarketplaceFlow(
   const expectedContributorAtomic = rewardAtomic - expectedFeeAtomic;
   const expectedRemaining = CAMPAIGN_BUDGET_ATOMIC - rewardAtomic;
 
-  const prepared = await prepareMarketplaceSettlement({
-    signer: settlementAuthority,
+  const rewardTerms = {
     sponsor: sponsor.address,
     campaignId: CAMPAIGN_ID,
     mint: mint.address,
@@ -529,7 +618,80 @@ async function runMarketplaceFlow(
     quoteId: reward_quote_id,
     amountAtomic: rewardAtomic,
     expiresAtUnixSeconds: BigInt(reward_expires_at_unix),
+  };
+  const retired = await prepareMarketplaceSettlement({
+    ...rewardTerms,
+    signer: settlementAuthority,
   });
+  await assert.rejects(
+    sendInstructions(rpc, sponsor, [
+      await rotateAuthorityInstruction(
+        marketplaceConfig,
+        settlementAuthority,
+        successor,
+        programData,
+      ),
+    ]),
+    /UnauthorizedAdmin/u,
+  );
+  await sendInstructions(rpc, sponsor, [
+    await rotateAuthorityInstruction(
+      marketplaceConfig,
+      sponsor,
+      successor,
+      programData,
+    ),
+  ]);
+  const prepared = await prepareMarketplaceSettlement({
+    ...rewardTerms,
+    signer: successor,
+  });
+  await assert.rejects(
+    sendInstructions(rpc, settlementAuthority, [retired.instruction]),
+    /UnauthorizedSettlementAuthority/u,
+  );
+  await sendInstructions(rpc, sponsor, [pause]);
+  await assert.rejects(
+    sendInstructions(rpc, successor, [prepared.instruction]),
+    /MarketplacePaused/u,
+  );
+  await sendInstructions(rpc, sponsor, [resume]);
+  const invalidRewards = [
+    {
+      terms: { amountAtomic: MAX_BOUNTY_ATOMIC + BigInt(1) },
+      message: /BountyCapExceeded/u,
+    },
+    { terms: { expiresAtUnixSeconds: BigInt(1) }, message: /QuoteExpired/u },
+    {
+      terms: { treasuryTokenAccount: sponsorTokenAccount },
+      message: /InvalidTreasury/u,
+    },
+    {
+      terms: { contributorTokenAccount: sponsorTokenAccount },
+      message: /ConstraintTokenOwner/u,
+    },
+    {
+      terms: {
+        contributor: treasuryOwner.address,
+        contributorTokenAccount: treasuryTokenAccount,
+      },
+      message: /ConstraintDuplicateMutableAccount|AliasedTokenAccount/u,
+    },
+  ];
+  for (const { terms, message } of invalidRewards) {
+    const invalid = await prepareMarketplaceSettlement({
+      ...rewardTerms,
+      signer: successor,
+      ...terms,
+    });
+    await assert.rejects(
+      sendInstructions(rpc, successor, [invalid.instruction]),
+      message,
+    );
+  }
+  assert.equal(await tokenBalance(rpc, campaignVault), CAMPAIGN_BUDGET_ATOMIC);
+  assert.equal(await tokenBalance(rpc, contributorTokenAccount), BigInt(0));
+  assert.equal(await tokenBalance(rpc, treasuryTokenAccount), BigInt(0));
   const settlement = await dispatchMarketplaceSettlement(prepared, RPC_URL);
 
   assert.equal(
@@ -567,6 +729,15 @@ async function runMarketplaceFlow(
     expectedFeeAtomic,
   );
 
+  await sendInstructions(rpc, sponsor, [
+    await rotateAuthorityInstruction(
+      marketplaceConfig,
+      sponsor,
+      settlementAuthority,
+      programData,
+    ),
+    pause,
+  ]);
   const reconciliation = runDurableReconciliation({
     workflowDatabase: path.join(stateDirectory, "workflow.sqlite3"),
     quoteId: reward_quote_id,
@@ -588,6 +759,17 @@ async function runMarketplaceFlow(
   assert.equal(reconciliation.transaction_signature, settlement.signature);
   assert.equal(reconciliation.capture_session_id, capture_session_id);
   assert.equal(reconciliation.reward_quote_id, reward_quote_id);
+  await sendInstructions(rpc, sponsor, [reclaim]);
+  assert.equal(
+    await tokenBalance(rpc, sponsorTokenAccount),
+    RECLAIM_BUDGET_ATOMIC,
+  );
+  assert.equal(await tokenBalance(rpc, reclaimVault), BigInt(0));
+  await assert.rejects(
+    sendInstructions(rpc, sponsor, [reclaim]),
+    /CampaignNotActive/u,
+  );
+  await sendInstructions(rpc, sponsor, [resume]);
 
   await sendInstructions(rpc, sponsor, [
     mintToInstruction({
@@ -607,7 +789,10 @@ async function runMarketplaceFlow(
     source: sponsorTokenAccount,
     destination: treasuryTokenAccount,
   });
-  assert.equal(await tokenBalance(rpc, sponsorTokenAccount), BigInt(0));
+  assert.equal(
+    await tokenBalance(rpc, sponsorTokenAccount),
+    RECLAIM_BUDGET_ATOMIC,
+  );
   assert.equal(
     await tokenBalance(rpc, treasuryTokenAccount),
     expectedFeeAtomic + CORRIDOR_PRICE_ATOMIC,
@@ -628,6 +813,8 @@ async function runMarketplaceFlow(
     treasury_fee_atomic: expectedFeeAtomic.toString(),
     remaining_budget_atomic: expectedRemaining.toString(),
     duplicate_claim: "rejected",
+    governance: "bootstrap-pause-rotation-reclaim",
+    paused_reclaim_atomic: RECLAIM_BUDGET_ATOMIC.toString(),
     reconciliation_status: "FINALIZED",
     recovered_after_submission: "true",
     corridor_sale_signature: sale.signature,
@@ -866,6 +1053,8 @@ async function initializeMarketplaceInstruction(input: {
   readonly marketplaceConfig: Address;
   readonly mint: Address;
   readonly treasuryTokenAccount: Address;
+  readonly programData: Address;
+  readonly upgradeAuthority: KeyPairSigner;
 }): Promise<LocalInstruction> {
   const data = new Uint8Array(10);
   data.set(await discriminator("initialize_marketplace"), 0);
@@ -879,6 +1068,9 @@ async function initializeMarketplaceInstruction(input: {
       { address: input.mint, role: AccountRole.READONLY },
       { address: input.treasuryTokenAccount, role: AccountRole.READONLY },
       { address: SYSTEM_PROGRAM_ADDRESS, role: AccountRole.READONLY },
+      { address: QVET_MARKETPLACE_PROGRAM_ADDRESS, role: AccountRole.READONLY },
+      { address: input.programData, role: AccountRole.READONLY },
+      readonlySignerMeta(input.upgradeAuthority),
     ],
     data,
   };
@@ -891,8 +1083,12 @@ async function createCampaignInstruction(input: {
   readonly campaignVault: Address;
   readonly mint: Address;
   readonly sponsorTokenAccount: Address;
+  readonly campaignId?: string;
+  readonly budgetAtomic?: bigint;
+  readonly durationSeconds?: number;
 }): Promise<LocalInstruction> {
-  const campaignId = new TextEncoder().encode(CAMPAIGN_ID);
+  const budget = input.budgetAtomic ?? CAMPAIGN_BUDGET_ATOMIC;
+  const campaignId = new TextEncoder().encode(input.campaignId ?? CAMPAIGN_ID);
   const data = new Uint8Array(8 + 4 + campaignId.length + 8 + 8 + 8);
   const view = new DataView(data.buffer);
   let offset = 0;
@@ -902,11 +1098,15 @@ async function createCampaignInstruction(input: {
   offset += 4;
   data.set(campaignId, offset);
   offset += campaignId.length;
-  view.setBigUint64(offset, CAMPAIGN_BUDGET_ATOMIC, true);
+  view.setBigUint64(offset, budget, true);
   offset += 8;
-  view.setBigUint64(offset, MAX_BOUNTY_ATOMIC, true);
+  view.setBigUint64(
+    offset,
+    budget < MAX_BOUNTY_ATOMIC ? budget : MAX_BOUNTY_ATOMIC,
+    true,
+  );
   offset += 8;
-  view.setBigInt64(offset, BigInt(3_600), true);
+  view.setBigInt64(offset, BigInt(input.durationSeconds ?? 3_600), true);
   return {
     programAddress: QVET_MARKETPLACE_PROGRAM_ADDRESS,
     accounts: [
@@ -921,6 +1121,66 @@ async function createCampaignInstruction(input: {
       { address: SYSTEM_PROGRAM_ADDRESS, role: AccountRole.READONLY },
     ],
     data,
+  };
+}
+
+async function setPausedInstruction(
+  config: Address,
+  admin: KeyPairSigner,
+  paused: boolean,
+): Promise<LocalInstruction> {
+  const data = new Uint8Array(9);
+  data.set(await discriminator("set_marketplace_paused"));
+  data[8] = Number(paused);
+  return {
+    programAddress: QVET_MARKETPLACE_PROGRAM_ADDRESS,
+    data,
+    accounts: [
+      { address: config, role: AccountRole.WRITABLE },
+      readonlySignerMeta(admin),
+    ],
+  };
+}
+
+async function rotateAuthorityInstruction(
+  config: Address,
+  admin: KeyPairSigner,
+  successor: KeyPairSigner,
+  programData: Address,
+): Promise<LocalInstruction> {
+  return {
+    programAddress: QVET_MARKETPLACE_PROGRAM_ADDRESS,
+    data: await discriminator("rotate_settlement_authority"),
+    accounts: [
+      { address: config, role: AccountRole.WRITABLE },
+      readonlySignerMeta(admin),
+      readonlySignerMeta(successor),
+      { address: QVET_MARKETPLACE_PROGRAM_ADDRESS, role: AccountRole.READONLY },
+      { address: programData, role: AccountRole.READONLY },
+    ],
+  };
+}
+
+async function reclaimCampaignInstruction(input: {
+  readonly sponsor: KeyPairSigner;
+  readonly marketplaceConfig: Address;
+  readonly campaign: Address;
+  readonly campaignVault: Address;
+  readonly mint: Address;
+  readonly sponsorTokenAccount: Address;
+}): Promise<LocalInstruction> {
+  return {
+    programAddress: QVET_MARKETPLACE_PROGRAM_ADDRESS,
+    data: await discriminator("cancel_or_reclaim_campaign"),
+    accounts: [
+      { address: input.marketplaceConfig, role: AccountRole.READONLY },
+      { address: input.campaign, role: AccountRole.WRITABLE },
+      { address: input.campaignVault, role: AccountRole.WRITABLE },
+      { address: input.mint, role: AccountRole.READONLY },
+      { address: input.sponsorTokenAccount, role: AccountRole.WRITABLE },
+      signerMeta(input.sponsor),
+      { address: TOKEN_PROGRAM_ADDRESS, role: AccountRole.READONLY },
+    ],
   };
 }
 
@@ -971,7 +1231,7 @@ async function sendInstructions(
     .send();
   if (simulation.value.err !== null) {
     throw new Error(
-      `Local transaction simulation failed: ${JSON.stringify(simulation.value.err)}`,
+      `Local transaction simulation failed: ${formatRpcValue(simulation.value.err)}\n${simulation.value.logs?.join("\n") ?? ""}`,
     );
   }
   const signatureText = await rpc

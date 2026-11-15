@@ -57,11 +57,9 @@ class ReconciliationBatchResult:
 
 @dataclass(frozen=True, slots=True)
 class _MarketplaceConfigState:
-    settlement_authority: str
     allowed_mint: str
     treasury_token_account: str
     fee_bps: int
-    is_paused: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -69,6 +67,7 @@ class _TransactionEvidence:
     slot: int
     block_time_seconds: int | None
     account_keys: tuple[str, ...]
+    signer_keys: tuple[str, ...]
     instructions: tuple[Mapping[str, object], ...]
     pre_token_balances: tuple[Mapping[str, object], ...]
     post_token_balances: tuple[Mapping[str, object], ...]
@@ -439,6 +438,14 @@ def _transaction_evidence(result: object, signature: str) -> _TransactionEvidenc
         for item in _sequence(loaded.get("readonly"), "loaded readonly addresses")
     )
     account_keys = static_keys + loaded_writable + loaded_readonly
+    header = _mapping(message.get("header"), "transaction message header")
+    signer_count = _non_negative_int(
+        header.get("numRequiredSignatures"), "transaction signer count"
+    )
+    if not 1 <= signer_count <= len(static_keys) or signer_count != len(signatures):
+        raise _EvidenceConflict(
+            "transaction signer count differs from the signed message"
+        )
     instructions = _sequence(message.get("instructions"), "transaction instructions")
     parsed_instructions: list[Mapping[str, object]] = []
     for raw_instruction in instructions:
@@ -455,6 +462,7 @@ def _transaction_evidence(result: object, signature: str) -> _TransactionEvidenc
         slot=slot,
         block_time_seconds=block_time,
         account_keys=account_keys,
+        signer_keys=static_keys[:signer_count],
         instructions=tuple(parsed_instructions),
         pre_token_balances=tuple(
             _mapping(item, "pre token balance")
@@ -492,25 +500,22 @@ def _verify_program_accounts(
         accounts[0], addresses.program, "MarketplaceConfig"
     )
     config_reader.pubkey("admin")
-    settlement_authority = config_reader.pubkey("settlement authority")
+    config_reader.pubkey("settlement authority")
     allowed_mint = config_reader.pubkey("allowed mint")
     treasury_token = config_reader.pubkey("treasury token account")
     fee_bps = config_reader.u16("fee basis points")
-    paused = config_reader.boolean("marketplace pause state")
+    config_reader.boolean("marketplace pause state")
     config_reader.u8("marketplace bump")
     config_reader.finish("MarketplaceConfig", allow_zero_padding=True)
     config = _MarketplaceConfigState(
-        settlement_authority=settlement_authority,
         allowed_mint=allowed_mint,
         treasury_token_account=treasury_token,
         fee_bps=fee_bps,
-        is_paused=paused,
     )
     if (
         config.allowed_mint != attempt.mint
         or config.treasury_token_account != addresses.treasury_token
         or config.fee_bps > 1_000
-        or config.is_paused
     ):
         raise _EvidenceConflict("marketplace configuration differs from settlement")
 
@@ -567,6 +572,15 @@ def _verify_transaction(
         evidence=evidence,
         program_address=addresses.program,
     )
+    if (
+        len(instruction_accounts) != 11
+        or instruction_accounts[8] not in evidence.signer_keys
+    ):
+        raise _EvidenceConflict(
+            "marketplace transaction did not sign for the settlement authority"
+        )
+    # The successful instruction validated its authority at execution. A later
+    # pause or rotation does not change that finalized transaction.
     expected_accounts = (
         addresses.config,
         addresses.campaign,
@@ -576,7 +590,7 @@ def _verify_transaction(
         addresses.contributor_token,
         addresses.treasury_token,
         addresses.claim,
-        config.settlement_authority,
+        instruction_accounts[8],
         TOKEN_PROGRAM_ADDRESS,
         SYSTEM_PROGRAM_ADDRESS,
     )
