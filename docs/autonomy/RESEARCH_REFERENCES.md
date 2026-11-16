@@ -42,6 +42,12 @@ The existing repository already uses `@solana/kit`. Keep current Kit-based archi
 
 The extent verification command is `python -m unittest tests.autonomy.test_world_store tests.autonomy.test_enterprise_api`. It exercises the v1 backfill, antimeridian queries, new versions, tenant filtering, and pagination on temporary databases. [SQLite RTree precision](https://www.sqlite.org/rtree.html#roundoff_error), [RFC 7946 §5.2](https://www.rfc-editor.org/rfc/rfc7946.html#section-5.2), [PostGIS geometry intersections](https://postgis.net/docs/ST_Intersects.html), and [OGC API Features](https://ogcapi.ogc.org/features/) provide comparison points. QVET does not claim GeoJSON or OGC API Features conformance for its coverage endpoint.
 
+## Exact SVM compatibility
+
+The [upstream Python x402 2.30.0 SDK](https://pypi.org/project/x402/2.30.0/) (Apache-2.0) rejected the QVET loopback offer because its SVM client recognizes a fixed set of network identifiers. An offline SDK transaction preserved the offered memo but used a version-0 message, two required signers, and two compute-budget instructions. The existing buyer-paid checkout rejected that transaction. This vector made no network calls. The [reference TypeScript implementation](https://github.com/x402-foundation/x402/tree/main/typescript/packages/mechanisms/svm) also models fee sponsorship; it was reviewed, not executed.
+
+Keep recovery in the current durable purchase ledger. Revisit upstream adoption when a reference client and facilitator support the test network without spoofing a public genesis and QVET verifies fulfillment, authorization, and reconciliation against the same immutable release.
+
 ## Recorded repeat-visit result
 
 Run `python -m scripts.boreas_repeat_visit` to reproduce the pose-only versus trimmed reciprocal-nearest rigid registration comparison. [Boreas original Velodyne release](https://registry.opendata.aws/boreas/), University of Toronto ASRL, CC BY 4.0. The harness fetches four sweeps, two bounded CSV prefixes and two calibration matrices into memory from the official bucket. It emits object URLs, byte counts and SHA-256 for each input and publishes no raw data.
@@ -61,6 +67,10 @@ In one local run the harness fetched 21,454,946 bytes. Both calibration files ha
 Fit reciprocal overlap was 45.1%. The evaluation took 5.84 seconds after data preparation and peaked at 23.5 MB of traced allocations for the run, not process RSS. The 1.9% median improvement missed the 10% gate, so WorldGraph retains pose-only updates by default. This measures residual agreement on separate sweeps from two visits to one location rather than ground-truth localization error or held-out-city generalization. Compare a native GICP candidate on independent segments with pose perturbations, false associations and external reference measurements before adopting repeat-visit correction.
 
 ## Rust-backed MCAP validation
+
+On Windows with Python 3.12.14 and `jsonschema-rs==0.64.1`, `python -m tests.autonomy.bench_mcap_validation` returned identical WorldGraph output over 12 timed runs per engine. Python and Rust p50 were 3,455 ms and 1,051 ms; p95 were 6,016 ms and 2,369 ms. Other verification processes shared the machine. These are fixture measurements, not field throughput.
+
+In the fixture test's cumulative profile, schema validation took 4.82 seconds across all validation calls, while landmark clustering took 0.16 seconds across two builds. Keep schema validation opt-in; defer a clustering rewrite until a larger, representative route makes it a measured bottleneck.
 
 A profile of the 10-second canonical capture attributed 6.38 of 9.25 profiled WorldGraph build seconds to per-message JSON Schema validation. A separate warm benchmark on Windows used Python 3.12.14, `jsonschema` 4.26.0 and [jsonschema-rs](https://pypi.org/project/jsonschema-rs/0.64.1/) 0.64.1. Both engines read the same MCAP, verify framing, CRC, embedded schemas and ordered messages, and emit equivalent canonical WorldGraph output. The pilot matched 191 schema acceptance decisions on valid and altered messages.
 

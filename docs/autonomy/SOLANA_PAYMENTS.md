@@ -193,6 +193,15 @@ The program enforces financial rules and transfers from the campaign vault.
 
 The current Anchor instruction authorizes settlement through the configured `settlement_authority` signer and the campaign/config account relationships. The instruction carries the quote ID, atomic amount, and expiry. It does not accept a separate opaque approval-signature byte array. Off-chain services must validate quote lineage before the authorized signer submits the transaction.
 
+### Marketplace governance
+
+- The current upgrade authority initializes the marketplace and signs alongside the admin. The program validates the executable and its loader-owned ProgramData account. Use distinct upgrade, admin, and settlement authorities. Initialize before making the program immutable.
+- The admin pauses and resumes the marketplace. A pause stops new campaigns and payouts. It does not stop the sponsor from reclaiming the campaign's recorded, unspent principal after expiry. Before expiry, the program rejects a reclaim, and after success it rejects a second reclaim.
+- The admin and the proposed successor both sign a settlement authority rotation. The previous settlement key loses its authority when rotation takes effect. The admin, mint, treasury, and fee setting do not rotate through this instruction.
+- The settlement worker checks the actual transaction signer and finalized claim. A later pause or authority rotation does not invalidate an earlier finalized payout.
+
+Keep the upgrade and admin authorities under separate custody. Loss of the admin prevents routine pause or settlement rotation; the program exposes no admin replacement instruction. Expiry reclaim does not close accounts, return rent, or refund unsolicited token transfers to a vault.
+
 This is honest architecture:
 
 - QVET controls data-quality scoring;
@@ -268,7 +277,7 @@ Development:
 - devnet;
 - deterministic mocks for unit tests.
 
-The local-validator test builds the declared `qvet_marketplace` program for SBF, loads it under the configured program ID, creates an ephemeral six-decimal SPL mint, funds a campaign, settles one reward, verifies exact balances, rejects a duplicate quote, restarts the durable workflow boundary, and finalizes accounting through the reconciliation worker. The test uses unfunded local keypairs and never contacts a public cluster.
+The local-validator test builds the declared `qvet_marketplace` program for SBF and loads it as an upgradeable program under the configured ID. It checks initialization authority, pause, rotation, payout, replay rejection, expired sponsor reclaim and exact token balances using an ephemeral six-decimal SPL mint. It restarts the durable workflow and reconciles the historical payout after a later pause and rotation. It never contacts a public cluster.
 
 Production:
 

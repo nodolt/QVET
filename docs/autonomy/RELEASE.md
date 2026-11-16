@@ -30,6 +30,6 @@ Compare the JSON objects with `solana/idl/qvet_marketplace.json`. Release builds
 
 `pnpm solana:demo:preflight --cluster devnet` verifies cluster genesis and reads the configured program account at finalized commitment. Supply `--sponsor PUBLIC_KEY` to derive and look up the replay's campaign and claim without signing.
 
-Devnet and mainnet deployments require verifying initializer and upgrade authority, settlement-key rotation, pause and recovery controls, rent exemption, and the canonical USDC mint against the checked-in IDL and reproducible SBF binary. Local validator runs use an ephemeral six-decimal SPL mint rather than live USDC.
+Before a Devnet release, review the clean source revision and IDL; reproduce and checksum the SBF binary; confirm the cluster genesis, program address, upgrade and admin custody, settlement successor, mint, treasury, and on-chain cost. Rehearse pause, rotation, and expired sponsor recovery with the same program build. After an authorized deployment, link the independently verified executable and finalized receipt for the released revision. Account existence alone does not prove binary provenance. Local validator runs use an ephemeral six-decimal SPL mint rather than live USDC.
 
-Roadside traffic control modules (`qvet_demo/`) remain separate from the Autonomy evidence archive and include gateway initialization and per-frame watchdog checks.
+Roadside traffic control modules (`qvet_demo/`) remain separate from the Autonomy evidence archive. Field actuation requires its own release gate, including independent verification of the fallback when sensor frames stop.

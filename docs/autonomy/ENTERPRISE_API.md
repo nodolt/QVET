@@ -151,7 +151,11 @@ The enterprise CLI leaves checkout disabled unless all five `QVET_LOCAL_CHECKOUT
 3. On 202, poll the same URL with your bearer credential. On an uncertain submission, resend the identical signed bytes before expiry. The service pins the signature before submission and never substitutes a new signature for an unresolved attempt. An expired unsigned offer is replaceable. Expiry stops submission retries; it does not block reconciliation of an already-pinned signature.
 4. After finality, the service returns the artifact and `PAYMENT-RESPONSE`. A retry or a request to the canonical artifact route returns the same bytes without paying again. If artifact delivery fails, restore the stored bytes and retry the original URL.
 
-The implementation uses [x402 V2 Exact SVM](https://github.com/x402-foundation/x402/blob/main/specs/schemes/exact/scheme_exact_svm.md) headers and memo terms with a buyer-paid local legacy transaction rather than a sponsored facilitator flow. Public-chain execution and upstream SDK interoperability are validated as separate gates. Do not remove unresolved intents or finalized entitlement rows as part of short-lived cache or log retention.
+Run `python -m qvet_autonomy.api reconcile-corridor-purchases --limit 10` with the same `QVET_ENTERPRISE_DB` and local checkout settings as the API. Schedule it at a bounded interval. Workers lease unresolved purchases, read the pinned signature at finalized commitment, and compare exact buyer and merchant token deltas before granting access. They never submit a transaction. A worker backs off between checks; exhausted or inconclusive attempts enter `REVIEW` without revoking or charging an entitlement.
+
+For `REVIEW`, retain the purchase and pinned signature, compare the transaction and token balances using an independent RPC read on the same genesis, and resolve the original intent before any new debit. The authenticated buyer still polls the original URL against the same signature. Restore missing or corrupt saved artifacts from a trusted backup; do not delete the finalized entitlement to retry delivery.
+
+The route uses [x402 V2 Exact SVM](https://github.com/x402-foundation/x402/blob/main/specs/schemes/exact/scheme_exact_svm.md) headers and memo terms with a buyer-paid local legacy transaction. The upstream Python x402 2.30.0 client rejected the local genesis identifier, and its reference transaction topology differs from this checkout. Neither a sponsored facilitator nor a public-chain purchase is part of the supported route.
 
 ## Verification
 
