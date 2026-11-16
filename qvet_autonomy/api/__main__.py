@@ -68,6 +68,11 @@ def build_parser() -> argparse.ArgumentParser:
     serve = commands.add_parser("serve")
     serve.add_argument("--host", default="127.0.0.1")
     serve.add_argument("--port", type=int, default=8080)
+    recovery = commands.add_parser(
+        "reconcile-corridor-purchases",
+        help="Verify a bounded batch of existing purchase signatures",
+    )
+    recovery.add_argument("--limit", type=int, default=10)
     worker = commands.add_parser("process-captures")
     worker.add_argument("--once", action="store_true")
     worker.add_argument("--poll-seconds", type=float, default=2)
@@ -88,6 +93,19 @@ def main(arguments: list[str] | None = None) -> int:
     parser = build_parser()
     options = parser.parse_args(arguments)
     settings = ApiSettings.from_environment()
+    if options.command == "reconcile-corridor-purchases":
+        checkout = _local_checkout()
+        if checkout is None:
+            parser.error("corridor checkout configuration is required")
+        try:
+            with CorridorStore(settings.enterprise_database_path) as store:
+                summary = checkout.reconcile_batch(
+                    store, now=int(time.time()), limit=options.limit
+                )
+        except ValueError as error:
+            parser.error(str(error))
+        print(json.dumps(summary, sort_keys=True))
+        return 0
     if options.command == "serve":
         checkout = _local_checkout()
         if checkout is not None and options.host != "127.0.0.1":

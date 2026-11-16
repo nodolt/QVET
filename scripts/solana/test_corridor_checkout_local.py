@@ -14,7 +14,7 @@ from solders.pubkey import Pubkey
 
 from qvet_autonomy.api.app import ApiSettings, create_app
 from qvet_autonomy.api.corridor_checkout import LocalCheckout, encode_header
-from qvet_autonomy.api.corridors import CorridorSpec, publish_corridor
+from qvet_autonomy.api.corridors import CorridorSpec, CorridorStore, publish_corridor
 from qvet_autonomy.api.store import EnterpriseStore
 from qvet_autonomy.workflow.reconciliation import HttpSolanaRpcTransport
 from qvet_autonomy.world.store import WorldGraphStore
@@ -114,13 +114,17 @@ def pay(
             raise RuntimeError(
                 f"payment submission failed: {response.status_code} {response.text}"
             )
-    with TestClient(create_app(settings, checkout=checkout)) as client:
-        deadline = time.monotonic() + 55
-        while True:
-            response = client.get(resource, headers=headers)
-            if response.status_code != 202 or time.monotonic() >= deadline:
+    deadline = time.monotonic() + 55
+    while True:
+        with CorridorStore(settings.enterprise_database_path) as store:
+            result = checkout.reconcile_batch(store, now=int(time.time()))
+            if store.read(BUYER, "local-validator-corridor", 1) is not None:
                 break
-            time.sleep(1)
+        if time.monotonic() >= deadline or result["rejected"] or result["review"]:
+            raise RuntimeError(f"payment worker did not verify finality: {result}")
+        time.sleep(1)
+    with TestClient(create_app(settings, checkout=checkout)) as client:
+        response = client.get(resource, headers=headers)
         if response.status_code != 200:
             raise RuntimeError(
                 f"payment did not finalize: {response.status_code} {response.text}"

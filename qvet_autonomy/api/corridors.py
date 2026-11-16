@@ -60,6 +60,16 @@ class CorridorStore:
             );
             CREATE UNIQUE INDEX IF NOT EXISTS corridor_paid_signature
                 ON corridor_purchases(signature) WHERE finalized_slot IS NOT NULL;
+            CREATE TABLE IF NOT EXISTS corridor_purchase_checks (
+                purchase_id TEXT PRIMARY KEY REFERENCES corridor_purchases(purchase_id),
+                state TEXT NOT NULL CHECK (state IN ('PENDING', 'CONFIRMED', 'FINALIZED', 'REJECTED', 'REVIEW')),
+                attempts INTEGER NOT NULL DEFAULT 0,
+                next_check_at INTEGER NOT NULL DEFAULT 0,
+                lease_token TEXT,
+                lease_until INTEGER,
+                confirmed_at INTEGER,
+                verified_at INTEGER
+            );
             """)
 
     def __enter__(self) -> Self:

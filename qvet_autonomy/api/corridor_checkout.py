@@ -18,6 +18,8 @@ TOKEN = Pubkey.from_string("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA")
 MEMO = Pubkey.from_string("MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr")
 ATA = Pubkey.from_string("ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL")
 OFFER_SECONDS = 120
+CHECK_LEASE_SECONDS = 45
+MAX_CHECK_ATTEMPTS = 8
 PUBLIC_CHAIN_REFERENCES = frozenset(
     {
         "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp",
@@ -32,6 +34,12 @@ class CheckoutInvalid(ValueError):
 
 
 class CheckoutPending(RuntimeError):
+    def __init__(self, message: str, *, confirmed: bool = False) -> None:
+        super().__init__(message)
+        self.confirmed = confirmed
+
+
+class CheckoutRejected(CheckoutInvalid):
     pass
 
 
@@ -216,6 +224,8 @@ class LocalCheckout:
         purchase_id: str,
         header: str | None,
         now: int,
+        *,
+        lease: str | None = None,
     ) -> tuple[sqlite3.Row, dict[str, object]] | None:
         row = store.connection.execute(
             """SELECT * FROM corridor_purchases WHERE purchase_id = ? AND buyer = ?""",
@@ -226,6 +236,12 @@ class LocalCheckout:
         challenge = _document(json.loads(str(row["requirements_json"])))
         if row["finalized_slot"] is not None:
             return row, challenge
+        check = store.connection.execute(
+            "SELECT state FROM corridor_purchase_checks WHERE purchase_id = ?",
+            (purchase_id,),
+        ).fetchone()
+        if check is not None and check["state"] == "REJECTED":
+            raise CheckoutRejected("validator rejected the payment transaction")
         requirement = _requirement(challenge)
         payer = _text(_document(requirement.get("extra")).get("feePayer"))
         if requirement != self._terms(challenge, payer):
@@ -298,9 +314,14 @@ class LocalCheckout:
             or type(slot) is not int
             or slot < 0
         ):
-            raise CheckoutPending("payment has not finalized")
+            raise CheckoutPending(
+                "payment has not finalized",
+                confirmed=status.get("confirmationStatus") == "confirmed"
+                and "err" in status
+                and status["err"] is None,
+            )
         if status["err"] is not None:
-            raise CheckoutInvalid("validator rejected the payment transaction")
+            raise CheckoutRejected("validator rejected the payment transaction")
         result = self._request(
             "getTransaction",
             signature,
@@ -314,10 +335,11 @@ class LocalCheckout:
             raise CheckoutPending("finalized transaction is not yet available")
         evidence = _document(result)
         transaction = evidence.get("transaction")
+        metadata = _document(evidence.get("meta"))
         if (
             evidence.get("slot") != slot
-            or "err" not in _document(evidence.get("meta"))
-            or _document(evidence.get("meta"))["err"] is not None
+            or "err" not in metadata
+            or metadata["err"] is not None
             or not isinstance(transaction, list)
             or len(transaction) != 2
             or transaction[1] != "base64"
@@ -326,21 +348,110 @@ class LocalCheckout:
             raise CheckoutInvalid(
                 "finalized transaction does not satisfy the saved offer"
             )
+        _verify_token_deltas(_text(transaction[0]), requirement, metadata)
         try:
             with store.connection:
-                store.connection.execute(
+                updated = store.connection.execute(
                     """UPDATE corridor_purchases SET finalized_slot = ?
-                       WHERE purchase_id = ? AND buyer = ? AND signature = ? AND finalized_slot IS NULL""",
-                    (slot, purchase_id, buyer, signature),
-                )
+                       WHERE purchase_id = ? AND buyer = ? AND signature = ? AND finalized_slot IS NULL
+                       AND (? IS NULL OR EXISTS (
+                           SELECT 1 FROM corridor_purchase_checks AS c
+                           WHERE c.purchase_id = corridor_purchases.purchase_id AND c.lease_token = ?
+                       ))""",
+                    (slot, purchase_id, buyer, signature, lease, lease),
+                ).rowcount
+                if updated:
+                    store.connection.execute(
+                        """INSERT INTO corridor_purchase_checks(purchase_id, state, verified_at)
+                           VALUES (?, 'FINALIZED', ?)
+                           ON CONFLICT(purchase_id) DO UPDATE SET state = 'FINALIZED',
+                              verified_at = excluded.verified_at, lease_token = NULL, lease_until = NULL""",
+                        (purchase_id, now),
+                    )
         except sqlite3.IntegrityError as error:
             raise CheckoutInvalid(
                 "transaction already fulfilled a different purchase"
             ) from error
-        return store.connection.execute(
+        current = store.connection.execute(
             "SELECT * FROM corridor_purchases WHERE purchase_id = ? AND buyer = ?",
             (purchase_id, buyer),
-        ).fetchone(), challenge
+        ).fetchone()
+        if current is None or current["finalized_slot"] is None:
+            raise CheckoutPending("payment verification lease changed")
+        return current, challenge
+
+    def reconcile_batch(
+        self, store: CorridorStore, *, now: int, limit: int = 10
+    ) -> dict[str, int]:
+        if not 1 <= limit <= 50:
+            raise ValueError("purchase reconciliation limit must be between 1 and 50")
+        summary = {"finalized": 0, "pending": 0, "rejected": 0, "review": 0}
+        for _ in range(limit):
+            lease = secrets.token_hex(16)
+            with store.connection:
+                store.connection.execute("BEGIN IMMEDIATE")
+                row = store.connection.execute(
+                    """SELECT p.purchase_id, p.buyer, COALESCE(c.attempts, 0) AS attempts
+                       FROM corridor_purchases AS p
+                       LEFT JOIN corridor_purchase_checks AS c USING (purchase_id)
+                       WHERE p.signature IS NOT NULL AND p.finalized_slot IS NULL
+                         AND COALESCE(c.state, 'PENDING') IN ('PENDING', 'CONFIRMED')
+                         AND COALESCE(c.next_check_at, 0) <= ?
+                         AND COALESCE(c.lease_until, 0) <= ?
+                       ORDER BY COALESCE(c.next_check_at, 0), p.purchase_id LIMIT 1""",
+                    (now, now),
+                ).fetchone()
+                if row is None:
+                    break
+                purchase_id, buyer, attempts = (
+                    str(row["purchase_id"]),
+                    str(row["buyer"]),
+                    int(row["attempts"]),
+                )
+                store.connection.execute(
+                    """INSERT INTO corridor_purchase_checks(purchase_id, state, lease_token, lease_until)
+                       VALUES (?, 'PENDING', ?, ?)
+                       ON CONFLICT(purchase_id) DO UPDATE SET lease_token = excluded.lease_token,
+                           lease_until = excluded.lease_until""",
+                    (purchase_id, lease, now + CHECK_LEASE_SECONDS),
+                )
+            confirmed = False
+            try:
+                result = self.purchase(
+                    store, buyer, purchase_id, None, now, lease=lease
+                )
+                if result is not None and result[0]["finalized_slot"] is not None:
+                    summary["finalized"] += 1
+                    continue
+                state = "REVIEW"
+            except CheckoutRejected:
+                state = "REJECTED"
+            except CheckoutInvalid:
+                state = "REVIEW"
+            except CheckoutPending as error:
+                confirmed = error.confirmed
+                state = "REVIEW" if attempts + 1 >= MAX_CHECK_ATTEMPTS else "PENDING"
+            with store.connection:
+                changed = store.connection.execute(
+                    """UPDATE corridor_purchase_checks
+                       SET state = CASE WHEN ? = 'PENDING' AND (state = 'CONFIRMED' OR ?) THEN 'CONFIRMED' ELSE ? END,
+                           confirmed_at = COALESCE(confirmed_at, ?),
+                           attempts = attempts + 1, next_check_at = ?,
+                           lease_token = NULL, lease_until = NULL
+                       WHERE purchase_id = ? AND lease_token = ?""",
+                    (
+                        state,
+                        confirmed,
+                        state,
+                        now if confirmed else None,
+                        now + min(120, 2**attempts),
+                        purchase_id,
+                        lease,
+                    ),
+                ).rowcount
+            if changed:
+                summary[state.lower()] += 1
+        return summary
 
 
 def _requirement(challenge: dict[str, object]) -> dict[str, object]:
@@ -410,3 +521,65 @@ def _checked_transaction(encoded: str, requirement: dict[str, object]) -> str:
     if verified != {TOKEN, MEMO}:
         raise CheckoutInvalid("transaction is missing the expected transfer or memo")
     return str(transaction.signatures[0])
+
+
+def _verify_token_deltas(
+    encoded: str,
+    requirement: dict[str, object],
+    metadata: dict[str, object],
+) -> None:
+    message = Transaction.from_bytes(_decode(encoded, cap=1644)).message
+    transfer = next(
+        instruction
+        for instruction in message.instructions
+        if message.account_keys[instruction.program_id_index] == TOKEN
+    )
+    source, _, destination, _ = transfer.accounts
+    mint = _text(requirement["asset"])
+    payer = _text(_document(requirement["extra"])["feePayer"])
+    merchant = _text(requirement["payTo"])
+    amount = int(_text(requirement["amount"]))
+    pre, post = metadata.get("preTokenBalances"), metadata.get("postTokenBalances")
+    for index, owner, expected in (
+        (source, payer, -amount),
+        (destination, merchant, amount),
+    ):
+        if (
+            _payment_balance(post, index, owner, mint)
+            - _payment_balance(pre, index, owner, mint)
+            != expected
+        ):
+            raise CheckoutInvalid(
+                "finalized token balance deltas do not match the saved payment"
+            )
+
+
+def _payment_balance(entries: object, index: int, owner: str, mint: str) -> int:
+    if not isinstance(entries, list):
+        raise CheckoutPending("validator has not supplied transaction token balances")
+    records = [_document(entry) for entry in entries]
+    matches = [
+        entry
+        for entry in records
+        if type(entry.get("accountIndex")) is int and entry["accountIndex"] == index
+    ]
+    if len(matches) != 1:
+        raise CheckoutInvalid(
+            "finalized transaction has ambiguous token balance evidence"
+        )
+    record = matches[0]
+    value = _document(record.get("uiTokenAmount"))
+    amount = _text(value.get("amount"))
+    if (
+        record.get("mint") != mint
+        or record.get("owner") not in (None, owner)
+        or record.get("programId") not in (None, str(TOKEN))
+        or type(value.get("decimals")) is not int
+        or value["decimals"] != 6
+        or len(amount) > 20
+        or not amount.isascii()
+        or not amount.isdecimal()
+        or int(amount) > 2**64 - 1
+    ):
+        raise CheckoutInvalid("invalid finalized SPL token balance")
+    return int(amount)

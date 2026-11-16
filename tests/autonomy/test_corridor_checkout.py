@@ -39,6 +39,8 @@ class LocalRpc:
         self.sends = 0
         self.lock = threading.Lock()
         self.block_time = int(time.time())
+        self.timeout_after_send = True
+        self.wrong_delta = False
 
     def request(self, method: str, params: Sequence[object]) -> object:
         if method == "getGenesisHash":
@@ -60,14 +62,45 @@ class LocalRpc:
         if method == "sendTransaction":
             self.sends += 1
             self.wire = str(params[0])
+            if self.timeout_after_send:
+                raise TimeoutError("connection dropped after submission")
             return str(
                 Transaction.from_bytes(base64.b64decode(self.wire)).signatures[0]
             )
         if method == "getTransaction":
+            message = Transaction.from_bytes(base64.b64decode(self.wire)).message
+            transfer = next(
+                ins
+                for ins in message.instructions
+                if message.account_keys[ins.program_id_index] == TOKEN
+            )
+            source, mint, destination, payer = transfer.accounts
+
+            def balance(
+                index: int, amount: int, owner: str | None
+            ) -> dict[str, object]:
+                return {
+                    "accountIndex": index,
+                    "mint": str(message.account_keys[mint]),
+                    "owner": owner,
+                    "programId": str(TOKEN),
+                    "uiTokenAmount": {"amount": str(amount), "decimals": 6},
+                }
+
             return {
                 "slot": 90,
                 "blockTime": self.block_time,
-                "meta": {"err": None},
+                "meta": {
+                    "err": None,
+                    "preTokenBalances": [
+                        balance(source, 10000, str(message.account_keys[payer])),
+                        balance(destination, 0, None),
+                    ],
+                    "postTokenBalances": [
+                        balance(source, 0, str(message.account_keys[payer])),
+                        balance(destination, 9999 if self.wrong_delta else 10000, None),
+                    ],
+                },
                 "transaction": [self.wire, "base64"],
             }
         raise AssertionError(method)
@@ -243,6 +276,16 @@ class CorridorCheckoutTests(unittest.TestCase):
                     client.get(path + "/artifact", headers=buyer).status_code, 404
                 )
             with CorridorStore(settings.enterprise_database_path) as store:
+                self.assertEqual(
+                    checkout.reconcile_batch(store, now=rpc.block_time)["pending"], 1
+                )
+                self.assertEqual(
+                    checkout.reconcile_batch(store, now=rpc.block_time)["pending"], 0
+                )
+                check = store.connection.execute(
+                    "SELECT state, confirmed_at FROM corridor_purchase_checks"
+                ).fetchone()
+                self.assertEqual(tuple(check), ("CONFIRMED", rpc.block_time))
                 store.withdraw("seller", "test-corridor", 1)
                 with store.connection:
                     saved = bytes(
@@ -259,6 +302,19 @@ class CorridorCheckoutTests(unittest.TestCase):
                     client.get(artifact, headers=outsider).status_code, 404
                 )
                 rpc.finalized = True
+                rpc.wrong_delta = True
+                self.assertEqual(client.get(artifact, headers=buyer).status_code, 422)
+                rpc.wrong_delta = False
+                with ThreadPoolExecutor(max_workers=2) as pool:
+
+                    def reconcile(_: int) -> int:
+                        with CorridorStore(settings.enterprise_database_path) as store:
+                            return checkout.reconcile_batch(store, now=rpc.block_time)[
+                                "finalized"
+                            ]
+
+                    self.assertEqual(sum(pool.map(reconcile, range(2))), 1)
+                self.assertEqual(rpc.sends, 1)
                 self.assertEqual(client.get(artifact, headers=buyer).status_code, 503)
                 with (
                     CorridorStore(settings.enterprise_database_path) as store,
