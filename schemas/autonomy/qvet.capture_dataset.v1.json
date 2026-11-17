@@ -45,6 +45,10 @@
         "firmware_version": { "$ref": "#/$defs/identifier" },
         "calibration_id": { "$ref": "#/$defs/identifier" },
         "pipeline_version": { "$ref": "#/$defs/identifier" },
+        "capture_authentication": { "const": "enrolled_ed25519" },
+        "capture_manifest_sha256": { "$ref": "#/$defs/digest" },
+        "calibration_sha256": { "$ref": "#/$defs/digest" },
+        "capture_source": { "enum": ["fixture", "operational"] },
         "input_chunk_ids": {
           "type": "array",
           "minItems": 1,
@@ -137,6 +141,16 @@
           },
           "additionalProperties": false
         }
+      },
+      "dependentRequired": {
+        "capture_authentication": [
+          "capture_manifest_sha256",
+          "calibration_sha256",
+          "capture_source"
+        ],
+        "capture_manifest_sha256": ["capture_authentication"],
+        "calibration_sha256": ["capture_authentication"],
+        "capture_source": ["capture_authentication"]
       },
       "additionalProperties": false
     }

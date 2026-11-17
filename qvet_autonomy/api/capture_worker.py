@@ -13,6 +13,7 @@ from hashlib import sha256
 from itertools import pairwise
 from pathlib import Path
 
+from qvet_autonomy.api.device_proof import chunk_commitment
 from qvet_autonomy.api.store import (
     CaptureLease,
     CaptureLeaseLost,
@@ -20,7 +21,12 @@ from qvet_autonomy.api.store import (
     EnterpriseStore,
 )
 from qvet_autonomy.behavior.extractor import extract_behavior_from_events
-from qvet_autonomy.contracts._base import JsonValue, canonical_json, deterministic_id
+from qvet_autonomy.contracts._base import (
+    JsonValue,
+    canonical_json,
+    deterministic_id,
+    serialize_value,
+)
 from qvet_autonomy.contracts.mobile_pose import MobilePoseV1
 from qvet_autonomy.contracts.world_tile import WorldTileV1
 from qvet_autonomy.ingest.pipeline import decode_observation_chunk
@@ -42,6 +48,10 @@ class CaptureCalibration:
     radar_sensor_id: str | None
     radar_to_device: RigidTransform = field(default_factory=RigidTransform)
     device_to_vehicle: RigidTransform = field(default_factory=RigidTransform)
+
+    @property
+    def sha256(self) -> str:
+        return sha256(canonical_json(serialize_value(self)).encode("utf-8")).hexdigest()
 
 
 def load_capture_calibrations(
@@ -150,7 +160,13 @@ class CaptureWorker:
             calibration = CaptureCalibration("assumed-aligned", None)
         try:
             tile, dataset = self._build(session, calibration)
-        except (ValueError, TypeError, ArithmeticError, RecursionError):
+        except (
+            ValueError,
+            TypeError,
+            ArithmeticError,
+            RecursionError,
+            PermissionError,
+        ):
             return self._fail(lease, "INVALID_OR_UNSUPPORTED_CAPTURE", retry=False)
         except (sqlite3.OperationalError, OSError):
             return self._fail(lease, "CAPTURE_STORAGE_UNAVAILABLE", retry=True)
@@ -183,11 +199,32 @@ class CaptureWorker:
     ) -> tuple[WorldTileV1, str]:
         if not 1 <= session.expected_chunk_count <= _MAX_CHUNKS:
             raise ValueError("capture exceeds the processing chunk limit")
+        attestation = self.access.capture_attestation(
+            session.tenant_id, session.session_id
+        )
+        signed = None
+        if attestation is not None:
+            signed, key, _ = attestation
+            signed.verify(key)
+            if (
+                calibration.calibration_id == "assumed-aligned"
+                or signed.manifest.calibration_sha256 != calibration.sha256
+            ):
+                raise ValueError(
+                    "signed calibration does not match the registered transforms"
+                )
         events: list[SessionEvent] = []
         input_chunks: list[str] = []
         input_checksums: list[JsonValue] = []
         size = 0
         for chunk in self.access.iter_capture_chunks(session):
+            if signed is not None:
+                entry = signed.manifest.chunks[len(input_chunks)]
+                if (entry.chunk_id, entry.sha256) != (
+                    chunk.chunk_id,
+                    chunk_commitment(chunk),
+                ):
+                    raise ValueError("stored chunk does not match the signed manifest")
             size += chunk.uncompressed_size_bytes
             if size > _MAX_CAPTURE_BYTES:
                 raise ValueError("capture exceeds the processing byte limit")
@@ -204,6 +241,13 @@ class CaptureWorker:
             input_checksums.append(chunk.checksum_sha256)
         if not events or len(input_chunks) != session.expected_chunk_count:
             raise ValueError("capture manifest is incomplete")
+        if signed is not None and (
+            events[0].log_time_ns != int(signed.manifest.observation_from_ns)
+            or events[-1].log_time_ns != int(signed.manifest.observation_to_ns)
+            or events[0].sequence != int(signed.manifest.sequence_start)
+            or events[-1].sequence != int(signed.manifest.sequence_end)
+        ):
+            raise ValueError("decoded events do not match signed capture bounds")
         configs = [
             event.payload for event in events if event.topic == "/qvet/device_config"
         ]
@@ -268,6 +312,19 @@ class CaptureWorker:
             ],
             "ego_behavior": _stringify_timestamps(behavior.to_dict()),
         }
+        if signed is not None:
+            data["capture_manifest_sha256"] = signed.sha256
+            data["calibration_sha256"] = calibration.sha256
+            data["capture_authentication"] = "enrolled_ed25519"
+            if attestation is not None:
+                data["capture_source"] = attestation[2]
+                if attestation[2] == "operational" and (
+                    configs[0]["source_dataset"] is not None
+                    or configs[0]["capture_profile"] != "NORMAL"
+                ):
+                    raise ValueError(
+                        "operational captures require normal, non-research input"
+                    )
         return tile, canonical_json(data)
 
 

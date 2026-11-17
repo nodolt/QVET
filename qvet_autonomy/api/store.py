@@ -18,6 +18,12 @@ from pathlib import Path
 from types import TracebackType
 from typing import Self
 
+from qvet_autonomy.api.device_proof import (
+    SignedCapture,
+    chunk_commitment,
+    enrollment_message,
+    verify_signature,
+)
 from qvet_autonomy.contracts.observation_chunk import ObservationChunkV1
 from qvet_autonomy.contracts.world_tile import WorldTileV1
 from qvet_autonomy.world.store import WorldGraphStore, WorldTilePublishResult
@@ -50,6 +56,8 @@ class Principal:
     tenant_id: str
     role: str
     scopes: frozenset[str]
+    device_id: str | None = None
+    device_epoch: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -150,6 +158,7 @@ class EnterpriseStore:
         role: str,
         scopes: tuple[str, ...],
         label: str,
+        device_id: str | None = None,
     ) -> IssuedApiKey:
         _require_identifier(tenant_id, "tenant_id")
         if role not in _ROLES:
@@ -169,6 +178,15 @@ class EnterpriseStore:
         salt = secrets.token_bytes(16)
         secret_hash = hashlib.sha256(salt + secret.encode()).digest()
         with self._connection:
+            epoch = None
+            if device_id is not None:
+                if role != "CONTRIBUTOR":
+                    raise ValueError("device credentials require the contributor role")
+                self._connection.execute("BEGIN IMMEDIATE")
+                key = self._active_device_key(tenant_id, device_id)
+                if key is None:
+                    raise ValueError("device has no active enrolled key")
+                epoch = int(key["epoch"])
             self._connection.execute(
                 """INSERT INTO api_keys (
                     key_id, tenant_id, label, role, scopes_json, salt,
@@ -185,12 +203,19 @@ class EnterpriseStore:
                     time.time_ns(),
                 ),
             )
+            if device_id is not None:
+                self._connection.execute(
+                    "INSERT INTO device_api_keys VALUES (?, ?, ?)",
+                    (key_id, device_id, epoch),
+                )
         return IssuedApiKey(key_id=key_id, token=f"qvet_{key_id}.{secret}")
 
     def authenticate(self, token: str) -> Principal:
         key_id, secret = _parse_token(token)
         row = self._connection.execute(
-            "SELECT * FROM api_keys WHERE key_id = ? AND revoked_at_ns IS NULL",
+            """SELECT a.*, d.device_id, d.epoch FROM api_keys AS a
+               LEFT JOIN device_api_keys AS d USING (key_id)
+               WHERE a.key_id = ? AND a.revoked_at_ns IS NULL""",
             (key_id,),
         ).fetchone()
         if row is None:
@@ -198,6 +223,11 @@ class EnterpriseStore:
         actual = hashlib.sha256(bytes(row["salt"]) + secret.encode()).digest()
         if not hmac.compare_digest(actual, bytes(row["secret_hash"])):
             raise PermissionError("invalid API credential")
+        device = row["device_id"]
+        if device is not None:
+            active = self._active_device_key(str(row["tenant_id"]), str(device))
+            if active is None or active["epoch"] != row["epoch"]:
+                raise PermissionError("inactive device credential")
         scopes = json.loads(str(row["scopes_json"]))
         if not isinstance(scopes, list) or not all(
             isinstance(item, str) for item in scopes
@@ -208,6 +238,8 @@ class EnterpriseStore:
             tenant_id=str(row["tenant_id"]),
             role=str(row["role"]),
             scopes=frozenset(scopes),
+            device_id=None if device is None else str(device),
+            device_epoch=None if device is None else int(row["epoch"]),
         )
 
     def grant_tile(self, tenant_id: str, tile_id: str) -> None:
@@ -274,6 +306,122 @@ class EnterpriseStore:
                 (device_id, tenant_id, time.time_ns()),
             )
 
+    def _active_device_key(self, tenant_id: str, device_id: str) -> sqlite3.Row | None:
+        result: sqlite3.Row | None = self._connection.execute(
+            """SELECT k.* FROM device_signing_keys AS k JOIN devices USING (device_id)
+               WHERE tenant_id = ? AND device_id = ? AND revoked_at_ns IS NULL""",
+            (tenant_id, device_id),
+        ).fetchone()
+        return result
+
+    def enroll_device_key(
+        self,
+        tenant_id: str,
+        device_id: str,
+        epoch: int,
+        public_key: str,
+        proof: str,
+        *,
+        source: str = "fixture",
+    ) -> None:
+        if type(epoch) is not int or not 1 <= epoch <= 4_294_967_295:
+            raise ValueError("invalid device key epoch")
+        if source not in ("fixture", "operational"):
+            raise ValueError("unknown device evidence source")
+        verify_signature(
+            public_key,
+            proof,
+            enrollment_message(tenant_id, device_id, epoch, public_key),
+        )
+        with self._connection:
+            self._connection.execute("BEGIN IMMEDIATE")
+            owner = self._connection.execute(
+                "SELECT 1 FROM devices WHERE device_id = ? AND tenant_id = ?",
+                (device_id, tenant_id),
+            ).fetchone()
+            if owner is None:
+                raise PermissionError("device is not registered to the tenant")
+            last = self._connection.execute(
+                "SELECT epoch, source FROM device_signing_keys WHERE device_id = ? ORDER BY epoch DESC LIMIT 1",
+                (device_id,),
+            ).fetchone()
+            if epoch != (int(last["epoch"]) if last is not None else 0) + 1:
+                raise ValueError("device key epoch must be the next unused epoch")
+            if last is not None and last["source"] != source:
+                raise ValueError(
+                    "device evidence source cannot change across key epochs"
+                )
+            timestamp = time.time_ns()
+            self._connection.execute(
+                "UPDATE device_signing_keys SET revoked_at_ns = ? WHERE device_id = ? AND revoked_at_ns IS NULL",
+                (timestamp, device_id),
+            )
+            try:
+                self._connection.execute(
+                    "INSERT INTO device_signing_keys VALUES (?, ?, ?, ?, NULL, ?)",
+                    (device_id, epoch, public_key, timestamp, source),
+                )
+            except sqlite3.IntegrityError as error:
+                raise ValueError("device public key is already enrolled") from error
+
+    def revoke_device_key(self, tenant_id: str, device_id: str, epoch: int) -> None:
+        with self._connection:
+            changed = self._connection.execute(
+                """UPDATE device_signing_keys SET revoked_at_ns = ?
+                   WHERE device_id = ? AND epoch = ? AND revoked_at_ns IS NULL
+                     AND EXISTS (SELECT 1 FROM devices WHERE device_id = ? AND tenant_id = ?)""",
+                (time.time_ns(), device_id, epoch, device_id, tenant_id),
+            ).rowcount
+            if changed != 1:
+                raise ValueError("active device epoch not found")
+
+    def capture_attestation(
+        self, tenant_id: str, session_id: str
+    ) -> tuple[SignedCapture, str, str] | None:
+        row = self._connection.execute(
+            """SELECT a.envelope_json, k.public_key, k.source FROM capture_attestations AS a
+               JOIN capture_sessions AS s USING (session_id)
+               JOIN device_signing_keys AS k ON k.device_id = s.device_id AND k.epoch = a.epoch
+               WHERE s.tenant_id = ? AND s.session_id = ?""",
+            (tenant_id, session_id),
+        ).fetchone()
+        if row is None:
+            return None
+        return (
+            SignedCapture.model_validate_json(row["envelope_json"]),
+            str(row["public_key"]),
+            str(row["source"]),
+        )
+
+    def _authorize_capture_write(
+        self,
+        tenant_id: str,
+        device_id: str,
+        session_id: str,
+        identity: Principal | None,
+    ) -> sqlite3.Row | None:
+        enrolled = self._connection.execute(
+            "SELECT 1 FROM device_signing_keys WHERE device_id = ? LIMIT 1",
+            (device_id,),
+        ).fetchone()
+        if enrolled is None and (identity is None or identity.device_id is None):
+            return None
+        active = self._active_device_key(tenant_id, device_id)
+        if (
+            active is None
+            or identity is None
+            or identity.tenant_id != tenant_id
+            or identity.device_id != device_id
+            or identity.device_epoch != active["epoch"]
+        ):
+            raise PermissionError("capture requires an active device credential")
+        existing = self._connection.execute(
+            "SELECT epoch FROM capture_attestations WHERE session_id = ?", (session_id,)
+        ).fetchone()
+        if existing is not None and existing["epoch"] != active["epoch"]:
+            raise PermissionError("capture belongs to another device key epoch")
+        return active
+
     def start_capture_session(
         self,
         *,
@@ -284,6 +432,8 @@ class EnterpriseStore:
         sensor_config_hash: str,
         firmware_version: str,
         created_at_ns: int,
+        identity: Principal | None = None,
+        signed_manifest: SignedCapture | None = None,
     ) -> CaptureSession:
         for value, name in (
             (tenant_id, "tenant_id"),
@@ -310,31 +460,45 @@ class EnterpriseStore:
         ).fetchone()
         if device is None or str(device["tenant_id"]) != tenant_id:
             raise PermissionError("device is not registered to the tenant")
-        existing = self._connection.execute(
-            "SELECT * FROM capture_sessions WHERE session_id = ?", (session_id,)
-        ).fetchone()
-        if existing is not None:
-            session = self._capture_session(existing)
-            expected = (
-                session.tenant_id,
-                session.device_id,
-                session.expected_chunk_count,
-                session.sensor_config_hash,
-                session.firmware_version,
-                session.created_at_ns,
-            )
-            supplied = (
-                tenant_id,
-                device_id,
-                expected_chunk_count,
-                sensor_config_hash,
-                firmware_version,
-                created_at_ns,
-            )
-            if expected != supplied:
-                raise ValueError("capture session identifier has conflicting metadata")
-            return session
+        supplied = (
+            tenant_id,
+            device_id,
+            expected_chunk_count,
+            sensor_config_hash,
+            firmware_version,
+            created_at_ns,
+        )
         with self._connection:
+            self._connection.execute("BEGIN IMMEDIATE")
+            active = self._authorize_capture_write(
+                tenant_id, device_id, session_id, identity
+            )
+            if (active is None) != (signed_manifest is None):
+                raise PermissionError(
+                    "signed capture requires an enrolled device credential"
+                )
+            existing = self._connection.execute(
+                "SELECT * FROM capture_sessions WHERE session_id = ?", (session_id,)
+            ).fetchone()
+            if existing is not None:
+                session = self._capture_session(existing)
+                expected = (
+                    session.tenant_id,
+                    session.device_id,
+                    session.expected_chunk_count,
+                    session.sensor_config_hash,
+                    session.firmware_version,
+                    session.created_at_ns,
+                )
+                previous = self.capture_attestation(tenant_id, session_id)
+                if (
+                    expected != supplied
+                    or (previous[0] if previous else None) != signed_manifest
+                ):
+                    raise ValueError(
+                        "capture session identifier has conflicting metadata"
+                    )
+                return session
             self._connection.execute(
                 """INSERT INTO capture_sessions (
                     session_id, tenant_id, device_id, status, expected_chunk_count,
@@ -350,6 +514,54 @@ class EnterpriseStore:
                     created_at_ns,
                 ),
             )
+            if signed_manifest is not None and active is not None:
+                manifest = signed_manifest.manifest
+                if (
+                    (
+                        manifest.tenant_id,
+                        manifest.device_id,
+                        manifest.session_id,
+                        manifest.key_epoch,
+                    )
+                    != (tenant_id, device_id, session_id, active["epoch"])
+                    or manifest.sensor_config_hash != sensor_config_hash
+                    or manifest.firmware_version != firmware_version
+                    or len(manifest.chunks) != expected_chunk_count
+                ):
+                    raise ValueError("signed manifest does not match capture metadata")
+                if int(manifest.observation_to_ns) > time.time_ns() + int(
+                    manifest.clock_uncertainty_ns
+                ):
+                    raise ValueError("signed observations are in the future")
+                signed_manifest.verify(str(active["public_key"]))
+                prior = self._connection.execute(
+                    """SELECT MAX(a.observed_to_ns) AS time_ns,
+                              MAX(CASE WHEN a.boot_id = ? THEN a.sequence_end END) AS seq
+                       FROM capture_attestations AS a JOIN capture_sessions AS s USING (session_id)
+                       WHERE s.device_id = ?""",
+                    (manifest.boot_id, device_id),
+                ).fetchone()
+                if (
+                    prior["time_ns"] is not None
+                    and int(manifest.observation_from_ns) <= int(prior["time_ns"])
+                ) or (
+                    prior["seq"] is not None
+                    and int(manifest.sequence_start) <= int(prior["seq"])
+                ):
+                    raise ValueError(
+                        "signed capture reuses an earlier time or boot sequence"
+                    )
+                self._connection.execute(
+                    "INSERT INTO capture_attestations VALUES (?, ?, ?, ?, ?, ?)",
+                    (
+                        session_id,
+                        manifest.key_epoch,
+                        manifest.boot_id,
+                        int(manifest.sequence_end),
+                        int(manifest.observation_to_ns),
+                        signed_manifest.model_dump_json(by_alias=True),
+                    ),
+                )
         return self.capture_session(tenant_id, session_id)
 
     def capture_session(self, tenant_id: str, session_id: str) -> CaptureSession:
@@ -366,7 +578,11 @@ class EnterpriseStore:
         return self._capture_session(row)
 
     def store_chunk(
-        self, tenant_id: str, chunk: ObservationChunkV1
+        self,
+        tenant_id: str,
+        chunk: ObservationChunkV1,
+        *,
+        identity: Principal | None = None,
     ) -> ChunkStoreResult:
         _require_identifier(tenant_id, "tenant_id")
         _require_identifier(chunk.session_id, "session_id")
@@ -393,8 +609,21 @@ class EnterpriseStore:
         contract_json = chunk.to_json()
         contract_digest = hashlib.sha256(contract_json.encode()).hexdigest()
         session = self.capture_session(tenant_id, chunk.session_id)
-        if session.status != "OPEN":
-            raise ValueError("capture session no longer accepts chunks")
+        self._authorize_capture_write(
+            tenant_id, session.device_id, chunk.session_id, identity
+        )
+        attestation = self.capture_attestation(tenant_id, chunk.session_id)
+        if (
+            attestation is None
+            and identity is not None
+            and identity.device_id is not None
+        ):
+            raise PermissionError("device credential requires a signed capture")
+        if attestation is not None and not any(
+            entry.chunk_id == chunk.chunk_id and entry.sha256 == chunk_commitment(chunk)
+            for entry in attestation[0].manifest.chunks
+        ):
+            raise ValueError("chunk does not match the signed manifest")
         if (
             chunk.sensor_config_hash != session.sensor_config_hash
             or chunk.firmware_version != session.firmware_version
@@ -410,6 +639,8 @@ class EnterpriseStore:
             raise ValueError(
                 "chunk identifier was already stored with a different payload"
             )
+        if session.status != "OPEN":
+            raise ValueError("capture session no longer accepts chunks")
         if session.received_chunk_count >= session.expected_chunk_count:
             raise ValueError("capture session already contains its expected chunks")
         overlap = self._connection.execute(
@@ -427,6 +658,9 @@ class EnterpriseStore:
             with self._connection:
                 self._connection.execute("BEGIN IMMEDIATE")
                 current = self.capture_session(tenant_id, chunk.session_id)
+                self._authorize_capture_write(
+                    tenant_id, current.device_id, chunk.session_id, identity
+                )
                 if current.status != "OPEN":
                     raise ValueError("capture session no longer accepts chunks")
                 if (
@@ -500,24 +734,58 @@ class EnterpriseStore:
         )
 
     def complete_capture_session(
-        self, tenant_id: str, session_id: str, completed_at_ns: int
+        self,
+        tenant_id: str,
+        session_id: str,
+        completed_at_ns: int,
+        *,
+        identity: Principal | None = None,
     ) -> CaptureSession:
         _require_sqlite_integer(completed_at_ns, "completed_at_ns")
-        session = self.capture_session(tenant_id, session_id)
-        if session.status != "OPEN":
-            return session
-        if session.received_chunk_count != session.expected_chunk_count:
-            raise ValueError("capture session is incomplete")
-        ranges = tuple(
-            (int(row["sequence_start"]), int(row["sequence_end"]))
-            for row in self._connection.execute(
-                "SELECT sequence_start, sequence_end FROM capture_chunks WHERE session_id = ? ORDER BY sequence_start",
-                (session_id,),
-            )
-        )
-        if any(right[0] != left[1] + 1 for left, right in itertools.pairwise(ranges)):
-            raise ValueError("capture session chunk sequences are not contiguous")
         with self._connection:
+            self._connection.execute("BEGIN IMMEDIATE")
+            session = self.capture_session(tenant_id, session_id)
+            active = self._authorize_capture_write(
+                tenant_id, session.device_id, session_id, identity
+            )
+            attestation = self.capture_attestation(tenant_id, session_id)
+            if active is not None and attestation is None:
+                raise PermissionError("device credential requires a signed capture")
+            if session.status != "OPEN":
+                if (
+                    attestation is not None
+                    and completed_at_ns != session.completed_at_ns
+                ):
+                    raise ValueError(
+                        "signed completion conflicts with the accepted time"
+                    )
+                return session
+            if session.received_chunk_count != session.expected_chunk_count:
+                raise ValueError("capture session is incomplete")
+            rows = self._connection.execute(
+                """SELECT chunk_id, sequence_start, sequence_end, capture_start_ns, capture_end_ns
+                   FROM capture_chunks WHERE session_id = ? ORDER BY sequence_start""",
+                (session_id,),
+            ).fetchall()
+            if any(
+                int(right["sequence_start"]) != int(left["sequence_end"]) + 1
+                for left, right in itertools.pairwise(rows)
+            ):
+                raise ValueError("capture session chunk sequences are not contiguous")
+            if attestation is not None:
+                manifest = attestation[0].manifest
+                if (
+                    [row["chunk_id"] for row in rows]
+                    != [item.chunk_id for item in manifest.chunks]
+                    or rows[0]["sequence_start"] != int(manifest.sequence_start)
+                    or rows[-1]["sequence_end"] != int(manifest.sequence_end)
+                    or min(row["capture_start_ns"] for row in rows)
+                    != int(manifest.observation_from_ns)
+                    or max(row["capture_end_ns"] for row in rows)
+                    != int(manifest.observation_to_ns)
+                    or completed_at_ns != int(manifest.observation_to_ns)
+                ):
+                    raise ValueError("capture ranges do not match the signed manifest")
             self._connection.execute(
                 """UPDATE capture_sessions SET status = 'READY', completed_at_ns = ?
                    WHERE session_id = ? AND tenant_id = ? AND status = 'OPEN' """,
@@ -891,6 +1159,32 @@ class EnterpriseStore:
                     published_tile_id TEXT,
                     published_tile_version INTEGER
                 );
+                CREATE TABLE IF NOT EXISTS device_signing_keys (
+                    device_id TEXT NOT NULL REFERENCES devices(device_id),
+                    epoch INTEGER NOT NULL,
+                    public_key TEXT NOT NULL UNIQUE,
+                    enrolled_at_ns INTEGER NOT NULL,
+                    revoked_at_ns INTEGER,
+                    source TEXT NOT NULL CHECK (source IN ('fixture', 'operational')),
+                    PRIMARY KEY (device_id, epoch)
+                );
+                CREATE UNIQUE INDEX IF NOT EXISTS active_device_signing_key
+                ON device_signing_keys(device_id) WHERE revoked_at_ns IS NULL;
+                CREATE TABLE IF NOT EXISTS device_api_keys (
+                    key_id TEXT PRIMARY KEY REFERENCES api_keys(key_id),
+                    device_id TEXT NOT NULL,
+                    epoch INTEGER NOT NULL,
+                    FOREIGN KEY (device_id, epoch) REFERENCES device_signing_keys(device_id, epoch)
+                );
+                CREATE TABLE IF NOT EXISTS capture_attestations (
+                    session_id TEXT PRIMARY KEY REFERENCES capture_sessions(session_id),
+                    epoch INTEGER NOT NULL,
+                    boot_id TEXT NOT NULL,
+                    sequence_end INTEGER NOT NULL,
+                    observed_to_ns INTEGER NOT NULL,
+                    envelope_json TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS captures_by_device ON capture_sessions(device_id);
                 CREATE TABLE IF NOT EXISTS capture_chunks (
                     session_id TEXT NOT NULL REFERENCES capture_sessions(session_id),
                     chunk_id TEXT NOT NULL,

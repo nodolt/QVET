@@ -23,6 +23,7 @@ from qvet_autonomy.api.corridor_checkout import (
     encode_receipt,
 )
 from qvet_autonomy.api.corridors import CorridorIntegrityError, CorridorStore
+from qvet_autonomy.api.device_proof import Decimal, SignedCapture
 from qvet_autonomy.api.store import (
     MAX_CHUNK_BYTES,
     CaptureSession,
@@ -73,11 +74,12 @@ class CaptureSessionRequest(_StrictRequest):
     expected_chunk_count: int = Field(ge=1, le=100_000)
     sensor_config_hash: str = Field(min_length=1, max_length=128)
     firmware_version: str = Field(min_length=1, max_length=128)
-    created_at_ns: int = Field(ge=0)
+    created_at_ns: Annotated[int, Field(ge=0)] | Decimal
+    signed_manifest: SignedCapture | None = None
 
 
 class CaptureCompletionRequest(_StrictRequest):
-    completed_at_ns: int = Field(ge=0)
+    completed_at_ns: Annotated[int, Field(ge=0)] | Decimal
 
 
 class CampaignRequest(_StrictRequest):
@@ -97,10 +99,10 @@ class ObservationChunkRequest(_StrictRequest):
     schema_version: int
     session_id: str = Field(min_length=1, max_length=128)
     chunk_id: str = Field(min_length=1, max_length=128)
-    sequence_start: int = Field(ge=0)
-    sequence_end: int = Field(ge=0)
-    capture_start_ns: int = Field(ge=0)
-    capture_end_ns: int = Field(ge=0)
+    sequence_start: Annotated[int, Field(ge=0)] | Decimal
+    sequence_end: Annotated[int, Field(ge=0)] | Decimal
+    capture_start_ns: Annotated[int, Field(ge=0)] | Decimal
+    capture_end_ns: Annotated[int, Field(ge=0)] | Decimal
     sensor_config_hash: str = Field(min_length=1, max_length=128)
     firmware_version: str = Field(min_length=1, max_length=128)
     codec: str = Field(min_length=1, max_length=128)
@@ -578,11 +580,15 @@ def create_app(
                     expected_chunk_count=payload.expected_chunk_count,
                     sensor_config_hash=payload.sensor_config_hash,
                     firmware_version=payload.firmware_version,
-                    created_at_ns=payload.created_at_ns,
+                    created_at_ns=int(payload.created_at_ns),
+                    identity=identity,
+                    signed_manifest=payload.signed_manifest,
                 )
         except PermissionError as error:
             raise ApiError(
-                403, "DEVICE_FORBIDDEN", "The device is not registered to this tenant"
+                403,
+                "DEVICE_FORBIDDEN",
+                "The device credential or signature was rejected",
             ) from error
         except ValueError as error:
             raise ApiError(409, "CAPTURE_CONFLICT", str(error)) from error
@@ -597,9 +603,15 @@ def create_app(
             with EnterpriseStore(
                 settings.enterprise_database_path, settings.capture_root
             ) as store:
-                result = _capture_payload(
-                    store.capture_session(identity.tenant_id, session_id)
-                )
+                session = store.capture_session(identity.tenant_id, session_id)
+                if (
+                    identity.device_id is not None
+                    and identity.device_id != session.device_id
+                ):
+                    raise ValueError("capture belongs to another device")
+                result = _capture_payload(session)
+                proof = store.capture_attestation(identity.tenant_id, session_id)
+                result["capture_manifest_sha256"] = proof[0].sha256 if proof else None
                 processing_error = store.capture_processing_error(
                     identity.tenant_id, session_id
                 )
@@ -631,7 +643,11 @@ def create_app(
             with EnterpriseStore(
                 settings.enterprise_database_path, settings.capture_root
             ) as store:
-                result = store.store_chunk(identity.tenant_id, chunk)
+                result = store.store_chunk(identity.tenant_id, chunk, identity=identity)
+        except PermissionError as error:
+            raise ApiError(
+                403, "DEVICE_FORBIDDEN", "The device credential was rejected"
+            ) from error
         except (TypeError, ValueError) as error:
             raise ApiError(422, "INVALID_CHUNK", str(error)) from error
         response = _capture_payload(result.session)
@@ -652,8 +668,15 @@ def create_app(
                 settings.enterprise_database_path, settings.capture_root
             ) as store:
                 session = store.complete_capture_session(
-                    identity.tenant_id, session_id, payload.completed_at_ns
+                    identity.tenant_id,
+                    session_id,
+                    int(payload.completed_at_ns),
+                    identity=identity,
                 )
+        except PermissionError as error:
+            raise ApiError(
+                403, "DEVICE_FORBIDDEN", "The device credential was rejected"
+            ) from error
         except ValueError as error:
             raise ApiError(409, "CAPTURE_INCOMPLETE", str(error)) from error
         return _capture_payload(session)
