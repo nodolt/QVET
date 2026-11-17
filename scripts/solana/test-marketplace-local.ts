@@ -76,6 +76,9 @@ const RECLAIM_CAMPAIGN_ID = "local-reclaim-001";
 const UPGRADEABLE_LOADER = address(
   "BPFLoaderUpgradeab1e11111111111111111111111",
 );
+const CLOCK_SYSVAR_ADDRESS = address(
+  "SysvarC1ock11111111111111111111111111111111",
+);
 const MEMO_PROGRAM_ADDRESS = address(
   "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr",
 );
@@ -759,6 +762,7 @@ async function runMarketplaceFlow(
   assert.equal(reconciliation.transaction_signature, settlement.signature);
   assert.equal(reconciliation.capture_session_id, capture_session_id);
   assert.equal(reconciliation.reward_quote_id, reward_quote_id);
+  await waitForCampaignExpiry(rpc, reclaimCampaign);
   await sendInstructions(rpc, sponsor, [reclaim]);
   assert.equal(
     await tokenBalance(rpc, sponsorTokenAccount),
@@ -1303,6 +1307,51 @@ async function campaignRemainingBudget(
   assert.equal(state.campaignId, CAMPAIGN_ID);
   assert.equal(state.budgetAtomic, CAMPAIGN_BUDGET_ATOMIC);
   return state.remainingBudgetAtomic;
+}
+
+async function waitForCampaignExpiry(
+  rpc: LocalRpc,
+  campaign: Address,
+): Promise<void> {
+  const response = await rpc
+    .getAccountInfo(campaign, { commitment: "confirmed", encoding: "base64" })
+    .send();
+  const account = response.value;
+  if (account === null) {
+    throw new Error("Reclaim campaign account was not found");
+  }
+  assert.equal(account.owner, QVET_MARKETPLACE_PROGRAM_ADDRESS);
+  const { expiresAtUnixSeconds } = decodeCampaign(
+    Buffer.from(account.data[0], "base64"),
+  );
+  const deadline = Date.now() + 45_000;
+  let lastUnixSeconds: bigint | null = null;
+  while (Date.now() < deadline) {
+    const clock = (
+      await rpc
+        .getAccountInfo(CLOCK_SYSVAR_ADDRESS, {
+          commitment: "confirmed",
+          encoding: "base64",
+        })
+        .send()
+    ).value;
+    if (clock !== null) {
+      const payload = Buffer.from(clock.data[0], "base64");
+      assert.ok(payload.byteLength >= 40);
+      lastUnixSeconds = new DataView(
+        payload.buffer,
+        payload.byteOffset,
+        payload.byteLength,
+      ).getBigInt64(32, true);
+      if (lastUnixSeconds > expiresAtUnixSeconds) {
+        return;
+      }
+    }
+    await delay(500);
+  }
+  throw new Error(
+    `Timed out waiting for campaign expiry ${expiresAtUnixSeconds.toString()}; clock=${lastUnixSeconds?.toString() ?? "unknown"}`,
+  );
 }
 
 function signerMeta(signer: KeyPairSigner): AccountSignerMeta {
