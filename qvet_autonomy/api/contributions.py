@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
+from decimal import Decimal
 
 import h3  # type: ignore[import-untyped]
 
@@ -11,6 +12,7 @@ from qvet_autonomy.contracts._base import JsonValue
 from qvet_autonomy.contracts.reward_quote import RewardQuoteV1
 from qvet_autonomy.localization.geo import enu_to_wgs84
 from qvet_autonomy.replay.channel_registry import normalize_json_value
+from qvet_autonomy.rewards.capture_value import BPS, CaptureIneligible
 from qvet_autonomy.rewards.quoter import quote_reward
 from qvet_autonomy.workflow.store import AutonomyWorkflowStore
 
@@ -23,12 +25,15 @@ def quote_published_capture(
     mission_id: str,
     session_id: str,
     now_ns: int,
+    allow_unsigned_fixture: bool = False,
 ) -> RewardQuoteV1:
     mission = workflow.mapping_mission(mission_id)
     owner = workflow.campaign_owner(mission.campaign_id) or access.campaign_owner(
         mission.campaign_id
     )
-    if owner != tenant_id:
+    if owner is None:
+        raise ValueError("mapping mission is not assigned to a sponsor")
+    if allow_unsigned_fixture and owner != tenant_id:
         raise ValueError("mapping mission is not assigned to the tenant")
     dataset = access.get_capture_dataset(tenant_id, session_id)
     if dataset is None:
@@ -70,6 +75,34 @@ def quote_published_capture(
         isinstance(item, str) for item in chunk_ids
     ):
         raise RuntimeError("published capture evidence contains invalid chunk lineage")
+    manifest_digest = data.get("capture_manifest_sha256")
+    if isinstance(manifest_digest, str):
+        attestation = access.capture_attestation(tenant_id, session_id)
+        if attestation is None or attestation[0].sha256 != manifest_digest:
+            raise CaptureIneligible("INVALID_DEVICE_EVIDENCE")
+        signed, key, source = attestation
+        if data.get("capture_source") != source:
+            raise CaptureIneligible("INVALID_DEVICE_EVIDENCE")
+        signed.verify(key)
+        if int(signed.manifest.observation_from_ns) < mission.valid_from_ns:
+            raise CaptureIneligible("MISSION_WINDOW_CLOSED")
+        return workflow.register_verified_capture(
+            mission_id=mission_id,
+            tenant_id=tenant_id,
+            session_id=session_id,
+            chunk_ids=tuple(item for item in chunk_ids if isinstance(item, str)),
+            dataset_sha256=str(dataset["data_sha256"]),
+            manifest_sha256=manifest_digest,
+            source=source,
+            observed_at_ns=int(start),
+            now_ns=now_ns,
+            coverage={
+                cell: int(Decimal(str(quality)) * BPS)
+                for cell, quality in coverage.items()
+            },
+        )
+    if not allow_unsigned_fixture:
+        raise CaptureIneligible("VERIFIED_CAPTURE_REQUIRED")
     quote = quote_reward(
         mission=mission,
         session_id=session_id,

@@ -3,13 +3,19 @@
 from __future__ import annotations
 
 import json
+import math
+import re
 import sqlite3
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from types import TracebackType
 from typing import Self
 
-from qvet_autonomy.contracts._base import JsonValue, canonical_json
+import h3  # type: ignore[import-untyped]
+from solders.pubkey import Pubkey
+
+from qvet_autonomy.contracts._base import JsonValue, canonical_json, deterministic_id
 from qvet_autonomy.contracts._validation import (
     require_identifier,
     require_non_negative,
@@ -19,6 +25,15 @@ from qvet_autonomy.contracts.mission import MappingMissionV1
 from qvet_autonomy.contracts.reward_quote import RewardQuoteV1
 from qvet_autonomy.contracts.settlement_receipt import SettlementReceiptV1
 from qvet_autonomy.replay.channel_registry import normalize_json_value
+from qvet_autonomy.rewards.capture_value import (
+    BPS,
+    MIN_GAIN_BPS,
+    POLICY,
+    CaptureIneligible,
+    CellValue,
+    price_atomic,
+)
+from qvet_autonomy.rewards.quoter import QUOTE_LIFETIME_NS
 from qvet_autonomy.rewards.settlement import create_mock_settlement_receipt
 
 WORKFLOW_SCHEMA_VERSION = 3
@@ -296,6 +311,264 @@ class AutonomyWorkflowStore:
     def mapping_mission(self, mission_id: str) -> MappingMissionV1:
         return self._mission(mission_id)
 
+    def authorize_capture_contributor(
+        self,
+        mission_id: str,
+        sponsor_tenant: str,
+        contributor_tenant: str,
+        recipient: str,
+    ) -> None:
+        require_identifier(contributor_tenant, "contributor_tenant")
+        if Pubkey.from_string(recipient) == Pubkey.default():
+            raise ValueError("invalid contributor payout recipient")
+        with self._connection:
+            self._connection.execute("BEGIN IMMEDIATE")
+            mission = self._mission(mission_id)
+            if self.campaign_owner(mission.campaign_id) != sponsor_tenant:
+                raise ValueError("mapping mission is not assigned to the sponsor")
+            resolution = _target_resolution(mission)
+            existing_mission = self._connection.execute(
+                """SELECT c.mission_id FROM capture_contributors AS c JOIN missions AS m USING (mission_id)
+                   WHERE m.campaign_id = ? LIMIT 1""",
+                (mission.campaign_id,),
+            ).fetchone()
+            if (
+                existing_mission is not None
+                and _target_resolution(
+                    self._mission(str(existing_mission["mission_id"]))
+                )
+                != resolution
+            ):
+                raise ValueError(
+                    "verified missions in a campaign must share one H3 resolution"
+                )
+            if (
+                self._connection.execute(
+                    """SELECT 1 FROM reward_quotes AS q JOIN missions AS m USING (mission_id)
+                   LEFT JOIN verified_capture_rewards AS v USING (reward_quote_id)
+                   WHERE m.campaign_id = ? AND v.reward_quote_id IS NULL LIMIT 1""",
+                    (mission.campaign_id,),
+                ).fetchone()
+                is not None
+            ):
+                raise ValueError(
+                    "legacy campaign quotes cannot become verified capture rewards"
+                )
+            self._connection.execute(
+                "INSERT OR IGNORE INTO capture_contributors VALUES (?, ?, ?)",
+                (mission_id, contributor_tenant, recipient),
+            )
+            registered = self._connection.execute(
+                "SELECT recipient FROM capture_contributors WHERE mission_id = ? AND tenant_id = ?",
+                (mission_id, contributor_tenant),
+            ).fetchone()
+            if registered["recipient"] != recipient:
+                raise ValueError("contributor payout recipient is already assigned")
+
+    def verified_capture_evidence(self, quote_id: str) -> dict[str, JsonValue] | None:
+        row = self._connection.execute(
+            "SELECT evidence_json FROM verified_capture_rewards WHERE reward_quote_id = ?",
+            (quote_id,),
+        ).fetchone()
+        return (
+            None
+            if row is None
+            else _json_value_object(row["evidence_json"], "capture reward evidence")
+        )
+
+    def register_verified_capture(
+        self,
+        *,
+        mission_id: str,
+        tenant_id: str,
+        session_id: str,
+        chunk_ids: tuple[str, ...],
+        dataset_sha256: str,
+        manifest_sha256: str,
+        source: str,
+        observed_at_ns: int,
+        now_ns: int,
+        coverage: dict[str, int],
+    ) -> RewardQuoteV1:
+        if any(
+            re.fullmatch(r"[a-f0-9]{64}", value) is None
+            for value in (dataset_sha256, manifest_sha256)
+        ):
+            raise ValueError("capture rewards require immutable evidence digests")
+        if source not in ("fixture", "operational"):
+            raise ValueError("unknown verified capture evidence source")
+        with self._connection:
+            self._connection.execute("BEGIN IMMEDIATE")
+            mission = self._mission(mission_id)
+            participant = self._connection.execute(
+                "SELECT recipient FROM capture_contributors WHERE mission_id = ? AND tenant_id = ?",
+                (mission_id, tenant_id),
+            ).fetchone()
+            if participant is None:
+                raise CaptureIneligible("CONTRIBUTOR_NOT_AUTHORIZED")
+            previous = self._connection.execute(
+                """SELECT reward_quote_id, dataset_sha256, manifest_sha256, mission_id, tenant_id
+                   FROM verified_capture_rewards WHERE campaign_id = ? AND session_id = ?""",
+                (mission.campaign_id, session_id),
+            ).fetchone()
+            if previous is not None:
+                if tuple(previous)[1:] != (
+                    dataset_sha256,
+                    manifest_sha256,
+                    mission_id,
+                    tenant_id,
+                ):
+                    raise CaptureIneligible("CONFLICTING_CAPTURE")
+                return self._reward_quote(str(previous["reward_quote_id"]))
+            if (
+                mission.status != "OPEN"
+                or not mission.valid_from_ns
+                <= observed_at_ns
+                <= now_ns
+                < mission.valid_until_ns
+            ):
+                raise CaptureIneligible("MISSION_WINDOW_CLOSED")
+            if not set(coverage).issubset(mission.target_h3_cells) or any(
+                type(quality) is not int or not 0 <= quality <= BPS
+                for quality in coverage.values()
+            ):
+                raise ValueError("invalid mission cell quality")
+            minimum = max(MIN_GAIN_BPS, math.ceil(mission.minimum_quality * BPS))
+            qualified: list[CellValue] = []
+            held = False
+            for cell, quality in sorted(coverage.items()):
+                if quality < minimum:
+                    continue
+                prior = self._connection.execute(
+                    """SELECT c.observed_at_ns, c.quality_bps, a.status
+                       FROM verified_reward_cells AS c
+                       JOIN verified_capture_rewards AS v USING (reward_quote_id)
+                       LEFT JOIN settlement_attempts AS a USING (reward_quote_id)
+                       WHERE c.campaign_id = ? AND c.h3_cell = ?
+                         AND (a.status IN ('SUBMITTED', 'CONFIRMED', 'FINALIZED')
+                              OR (a.status IS NULL AND v.expires_at_ns > ?))
+                       ORDER BY c.observed_at_ns DESC, c.reward_quote_id LIMIT 1""",
+                    (mission.campaign_id, cell, now_ns),
+                ).fetchone()
+                value = CellValue(
+                    cell,
+                    observed_at_ns,
+                    quality,
+                    None if prior is None else int(prior["observed_at_ns"]),
+                    0 if prior is None else int(prior["quality_bps"]),
+                )
+                if value.gain_bps < MIN_GAIN_BPS:
+                    continue
+                if prior is not None and prior["status"] != "FINALIZED":
+                    held = True
+                    continue
+                qualified.append(value)
+            if not qualified:
+                if held:
+                    raise CaptureIneligible("CELL_RESERVED")
+                if not any(quality >= minimum for quality in coverage.values()):
+                    raise CaptureIneligible("LOW_QUALITY")
+                raise CaptureIneligible("REDUNDANT_COVERAGE")
+            cells = tuple(qualified)
+            amount = price_atomic(
+                mission.max_bounty_atomic, len(mission.target_h3_cells), cells
+            )
+            if (
+                amount <= 0
+                or amount
+                > self.campaign_snapshot(
+                    mission.campaign_id, now_ns=now_ns
+                ).available_atomic
+            ):
+                raise CaptureIneligible("BUDGET_EXHAUSTED")
+            mission_committed = int(
+                self._connection.execute(
+                    """SELECT COALESCE(SUM(v.amount_atomic), 0)
+                   FROM verified_capture_rewards AS v LEFT JOIN settlement_attempts AS a USING (reward_quote_id)
+                   WHERE v.mission_id = ? AND (
+                       a.status IN ('SUBMITTED', 'CONFIRMED', 'FINALIZED')
+                       OR (a.status IS NULL AND v.expires_at_ns > ?))""",
+                    (mission_id, now_ns),
+                ).fetchone()[0]
+            )
+            if amount + mission_committed > mission.budget_atomic:
+                raise CaptureIneligible("BUDGET_EXHAUSTED")
+            expires = min(mission.valid_until_ns, now_ns + QUOTE_LIFETIME_NS)
+            contribution = deterministic_id(
+                "qvet.contribution/1",
+                {"session_id": session_id, "chunk_ids": list(chunk_ids)},
+            )
+            evidence: dict[str, JsonValue] = {
+                "policy": POLICY,
+                "campaign_id": mission.campaign_id,
+                "mission_id": mission_id,
+                "recipient": str(participant["recipient"]),
+                "session_id": session_id,
+                "capture_source": source,
+                "dataset_sha256": dataset_sha256,
+                "capture_manifest_sha256": manifest_sha256,
+                "created_at_ns": str(now_ns),
+                "expires_at_ns": str(expires),
+                "amount_atomic": amount,
+                "max_bounty_atomic": mission.max_bounty_atomic,
+                "target_cell_count": len(mission.target_h3_cells),
+                "cells": [cell.to_evidence() for cell in cells],
+            }
+            quote_id = deterministic_id("qvet.capture_reward_quote/1", evidence)
+            quote = RewardQuoteV1(
+                reward_quote_id=quote_id,
+                contribution_id=contribution,
+                mission_id=mission_id,
+                session_id=session_id,
+                chunk_ids=chunk_ids,
+                currency="USDC",
+                coverage_score=len(cells) / len(mission.target_h3_cells),
+                quality_score=sum(cell.quality_bps for cell in cells)
+                / (BPS * len(cells)),
+                freshness_multiplier=1.0,
+                amount_atomic=amount,
+                pricing_version=POLICY,
+                created_at_ns=now_ns,
+                expires_at_ns=expires,
+            )
+            self._connection.execute(
+                "INSERT INTO contributions VALUES (?, ?, ?, ?, 'QUOTED')",
+                (mission_id, contribution, session_id, canonical_json(list(chunk_ids))),
+            )
+            self._connection.execute(
+                "INSERT INTO reward_quotes VALUES (?, ?, ?, ?, 'APPROVED')",
+                (quote_id, mission_id, contribution, quote.to_json()),
+            )
+            self._connection.execute(
+                "INSERT INTO verified_capture_rewards VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    quote_id,
+                    mission.campaign_id,
+                    mission_id,
+                    tenant_id,
+                    session_id,
+                    dataset_sha256,
+                    manifest_sha256,
+                    expires,
+                    amount,
+                    canonical_json(evidence),
+                ),
+            )
+            self._connection.executemany(
+                "INSERT INTO verified_reward_cells VALUES (?, ?, ?, ?, ?)",
+                (
+                    (
+                        quote_id,
+                        mission.campaign_id,
+                        c.h3_cell,
+                        c.observed_at_ns,
+                        c.quality_bps,
+                    )
+                    for c in cells
+                ),
+            )
+            return quote
+
     def register_reward_quote(
         self,
         quote: RewardQuoteV1,
@@ -303,6 +576,10 @@ class AutonomyWorkflowStore:
         dataset_sha256: str | None = None,
         covered_cells: tuple[str, ...] = (),
     ) -> RewardQuoteV1:
+        if quote.pricing_version == POLICY:
+            raise ValueError(
+                "capture-value quotes must originate from a verified capture decision"
+            )
         if (dataset_sha256 is None) != (not covered_cells):
             raise ValueError(
                 "capture reward evidence requires a digest and covered cells"
@@ -345,6 +622,15 @@ class AutonomyWorkflowStore:
                         )
                 self._connection.commit()
                 return quote
+            if (
+                self._connection.execute(
+                    """SELECT 1 FROM capture_contributors AS c JOIN missions AS m USING (mission_id)
+                   WHERE m.campaign_id = ? LIMIT 1""",
+                    (mission.campaign_id,),
+                ).fetchone()
+                is not None
+            ):
+                raise CaptureIneligible("VERIFIED_CAPTURE_REQUIRED")
             if dataset_sha256 is not None:
                 if len(covered_cells) != len(set(covered_cells)) or not set(
                     covered_cells
@@ -464,6 +750,10 @@ class AutonomyWorkflowStore:
             quote = RewardQuoteV1.from_dict(
                 _json_object(str(quote_row["payload_json"]), "reward quote")
             )
+            if quote.pricing_version == POLICY:
+                raise ValueError(
+                    "verified capture rewards require validator settlement"
+                )
             if settled_at_ns > quote.expires_at_ns:
                 raise ValueError("reward quote has expired")
             mission = self._mission(quote.mission_id)
@@ -626,6 +916,33 @@ class AutonomyWorkflowStore:
                 return SettlementAttemptResult(attempt=attempt, replayed=True)
 
             quote = self._reward_quote(reward_quote_id)
+            evidence = self.verified_capture_evidence(reward_quote_id)
+            if evidence is not None:
+                if time.time_ns() >= quote.expires_at_ns:
+                    raise ValueError("verified capture quote is no longer reservable")
+                if evidence["recipient"] != recipient:
+                    raise ValueError(
+                        "settlement recipient does not match the verified capture grant"
+                    )
+                if evidence["capture_source"] == "fixture" and network != "localnet":
+                    raise ValueError(
+                        "fixture rewards require the isolated local validator"
+                    )
+            elif quote.pricing_version == POLICY:
+                raise ValueError(
+                    "verified capture quote is missing its immutable decision"
+                )
+            elif (
+                network != "localnet"
+                and self._connection.execute(
+                    "SELECT 1 FROM capture_reward_coverage WHERE reward_quote_id = ? LIMIT 1",
+                    (reward_quote_id,),
+                ).fetchone()
+                is not None
+            ):
+                raise ValueError(
+                    "unsigned capture quotes require the isolated local validator"
+                )
             mission, campaign = self._validate_settlement_eligibility(
                 quote=quote,
                 event_time_ns=submitted_at_ns,
@@ -1088,15 +1405,25 @@ class AutonomyWorkflowStore:
             ),
         )
 
-    def campaign_snapshot(self, campaign_id: str) -> CampaignSnapshot:
+    def campaign_snapshot(
+        self, campaign_id: str, *, now_ns: int | None = None
+    ) -> CampaignSnapshot:
         campaign = self._campaign_row(campaign_id)
+        now_ns = time.time_ns() if now_ns is None else now_ns
+        holds = self._connection.execute(
+            """SELECT COALESCE(SUM(v.amount_atomic), 0)
+               FROM verified_capture_rewards AS v LEFT JOIN settlement_attempts AS a USING (reward_quote_id)
+               WHERE v.campaign_id = ? AND v.expires_at_ns > ? AND a.status IS NULL""",
+            (campaign_id, now_ns),
+        ).fetchone()
         return CampaignSnapshot(
             campaign_id=str(campaign["campaign_id"]),
             budget_atomic=int(campaign["budget_atomic"]),
             max_bounty_atomic=int(campaign["max_bounty_atomic"]),
             allocated_atomic=self._allocated_budget(campaign_id),
             settled_atomic=int(campaign["settled_atomic"]),
-            reserved_atomic=self._pending_settlement_budget(campaign_id),
+            reserved_atomic=self._pending_settlement_budget(campaign_id)
+            + int(holds[0]),
             created_at_ns=int(campaign["created_at_ns"]),
             expires_at_ns=int(campaign["expires_at_ns"]),
         )
@@ -1231,6 +1558,35 @@ class AutonomyWorkflowStore:
                 );
                 CREATE INDEX IF NOT EXISTS capture_reward_coverage_quote_idx
                     ON capture_reward_coverage (reward_quote_id);
+                CREATE TABLE IF NOT EXISTS capture_contributors (
+                    mission_id TEXT NOT NULL REFERENCES missions(mission_id),
+                    tenant_id TEXT NOT NULL,
+                    recipient TEXT NOT NULL,
+                    PRIMARY KEY (mission_id, tenant_id)
+                );
+                CREATE TABLE IF NOT EXISTS verified_capture_rewards (
+                    reward_quote_id TEXT PRIMARY KEY REFERENCES reward_quotes(reward_quote_id),
+                    campaign_id TEXT NOT NULL REFERENCES campaigns(campaign_id),
+                    mission_id TEXT NOT NULL REFERENCES missions(mission_id),
+                    tenant_id TEXT NOT NULL,
+                    session_id TEXT NOT NULL,
+                    dataset_sha256 TEXT NOT NULL,
+                    manifest_sha256 TEXT NOT NULL,
+                    expires_at_ns INTEGER NOT NULL,
+                    amount_atomic INTEGER NOT NULL CHECK (amount_atomic > 0),
+                    evidence_json TEXT NOT NULL,
+                    UNIQUE (campaign_id, session_id)
+                );
+                CREATE TABLE IF NOT EXISTS verified_reward_cells (
+                    reward_quote_id TEXT NOT NULL REFERENCES verified_capture_rewards(reward_quote_id),
+                    campaign_id TEXT NOT NULL REFERENCES campaigns(campaign_id),
+                    h3_cell TEXT NOT NULL,
+                    observed_at_ns INTEGER NOT NULL,
+                    quality_bps INTEGER NOT NULL CHECK (quality_bps BETWEEN 0 AND 10000),
+                    PRIMARY KEY (reward_quote_id, h3_cell)
+                );
+                CREATE INDEX IF NOT EXISTS verified_cells_history
+                    ON verified_reward_cells (campaign_id, h3_cell, observed_at_ns DESC);
 
                 CREATE TABLE IF NOT EXISTS settlements (
                     settlement_id TEXT NOT NULL UNIQUE,
@@ -1451,6 +1807,15 @@ class AutonomyWorkflowStore:
         if row is None:
             return 0
         return int(row["allocated_atomic"])
+
+
+def _target_resolution(mission: MappingMissionV1) -> int:
+    if not all(h3.is_valid_cell(cell) for cell in mission.target_h3_cells):
+        raise ValueError("verified mission requires valid H3 cells")
+    resolutions = {int(h3.get_resolution(cell)) for cell in mission.target_h3_cells}
+    if len(resolutions) != 1:
+        raise ValueError("verified mission requires one H3 resolution")
+    return resolutions.pop()
 
 
 def _json_value_object(payload: str, name: str) -> dict[str, JsonValue]:

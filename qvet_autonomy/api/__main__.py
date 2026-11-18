@@ -53,12 +53,24 @@ def build_parser() -> argparse.ArgumentParser:
     device = commands.add_parser("register-device")
     device.add_argument("tenant_id")
     device.add_argument("device_id")
+    enroll = commands.add_parser("enroll-device-key")
+    enroll.add_argument("tenant_id")
+    enroll.add_argument("device_id")
+    enroll.add_argument("epoch", type=int)
+    enroll.add_argument("public_key")
+    enroll.add_argument("proof")
+    enroll.add_argument("--source", choices=("fixture", "operational"), required=True)
+    revoke = commands.add_parser("revoke-device-key")
+    revoke.add_argument("tenant_id")
+    revoke.add_argument("device_id")
+    revoke.add_argument("epoch", type=int)
     key = commands.add_parser("issue-key")
     key.add_argument("tenant_id")
     key.add_argument("role")
     key.add_argument("scopes")
     key.add_argument("label")
     key.add_argument("--output", type=Path, required=True)
+    key.add_argument("--device-id")
     tile = commands.add_parser("grant-tile")
     tile.add_argument("tenant_id")
     tile.add_argument("tile_id")
@@ -82,6 +94,13 @@ def build_parser() -> argparse.ArgumentParser:
     mission = commands.add_parser("register-mission")
     mission.add_argument("tenant_id")
     mission.add_argument("mission_file", type=Path)
+    authorization = commands.add_parser("authorize-capture-contributor")
+    authorization.add_argument("tenant_id", help="Campaign sponsor tenant")
+    authorization.add_argument("mission_id")
+    authorization.add_argument("contributor_tenant")
+    authorization.add_argument(
+        "recipient", help="Approved contributor payout public key"
+    )
     quote = commands.add_parser("quote-capture")
     quote.add_argument("tenant_id")
     quote.add_argument("mission_id")
@@ -164,12 +183,19 @@ def main(arguments: list[str] | None = None) -> int:
             except ValueError as error:
                 parser.error(str(error))
             return 0
-        if options.command in ("register-mission", "quote-capture"):
+        if options.command in (
+            "register-mission",
+            "quote-capture",
+            "authorize-capture-contributor",
+        ):
             try:
                 return _execute_mission_command(settings, store, options)
             except ValueError as error:
                 parser.error(str(error))
-        result = _execute(store, options)
+        try:
+            result = _execute(store, options)
+        except (PermissionError, ValueError) as error:
+            parser.error(str(error))
     if options.command == "issue-key":
         _write_credential(options.output, result)
         print(
@@ -222,6 +248,16 @@ def _execute_mission_command(
             if owner != options.tenant_id:
                 raise ValueError("campaign is not assigned to the tenant")
             output = workflow.register_mission(mission).to_json()
+        elif options.command == "authorize-capture-contributor":
+            workflow.authorize_capture_contributor(
+                options.mission_id,
+                options.tenant_id,
+                options.contributor_tenant,
+                options.recipient,
+            )
+            output = json.dumps(
+                {"status": "authorized", "mission_id": options.mission_id}
+            )
         else:
             output = quote_published_capture(
                 store,
@@ -273,12 +309,26 @@ def _execute(store: EnterpriseStore, options: argparse.Namespace) -> dict[str, s
     if options.command == "register-device":
         store.register_device(options.tenant_id, options.device_id)
         return {"device_id": options.device_id, "status": "ready"}
+    if options.command == "enroll-device-key":
+        store.enroll_device_key(
+            options.tenant_id,
+            options.device_id,
+            options.epoch,
+            options.public_key,
+            options.proof,
+            source=options.source,
+        )
+        return {"device_id": options.device_id, "status": "enrolled"}
+    if options.command == "revoke-device-key":
+        store.revoke_device_key(options.tenant_id, options.device_id, options.epoch)
+        return {"device_id": options.device_id, "status": "revoked"}
     if options.command == "issue-key":
         issued = store.issue_api_key(
             tenant_id=options.tenant_id,
             role=options.role,
             scopes=tuple(item for item in options.scopes.split(",") if item),
             label=options.label,
+            device_id=options.device_id,
         )
         return {"key_id": issued.key_id, "token": issued.token}
     if options.command == "grant-tile":

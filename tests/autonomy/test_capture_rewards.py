@@ -1,23 +1,155 @@
 from __future__ import annotations
 
+import json
+import subprocess
+import sys
 import tempfile
 import time
 import unittest
 from dataclasses import replace
 from pathlib import Path
 
+import h3
+from solders.keypair import Keypair
+
 from qvet_autonomy.api.contributions import quote_published_capture
 from qvet_autonomy.api.store import EnterpriseStore
+from qvet_autonomy.contracts.mission import MappingMissionV1
 from qvet_autonomy.workflow.store import AutonomyWorkflowStore
 from scripts.solana.test_capture_marketplace import prepare
 
 
 class CaptureRewardTests(unittest.TestCase):
+    def test_verified_campaign_does_not_count_the_same_area_at_two_resolutions(
+        self,
+    ) -> None:
+        now = time.time_ns()
+        expires = now + 60_000_000_000
+        first = MappingMissionV1(
+            mission_id="first",
+            campaign_id="coverage-campaign",
+            target_h3_cells=(h3.latlng_to_cell(41.7, 44.8, 7),),
+            valid_from_ns=now,
+            valid_until_ns=expires,
+            minimum_quality=0.25,
+            currency="USDC",
+            budget_atomic=1000,
+            max_bounty_atomic=1000,
+            status="OPEN",
+            created_at_ns=now,
+        )
+        second = replace(
+            first,
+            mission_id="second",
+            target_h3_cells=(h3.latlng_to_cell(41.7, 44.8, 8),),
+        )
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            AutonomyWorkflowStore(Path(directory) / "workflow.db") as store,
+        ):
+            store.register_campaign(
+                campaign_id=first.campaign_id,
+                budget_atomic=2000,
+                max_bounty_atomic=1000,
+                created_at_ns=now,
+                expires_at_ns=expires,
+                owner_tenant_id="sponsor",
+            )
+            store.register_mission(first)
+            store.register_mission(second)
+            recipient = str(Keypair().pubkey())
+            store.authorize_capture_contributor(
+                first.mission_id, "sponsor", "fleet", recipient
+            )
+            with self.assertRaisesRegex(ValueError, "share one H3 resolution"):
+                store.authorize_capture_contributor(
+                    second.mission_id, "sponsor", "fleet", recipient
+                )
+
+    def test_signed_workflow_qualifies_only_marginal_coverage(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            proof = prepare(root, "signed-capture", 10_000_000, 2_500_000)
+            self.assertEqual(proof.get("pricing_version"), "capture-value/1")
+            self.assertRegex(proof["capture_manifest_sha256"], "^[0-9a-f]{64}$")
+            self.assertNotEqual(proof["sponsor_tenant"], proof["contributor_tenant"])
+            self.assertEqual(proof["repeat_outcome"], "REDUNDANT_COVERAGE")
+            amount = int(proof["reward_amount_atomic"])
+            self.assertGreater(amount, 0)
+            with AutonomyWorkflowStore(root / "workflow.sqlite3") as store:
+                snapshot = store.campaign_snapshot("signed-capture")
+                self.assertEqual(snapshot.reserved_atomic, amount)
+                self.assertEqual(snapshot.available_atomic, 10_000_000 - amount)
+                expired = store.campaign_snapshot(
+                    "signed-capture", now_ns=time.time_ns() + 3_600_000_000_000
+                )
+                self.assertEqual(expired.reserved_atomic, 0)
+                decision = store.verified_capture_evidence(proof["reward_quote_id"])
+                self.assertIsNotNone(decision)
+                assert decision is not None
+                unrelated = str(Keypair().pubkey())
+                attempt = {
+                    "reward_quote_id": proof["reward_quote_id"],
+                    "settlement_id": "fixture-attempt",
+                    "idempotency_key": "fixture-attempt",
+                    "program_address": unrelated,
+                    "marketplace_config_address": unrelated,
+                    "campaign_address": unrelated,
+                    "campaign_vault_address": unrelated,
+                    "claim_address": unrelated,
+                    "contributor_token_account": unrelated,
+                    "treasury_token_account": unrelated,
+                    "mint": unrelated,
+                }
+                now = time.time_ns()
+                with self.assertRaisesRegex(ValueError, "recipient does not match"):
+                    store.begin_settlement(
+                        **attempt,
+                        network="localnet",
+                        recipient=unrelated,
+                        submitted_at_ns=now,
+                    )
+                with self.assertRaisesRegex(ValueError, "isolated local validator"):
+                    store.begin_settlement(
+                        **attempt,
+                        network="devnet",
+                        recipient=str(decision["recipient"]),
+                        submitted_at_ns=now,
+                    )
+                store.begin_settlement(
+                    **attempt,
+                    network="localnet",
+                    recipient=str(decision["recipient"]),
+                    submitted_at_ns=now,
+                )
+                self.assertEqual(
+                    store.campaign_snapshot(
+                        "signed-capture", now_ns=now + 3_600_000_000_000
+                    ).reserved_atomic,
+                    amount,
+                )
+            command = [sys.executable, "-m", "scripts.verify_capture_value", str(root)]
+            result = subprocess.run(
+                command, capture_output=True, text=True, check=False
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(
+                json.loads(result.stdout)["reward_quote_id"], proof["reward_quote_id"]
+            )
+            evidence = root / "signed-capture-evidence.json"
+            changed = json.loads(evidence.read_text(encoding="utf-8"))
+            changed["value"]["amount_atomic"] += 1
+            evidence.write_text(json.dumps(changed), encoding="utf-8")
+            rejected = subprocess.run(
+                command, capture_output=True, text=True, check=False
+            )
+            self.assertNotEqual(rejected.returncode, 0)
+
     def test_capture_quote_replay_and_duplicate_cell_rejection(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             campaign = "test-capture-reward"
-            proof = prepare(root, campaign, 10_000_000, 2_500_000)
+            proof = prepare(root, campaign, 10_000_000, 2_500_000, verified=False)
             with (
                 EnterpriseStore(root / "enterprise.sqlite3", root / "chunks") as access,
                 AutonomyWorkflowStore(root / "workflow.sqlite3") as workflow,
@@ -27,6 +159,15 @@ class CaptureRewardTests(unittest.TestCase):
                 self.assertEqual(quote.reward_quote_id, proof["reward_quote_id"])
                 self.assertEqual(quote.coverage_score, 1)
                 self.assertGreater(quote.quality_score, 0)
+                with self.assertRaisesRegex(ValueError, "VERIFIED_CAPTURE_REQUIRED"):
+                    quote_published_capture(
+                        access,
+                        workflow,
+                        tenant_id="local-validator-tenant",
+                        mission_id=quote.mission_id,
+                        session_id=quote.session_id,
+                        now_ns=time.time_ns(),
+                    )
                 self.assertEqual(
                     quote_published_capture(
                         access,
@@ -35,6 +176,7 @@ class CaptureRewardTests(unittest.TestCase):
                         mission_id=quote.mission_id,
                         session_id=quote.session_id,
                         now_ns=time.time_ns(),
+                        allow_unsigned_fixture=True,
                     ),
                     quote,
                 )
@@ -46,6 +188,7 @@ class CaptureRewardTests(unittest.TestCase):
                         mission_id=quote.mission_id,
                         session_id=quote.session_id,
                         now_ns=time.time_ns(),
+                        allow_unsigned_fixture=True,
                     )
                 with self.assertRaisesRegex(ValueError, "mission window"):
                     quote_published_capture(
@@ -55,6 +198,7 @@ class CaptureRewardTests(unittest.TestCase):
                         mission_id=quote.mission_id,
                         session_id=quote.session_id,
                         now_ns=mission.valid_until_ns,
+                        allow_unsigned_fixture=True,
                     )
                 with self.assertRaisesRegex(ValueError, "different capture evidence"):
                     workflow.register_reward_quote(
