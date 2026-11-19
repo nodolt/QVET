@@ -57,6 +57,7 @@ jobs:
       - run: mkdir -p .tmp && pnpm test:marketplace:local --evidence-dir .tmp/ci-evidence
         env:
           QVET_SBF_BOOTSTRAP: "1"
+      - run: python -m scripts.verify_capture_value .tmp/ci-evidence
       - run: |
           python -m scripts.autonomy_release build .tmp/ci-evidence.zip --version 1.6.0 --evidence-dir .tmp/ci-evidence --candidate
           python -m scripts.autonomy_release verify .tmp/ci-evidence.zip

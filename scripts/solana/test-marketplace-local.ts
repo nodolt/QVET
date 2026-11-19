@@ -150,7 +150,12 @@ async function main(): Promise<void> {
       if (values["evidence-dir"]) {
         const output = path.resolve(values["evidence-dir"]);
         mkdirSync(output);
-        for (const name of ["corridor.geojson", "corridor-manifest.json"]) {
+        for (const name of [
+          "corridor.geojson",
+          "corridor-manifest.json",
+          "signed-capture-evidence.json",
+          "capture-refresh-value.json",
+        ]) {
           copyFileSync(
             path.join(stateDirectory, name),
             path.join(output, name),
@@ -586,6 +591,8 @@ async function runMarketplaceFlow(
     CAMPAIGN_ID,
     CAMPAIGN_BUDGET_ATOMIC.toString(),
     MAX_BOUNTY_ATOMIC.toString(),
+    "--recipient",
+    contributor.address,
   ]);
   const {
     capture_session_id,
@@ -593,6 +600,12 @@ async function runMarketplaceFlow(
     reward_quote_id,
     reward_amount_atomic,
     reward_expires_at_unix,
+    refresh_session_id,
+    capture_manifest_sha256,
+    pricing_version,
+    repeat_outcome,
+    sponsor_tenant,
+    contributor_tenant,
   } = proof;
   if (
     proof.source !== "synthetic-mcap" ||
@@ -600,11 +613,19 @@ async function runMarketplaceFlow(
     typeof dataset_sha256 !== "string" ||
     typeof reward_quote_id !== "string" ||
     typeof reward_amount_atomic !== "string" ||
-    typeof reward_expires_at_unix !== "string"
+    typeof reward_expires_at_unix !== "string" ||
+    typeof refresh_session_id !== "string" ||
+    typeof capture_manifest_sha256 !== "string" ||
+    pricing_version !== "capture-value/1" ||
+    repeat_outcome !== "REDUNDANT_COVERAGE" ||
+    typeof sponsor_tenant !== "string" ||
+    typeof contributor_tenant !== "string" ||
+    sponsor_tenant === contributor_tenant
   ) {
     throw new Error("Invalid capture contribution proof");
   }
   assert.match(dataset_sha256, /^[a-f0-9]{64}$/u);
+  assert.match(capture_manifest_sha256, /^[a-f0-9]{64}$/u);
   const rewardAtomic = BigInt(reward_amount_atomic);
   assert(rewardAtomic > BigInt(0) && rewardAtomic <= MAX_BOUNTY_ATOMIC);
   const expectedFeeAtomic = (rewardAtomic * BigInt(FEE_BPS)) / BigInt(10_000);
@@ -695,6 +716,20 @@ async function runMarketplaceFlow(
   assert.equal(await tokenBalance(rpc, campaignVault), CAMPAIGN_BUDGET_ATOMIC);
   assert.equal(await tokenBalance(rpc, contributorTokenAccount), BigInt(0));
   assert.equal(await tokenBalance(rpc, treasuryTokenAccount), BigInt(0));
+  const settlementLineage = {
+    workflowDatabase: path.join(stateDirectory, "workflow.sqlite3"),
+    quoteId: reward_quote_id,
+    marketplaceConfig,
+    campaign,
+    campaignVault,
+    claim: prepared.claimPda,
+    recipient: contributor.address,
+    contributorTokenAccount,
+    treasuryTokenAccount,
+    mint: mint.address,
+  };
+  const reservation = runDurableReconciliation(settlementLineage);
+  assert.equal(reservation.status, "RESERVED");
   const settlement = await dispatchMarketplaceSettlement(prepared, RPC_URL);
 
   assert.equal(
@@ -742,17 +777,8 @@ async function runMarketplaceFlow(
     pause,
   ]);
   const reconciliation = runDurableReconciliation({
-    workflowDatabase: path.join(stateDirectory, "workflow.sqlite3"),
-    quoteId: reward_quote_id,
+    ...settlementLineage,
     signature: settlement.signature,
-    marketplaceConfig,
-    campaign,
-    campaignVault,
-    claim: prepared.claimPda,
-    recipient: contributor.address,
-    contributorTokenAccount,
-    treasuryTokenAccount,
-    mint: mint.address,
   });
   assert.equal(reconciliation.status, "FINALIZED");
   assert.equal(reconciliation.recovered_after_submission, true);
@@ -762,6 +788,22 @@ async function runMarketplaceFlow(
   assert.equal(reconciliation.transaction_signature, settlement.signature);
   assert.equal(reconciliation.capture_session_id, capture_session_id);
   assert.equal(reconciliation.reward_quote_id, reward_quote_id);
+  const refresh = runPython("scripts.solana.test_capture_marketplace", [
+    stateDirectory,
+    CAMPAIGN_ID,
+    CAMPAIGN_BUDGET_ATOMIC.toString(),
+    MAX_BOUNTY_ATOMIC.toString(),
+    "--qualify-refresh",
+    refresh_session_id,
+  ]);
+  assert(
+    typeof refresh.amount_atomic === "string" &&
+      typeof refresh.quote_id === "string",
+  );
+  assert(
+    BigInt(refresh.amount_atomic) > BigInt(0) &&
+      BigInt(refresh.amount_atomic) < rewardAtomic,
+  );
   await waitForCampaignExpiry(rpc, reclaimCampaign);
   await sendInstructions(rpc, sponsor, [reclaim]);
   assert.equal(
@@ -807,6 +849,17 @@ async function runMarketplaceFlow(
     source: "synthetic-mcap",
     capture_session_id,
     dataset_sha256,
+    capture_manifest_sha256,
+    pricing_version,
+    repeat_outcome,
+    refresh_quote_id: refresh.quote_id,
+    refresh_amount_atomic: refresh.amount_atomic,
+    sponsor_tenant,
+    contributor_tenant,
+    campaign_id: CAMPAIGN_ID,
+    campaign_address: campaign,
+    treasury_fee_bps: FEE_BPS.toString(),
+    recipient: contributor.address,
     reward_quote_id,
     claim_address: prepared.claimPda,
     program: QVET_MARKETPLACE_PROGRAM_ADDRESS,
@@ -823,6 +876,7 @@ async function runMarketplaceFlow(
     recovered_after_submission: "true",
     corridor_sale_signature: sale.signature,
     corridor_artifact_sha256: sale.artifact_sha256,
+    corridor_stale_landmark_points: sale.stale_landmark_points,
   };
 }
 
@@ -835,7 +889,11 @@ async function runCorridorSale(input: {
   readonly merchant: Address;
   readonly source: Address;
   readonly destination: Address;
-}): Promise<{ signature: string; artifact_sha256: string }> {
+}): Promise<{
+  signature: string;
+  artifact_sha256: string;
+  stale_landmark_points: string;
+}> {
   const genesis = await input.rpc.getGenesisHash().send();
   const args = [input.stateDirectory, genesis, input.mint, input.merchant];
   const script = "scripts.solana.test_corridor_checkout_local";
@@ -886,21 +944,24 @@ async function runCorridorSale(input: {
         ),
     ),
   );
-  const { signature, artifact_sha256 } = runPython(script, [
-    "pay",
-    ...args,
-    getBase64EncodedWireTransaction(signed),
-  ]);
-  assert(typeof signature === "string" && typeof artifact_sha256 === "string");
+  const { signature, artifact_sha256, stale_landmark_points } = runPython(
+    script,
+    ["pay", ...args, getBase64EncodedWireTransaction(signed)],
+  );
+  assert(
+    typeof signature === "string" &&
+      typeof artifact_sha256 === "string" &&
+      typeof stale_landmark_points === "string",
+  );
   assertIsSignature(signature);
   assert.match(artifact_sha256, /^[a-f0-9]{64}$/u);
-  return { signature, artifact_sha256 };
+  return { signature, artifact_sha256, stale_landmark_points };
 }
 
 function runDurableReconciliation(input: {
   readonly workflowDatabase: string;
   readonly quoteId: string;
-  readonly signature: string;
+  readonly signature?: string;
   readonly marketplaceConfig: Address;
   readonly campaign: Address;
   readonly campaignVault: Address;
@@ -913,8 +974,7 @@ function runDurableReconciliation(input: {
   return runPython("scripts.solana.test_marketplace_reconciliation", [
     "--rpc-url",
     RPC_URL,
-    "--signature",
-    input.signature,
+    ...(input.signature ? ["--signature", input.signature] : []),
     "--program",
     QVET_MARKETPLACE_PROGRAM_ADDRESS,
     "--marketplace-config",

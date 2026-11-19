@@ -1,4 +1,4 @@
-"""Exercise durable reconciliation against an already executed local settlement."""
+"""Reserve and reconcile an isolated local-validator settlement."""
 
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ from qvet_autonomy.workflow import (
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser()
     parser.add_argument("--rpc-url", required=True)
-    parser.add_argument("--signature", required=True)
+    parser.add_argument("--signature")
     parser.add_argument("--program", required=True)
     parser.add_argument("--marketplace-config", required=True)
     parser.add_argument("--campaign", required=True)
@@ -78,6 +78,8 @@ def reconcile(args: argparse.Namespace) -> dict[str, object]:
             mint=args.mint,
             submitted_at_ns=quote.created_at_ns,
         )
+        if args.signature is None:
+            return {"status": "RESERVED", "reward_quote_id": quote.reward_quote_id}
         store.record_settlement_submission(
             idempotency_key=quote.reward_quote_id,
             transaction_signature=args.signature,
