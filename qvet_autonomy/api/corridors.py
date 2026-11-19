@@ -182,20 +182,45 @@ def publish_corridor(
                 replace(tile, features=static_features), lat, lon
             )
         )
-        if spec.source == "owned":
-            for session in tile.input_session_ids:
-                capture = access.get_capture_dataset(spec.owner, session)
-                if not capture or capture["tile_id"] != tile_id:
+        for session in tile.input_session_ids:
+            capture = access.get_capture_dataset(spec.owner, session)
+            if capture is None or capture["tile_id"] != tile_id:
+                if spec.source == "owned":
                     raise ValueError(
                         "owned releases require publisher-owned capture lineage"
                     )
-                data = capture["data"]
-                if not isinstance(data, dict) or not re.fullmatch(
-                    r"sha256:[0-9a-f]{64}", str(data.get("calibration_id", ""))
+                continue
+            data = capture["data"]
+            if not isinstance(data, dict):
+                raise TypeError("capture dataset provenance is invalid")
+            if spec.source == "owned" and not re.fullmatch(
+                r"sha256:[0-9a-f]{64}", str(data.get("calibration_id", ""))
+            ):
+                raise ValueError("owned releases require recorded calibration evidence")
+            attestation = access.capture_attestation(spec.owner, session)
+            if spec.policy == "commercial" and (
+                attestation is None or attestation[2] != "operational"
+            ):
+                raise ValueError(
+                    "commercial releases require operational device evidence"
+                )
+            if attestation is not None:
+                signed, device_key, source = attestation
+                signed.verify(device_key)
+                if (
+                    data.get("capture_manifest_sha256") != signed.sha256
+                    or data.get("capture_source") != source
                 ):
                     raise ValueError(
-                        "owned releases require recorded calibration evidence"
+                        "capture publication does not match its device evidence"
                     )
+                provenance[session] = {
+                    "data_sha256": str(capture["data_sha256"]),
+                    "calibration_id": str(data["calibration_id"]),
+                    "capture_manifest_sha256": signed.sha256,
+                    "capture_source": source,
+                }
+            elif spec.source == "owned":
                 provenance[session] = {
                     "data_sha256": str(capture["data_sha256"]),
                     "calibration_id": str(data["calibration_id"]),

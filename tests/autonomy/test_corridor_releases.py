@@ -9,7 +9,7 @@ from qvet_autonomy.api.app import create_app
 from qvet_autonomy.api.corridors import CorridorSpec, CorridorStore, publish_corridor
 from qvet_autonomy.api.store import EnterpriseStore
 from qvet_autonomy.world.store import WorldGraphStore
-from scripts.corridor_consumer import count_landmarks
+from scripts.corridor_consumer import count_landmarks, inspect_landmarks
 from tests.autonomy.test_enterprise_api import _auth, _settings
 from tests.autonomy.test_world_store import _tile
 
@@ -102,6 +102,30 @@ class CorridorReleaseTests(unittest.TestCase):
                     ),
                     0,
                 )
+                summary = inspect_landmarks(
+                    metadata.json(),
+                    artifact.content,
+                    "route-a",
+                    1,
+                    (44, 41, 45, 42),
+                    as_of_ns=1_000_000_200,
+                    max_age_ns=1_000_000_000,
+                    minimum_confidence_bps=7500,
+                )
+                self.assertEqual(summary.fresh, 1)
+                self.assertEqual(summary.stale, 0)
+                self.assertEqual(summary.oldest_seen_ns, 200)
+                stale = inspect_landmarks(
+                    metadata.json(),
+                    artifact.content,
+                    "route-a",
+                    1,
+                    (44, 41, 45, 42),
+                    as_of_ns=1_000_000_201,
+                    max_age_ns=1_000_000_000,
+                    minimum_confidence_bps=7500,
+                )
+                self.assertEqual(stale.stale, 1)
                 with self.assertRaisesRegex(ValueError, "does not match"):
                     count_landmarks(
                         metadata.json(),

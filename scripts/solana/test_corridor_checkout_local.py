@@ -18,7 +18,7 @@ from qvet_autonomy.api.corridors import CorridorSpec, CorridorStore, publish_cor
 from qvet_autonomy.api.store import EnterpriseStore
 from qvet_autonomy.workflow.reconciliation import HttpSolanaRpcTransport
 from qvet_autonomy.world.store import WorldGraphStore
-from scripts.corridor_consumer import count_landmarks
+from scripts.corridor_consumer import inspect_landmarks
 
 ORIGIN = "http://127.0.0.1:8080"
 RPC = "http://127.0.0.1:8899"
@@ -137,15 +137,19 @@ def pay(
         if canonical.status_code != 200 or canonical.content != response.content:
             raise RuntimeError("buyer cannot re-download the paid artifact")
         manifest = client.get(RELEASE, headers=headers).raise_for_status().json()
-        if not count_landmarks(
+        age_reference = time.time_ns()
+        report = inspect_landmarks(
             manifest,
             canonical.content,
             "local-validator-corridor",
             1,
             (43.0, 41.0, 46.0, 43.0),
-        ):
+            as_of_ns=age_reference,
+            max_age_ns=6 * 60 * 60 * 1_000_000_000,
+        )
+        if report.stale <= 0 or report.fresh:
             raise RuntimeError(
-                "purchased artifact contains no landmarks in the fixture region"
+                "buyer did not identify the pinned corridor as due for a six-hour refresh"
             )
         retry = client.get(resource, headers={**headers, "PAYMENT-SIGNATURE": payment})
         if (
@@ -158,7 +162,11 @@ def pay(
             json.dumps(manifest, sort_keys=True, separators=(",", ":")) + "\n",
             encoding="utf-8",
         )
-    return {"signature": str(receipt["transaction"]), "artifact_sha256": digest}
+    return {
+        "signature": str(receipt["transaction"]),
+        "artifact_sha256": digest,
+        "stale_landmark_points": str(report.stale),
+    }
 
 
 def main() -> None:

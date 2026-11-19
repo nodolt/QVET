@@ -8,6 +8,8 @@ import json
 import os
 import re
 from collections.abc import Sequence
+from dataclasses import dataclass
+from decimal import Decimal
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
@@ -27,6 +29,43 @@ def count_landmarks(
     version: int,
     bounds: Sequence[float],
 ) -> int:
+    return inspect_landmarks(manifest, artifact, release_id, version, bounds).landmarks
+
+
+@dataclass(frozen=True, slots=True)
+class CorridorFreshness:
+    landmarks: int
+    fresh: int
+    stale: int
+    below_confidence: int
+    oldest_seen_ns: int | None
+
+
+def inspect_landmarks(
+    manifest: object,
+    artifact: bytes,
+    release_id: str,
+    version: int,
+    bounds: Sequence[float],
+    *,
+    as_of_ns: int | None = None,
+    max_age_ns: int | None = None,
+    minimum_confidence_bps: int = 0,
+) -> CorridorFreshness:
+    if (
+        (as_of_ns is None) != (max_age_ns is None)
+        or (
+            as_of_ns is not None
+            and (type(as_of_ns) is not int or not 0 <= as_of_ns < 2**63)
+        )
+        or (
+            max_age_ns is not None
+            and (type(max_age_ns) is not int or not 0 <= max_age_ns < 2**63)
+        )
+        or type(minimum_confidence_bps) is not int
+        or not 0 <= minimum_confidence_bps <= 10_000
+    ):
+        raise ValueError("invalid corridor freshness bounds")
     west, south, east, north = bounds
     if not (
         -180 <= west <= 180 and -180 <= east <= 180 and -90 <= south <= north <= 90
@@ -52,7 +91,8 @@ def count_landmarks(
         or len(features) != details.get("feature_count")
     ):
         raise ValueError("invalid corridor feature collection")
-    count = 0
+    count = fresh = stale = below = 0
+    oldest = None
     for feature in features:
         data = _object(feature)
         geometry = _object(data.get("geometry"))
@@ -73,8 +113,32 @@ def count_landmarks(
             if west <= east
             else longitude >= west or longitude <= east
         )
-        count += int(south <= latitude <= north and longitude_matches)
-    return count
+        if not south <= latitude <= north or not longitude_matches:
+            continue
+        count += 1
+        if as_of_ns is None or max_age_ns is None:
+            continue
+        properties = _object(data.get("properties"))
+        seen, confidence = properties.get("last_seen_ns"), properties.get("confidence")
+        if (
+            not isinstance(seen, str)
+            or re.fullmatch(r"0|[1-9][0-9]{0,18}", seen) is None
+            or not isinstance(confidence, (int, float))
+            or isinstance(confidence, bool)
+            or not 0 <= confidence <= 1
+            or int(seen) > as_of_ns
+        ):
+            raise ValueError("invalid landmark time or confidence")
+        if Decimal(str(confidence)) * 10_000 < minimum_confidence_bps:
+            below += 1
+            continue
+        seen_ns = int(seen)
+        oldest = seen_ns if oldest is None else min(seen_ns, oldest)
+        if as_of_ns - seen_ns <= max_age_ns:
+            fresh += 1
+        else:
+            stale += 1
+    return CorridorFreshness(count, fresh, stale, below, oldest)
 
 
 class _NoRedirects(HTTPRedirectHandler):
@@ -96,6 +160,9 @@ def main() -> None:
     parser.add_argument("release_id")
     parser.add_argument("version", type=int)
     parser.add_argument("bbox", type=float, nargs=4, help="west south east north")
+    parser.add_argument("--as-of-ns", type=int)
+    parser.add_argument("--max-age-seconds", type=int)
+    parser.add_argument("--min-confidence-bps", type=int, default=0)
     args = parser.parse_args()
     origin = urlsplit(args.origin)
     if (
@@ -128,15 +195,37 @@ def main() -> None:
         return payload
 
     manifest = json.loads(fetch(""))
-    count = count_landmarks(
-        manifest, fetch("/artifact"), args.release_id, args.version, args.bbox
+    summary = inspect_landmarks(
+        manifest,
+        fetch("/artifact"),
+        args.release_id,
+        args.version,
+        args.bbox,
+        as_of_ns=args.as_of_ns,
+        max_age_ns=None
+        if args.max_age_seconds is None
+        else args.max_age_seconds * 1_000_000_000,
+        minimum_confidence_bps=args.min_confidence_bps,
+    )
+    age = (
+        {}
+        if args.as_of_ns is None
+        else {
+            "fresh_landmark_points": summary.fresh,
+            "stale_landmark_points": summary.stale,
+            "below_confidence_points": summary.below_confidence,
+            "oldest_seen_ns": None
+            if summary.oldest_seen_ns is None
+            else str(summary.oldest_seen_ns),
+        }
     )
     print(
         json.dumps(
             {
                 "release_id": args.release_id,
                 "version": args.version,
-                "landmarks_in_bbox": count,
+                "landmarks_in_bbox": summary.landmarks,
+                **age,
             }
         )
     )
