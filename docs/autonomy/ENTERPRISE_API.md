@@ -35,6 +35,20 @@ python -m qvet_autonomy.api issue-key tenant-a CONTRIBUTOR captures:read,capture
 
 Delete or transfer the credential file through the organization secret manager after enrollment. Do not commit it.
 
+### Enrolled capture devices
+
+Provision an Ed25519 signing key on the device. Obtain its public key and proof of possession out of band. The enrollment message is the UTF-8 prefix `qvet.device_enrollment/1`, one NUL byte, and canonical JSON with `tenant_id`, `device_id`, `key_epoch`, and `public_key`. Encode the public key and signature as base58. Start at epoch 1:
+
+```powershell
+python -m qvet_autonomy.api enroll-device-key tenant-a device-a 1 DEVICE_PUBLIC_KEY POSSESSION_SIGNATURE --source operational
+python -m qvet_autonomy.api issue-key tenant-a CONTRIBUTOR captures:read,captures:write device-a --device-id device-a --output .tmp/device-a-enrolled.json
+python -m qvet_autonomy.api revoke-device-key tenant-a device-a 1
+```
+
+Rotate by enrolling the next epoch and issuing a new device credential. The former credential no longer authenticates. A capture sealed before rotation or revocation remains verifiable with the historical public key; an unfinished former-epoch upload cannot complete. Operator-designated fixture identities remain distinct across epochs. Enrollment proves key possession, not hardware custody, sensor accuracy, or firmware authenticity.
+
+An enrolled device includes a `signed_manifest` envelope on session creation, as defined by `schemas/autonomy/qvet.capture_manifest.v1.json`. The signature covers prefix `qvet.capture_manifest/1`, one NUL byte, then the canonical UTF-8 JSON of the manifest alone. Each chunk commitment hashes the canonical chunk contract with its two sequence fields and two capture timestamps encoded as decimal strings. All signed nanoseconds are decimal strings. The API accepts those strings on upload, including session creation and completion. The completion timestamp equals the signed last observation. Workers independently recheck the chunk commitments, decoded event bounds, and registered calibration. Identical retries preserve the original record; overlapping observation time or reused boot sequence is rejected.
+
 ## Service startup
 
 ```powershell
@@ -110,15 +124,18 @@ On first open, WorldGraph upgrades schema v1 to v2 and builds the latest-version
 
 The dataset endpoint requires `world:read` in the capture tenant. Each response binds the per-capture dataset to the exact published tile version, not the latest tile. Validate against `schemas/autonomy/qvet.capture_dataset.v1.json` and verify `data_sha256` over canonical UTF-8 JSON for its `data` member. Input chunk IDs and payload digests use matching positions. The dataset contains static radar landmarks, GNSS ego trajectory, and rule-derived ego behavior. It does not contain independently tracked objects or human annotations. Nanosecond fields in the export use decimal strings. The tile ENU origin uses latitude and longitude rounded to six decimals and zero WGS84 ellipsoidal altitude. Ego behavior has its own ENU origin at the first WGS84 pose, recorded as `ego_behavior_origin_wgs84`. Tile IDs include a tenant namespace.
 
-Register a mission against an existing campaign assigned to the tenant, then quote a published capture:
+The sponsor registers a mission against its campaign and authorizes a distinct contributor tenant and payout public key. Sponsorship does not grant access to raw contributor data.
 
 ```powershell
-python -m qvet_autonomy.api register-mission tenant-a .tmp/mission.json
+python -m qvet_autonomy.api register-mission sponsor-a .tmp/mission.json
+python -m qvet_autonomy.api authorize-capture-contributor sponsor-a mission-a tenant-a CONTRIBUTOR_PAYOUT_PUBLIC_KEY
 python -m qvet_autonomy.api quote-capture tenant-a mission-a session-a
 pnpm test:marketplace:local
 ```
 
-The quote operation checks the mission window, registered calibration, and localized landmarks inside target H3 cells. The reward engine uses the fraction of mission cells hit and their landmark confidence, with a neutral freshness multiplier. The workflow persists the dataset digest and a single coverage quote per cell and mission. Identical retries return the same quote. Overlapping quotes fail rather than paying twice. This policy does not automatically reassign coverage after a quote expires.
+The `capture-value/1` policy prices new coverage and useful revisits to mission cells. A cell contributes its landmark confidence in basis points less the prior accepted confidence, which decays linearly over 24 hours. Revisits under five minutes and gains below 1,000 basis points do not qualify. The atomic price is the bounty cap multiplied by summed eligible gain, divided by 10,000 and the number of mission cells, rounded down. Qualification enforces both mission and campaign budgets. Verified missions in a campaign share one H3 resolution so overlapping parent and child cells do not earn twice. Confidence is a processing score, not measured positional accuracy.
+
+The workflow stores the exact manifest and dataset digests with the before/after inputs, and commits the decision to the quote ID. Approved quotes hold coverage and budget until expiry. Pending or confirmed chain attempts hold the reservation until reconciliation resolves them, even after expiry. Signers must reserve the attempt before submitting any transaction. Fixture rewards only enter local-validator settlement; unsigned captures do not qualify through the operator quote command.
 
 Quoting does not sign or submit a transaction. The local-validator check uploads a synthetic MCAP through the authenticated API, retrieves its dataset, settles its issued quote against the marketplace program, rejects replay, then reconciles the same contribution from finalized RPC evidence. The test uses an ephemeral mint and local accounts. The receipt records the reconciliation observation time. The workflow audit event records the separate, estimated chain block time when the RPC returns it.
 
@@ -138,7 +155,9 @@ Set `QVET_CORRIDOR_API_TOKEN` to the authenticated consumer's credential through
 
 Both `GET /api/autonomy/v1/corridors/{release_id}/{version}` and its `/artifact` subroute require `world:read` and an owner or paid entitlement. Unauthorized callers receive 404. GeoJSON stores longitude, latitude and WGS84 ellipsoidal altitude for static radar landmarks. The manifest specifies encoding precision, feature envelopes, observation times, input sessions and chunks, and the pinned tile digests. Envelopes do not imply continuous coverage. Confidence represents a pipeline score; this export does not estimate positional uncertainty or include object tracks. An integrity mismatch returns 503 and never delivers the invalid bytes.
 
-`private` publishes without a price. `commercial` requires owned captures, recorded calibration references and an explicit rights reference in the release manifest. External research stays private. `local_test` accepts fixtures and a price for isolated local-validator checkout. Withdrawal stops new offers without removing owner access, outstanding purchase reconciliation, or paid delivery. Back up the enterprise database with SQLite's online backup API or with writers stopped; keep a matching WorldGraph backup to preserve the source versions as well.
+`private` publishes without a price. `commercial` requires publisher-owned, signed operational captures, recorded calibration, and an explicit rights reference in the release manifest. External research stays private. `local_test` accepts fixtures and a price for isolated local-validator checkout. Withdrawal stops new offers without removing owner access, outstanding purchase reconciliation, or paid delivery. Back up the enterprise database with SQLite's online backup API or with writers stopped; keep a matching WorldGraph backup to preserve the source versions as well.
+
+For an entitled buyer, `python -m scripts.corridor_consumer ORIGIN RELEASE_ID VERSION WEST SOUTH EAST NORTH --as-of-ns REFERENCE_NS --max-age-seconds 21600 --min-confidence-bps 7500` verifies the pinned artifact and reports fresh, stale, and below-confidence landmark points. Set the buyer's API token through `QVET_CORRIDOR_API_TOKEN`. The count describes released points, not independent physical objects or complete road coverage.
 
 ### Local Solana checkout
 

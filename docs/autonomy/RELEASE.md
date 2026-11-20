@@ -11,11 +11,12 @@ python -m pip install -r requirements-autonomy.txt
 pnpm install --frozen-lockfile
 python -m scripts.verify_autonomy_demo
 pnpm test:marketplace:local --evidence-dir .tmp/autonomy-evidence
+python -m scripts.verify_capture_value .tmp/autonomy-evidence
 python -m scripts.autonomy_release build .tmp/QVET-Autonomy-1.6.0-candidate.zip --version 1.6.0 --evidence-dir .tmp/autonomy-evidence --candidate
 python -m scripts.autonomy_release verify .tmp/QVET-Autonomy-1.6.0-candidate.zip
 ```
 
-Create `.tmp` before the commands. The evidence directory and output ZIP must not exist. The browser verifier accepts an optional `--sponsor` public key and derives campaign and claim addresses without signing. The local validator separately issues a time-windowed contribution and quote. Its output includes the confirmed token deltas, finalized reconciliation and purchased artifact digest. A local signature is not queryable from public RPC.
+Create `.tmp` before the commands. The evidence directory and output ZIP must not exist. The browser verifier accepts an optional `--sponsor` public key and derives campaign and claim addresses without signing. The local validator separately verifies an enrolled synthetic capture, rejects a redundant revisit, settles its first quote, and prices a useful refresh against the finalized baseline. The evidence directory includes the signed envelope, value decision, archived receipt, and paid corridor. The offline verifier links the quote and claim without a wallet. It validates a dataset commitment unless you supply an approved data object with `--dataset`, and it verifies against the archive key unless you supply `--device-key`. It does not query a chain. A local signature is not queryable from public RPC.
 
 Regenerate the checked-in interface from the source program with Anchor 1.2.0:
 
