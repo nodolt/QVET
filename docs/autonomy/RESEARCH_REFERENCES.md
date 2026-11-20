@@ -78,6 +78,8 @@ Over 12 measured builds per engine, the Python and Rust-backed paths took 1,304 
 
 Install `requirements-autonomy-rust.txt` and set `QVET_MCAP_SCHEMA_ENGINE=rust` to opt into Rust validation. The default remains Python. Unknown engine values, missing libraries and external schema retrieval fail closed. Reproduce with `python -m tests.autonomy.bench_mcap_validation`. The FastAPI control plane and SQLite ownership boundary stay unchanged; revisit a Rust service only if an equivalent authenticated HTTP benchmark shows a persistent service bottleneck.
 
+The signed fixture path measured a different trade-off. Six timed Windows runs per engine called `scripts.solana.test_capture_marketplace.prepare` against fresh temporary stores, generating and processing three captures per sample plus API authorization, publication, and quote checks. Python and Rust validation measured 5.42 s and 5.60 s median, 6.04 s and 6.70 s observed p95, and 83.5 and 86.9 MiB peak process working set. Each sample consumed roughly 96 kB of generated MCAP input. The fixture outcomes matched, but the optional validator did not speed up this workload. Keep Python as the default and profile larger authenticated workloads before changing the deployment profile.
+
 ## URLs
 
 Run `python -m tests.autonomy.bench_world_coverage` to compare eager decoding with SQL-side pagination over the same synthetic extent matches. The benchmark uses 1,000 persisted tiles, 250 entitlements, a 20-item page, and seven batches of ten queries per plan. It verifies that each plan returns the same page and count before timing. It measures store reads, not service or fleet throughput.
@@ -104,3 +106,7 @@ Neighborhood peak traced Python allocations moved from 1.17 MB to 0.09 MB. The e
 - https://www.asam.net/standards/detail/opendrive/
 - https://h3geo.org/docs/
 - https://mcap.dev/
+
+## Controlled dynamic association
+
+`python -m tests.autonomy.bench_track_association` compares last-position matching with constant-velocity prediction under the same uncertainty-adjusted gate, Gaussian noise, missing detections and clutter. Across 32 synthetic, 44-frame scenes, constant velocity reduced misses from 435 to 305 and clutter matches from 220 to 138, but increased association ID switches from 71 to 84. Keep this as a reproducible experiment. Do not adopt the tracker until it improves identity continuity on a held-out multi-sensor evaluation. These targets are unlabeled synthetic points, not observed vehicles or pedestrians.
