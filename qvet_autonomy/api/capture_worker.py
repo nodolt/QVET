@@ -21,6 +21,7 @@ from qvet_autonomy.api.store import (
     EnterpriseStore,
 )
 from qvet_autonomy.behavior.extractor import extract_behavior_from_events
+from qvet_autonomy.collection.health import HealthReport, analyze_health
 from qvet_autonomy.contracts._base import (
     JsonValue,
     canonical_json,
@@ -159,7 +160,7 @@ class CaptureWorker:
                 return self._fail(lease, "CALIBRATION_NOT_CONFIGURED", retry=False)
             calibration = CaptureCalibration("assumed-aligned", None)
         try:
-            tile, dataset = self._build(session, calibration)
+            tile, dataset, health = self._build(session, calibration)
         except (
             ValueError,
             TypeError,
@@ -179,6 +180,7 @@ class CaptureWorker:
                 processed_at_ns=self.clock(),
                 lease=lease,
                 dataset_json=dataset,
+                health=health,
             )
         except CaptureLeaseLost:
             return "LEASE_LOST"
@@ -196,7 +198,7 @@ class CaptureWorker:
 
     def _build(
         self, session: CaptureSession, calibration: CaptureCalibration
-    ) -> tuple[WorldTileV1, str]:
+    ) -> tuple[WorldTileV1, str, HealthReport | None]:
         if not 1 <= session.expected_chunk_count <= _MAX_CHUNKS:
             raise ValueError("capture exceeds the processing chunk limit")
         attestation = self.access.capture_attestation(
@@ -325,7 +327,15 @@ class CaptureWorker:
                     raise ValueError(
                         "operational captures require normal, non-research input"
                     )
-        return tile, canonical_json(data)
+        health = None
+        if signed is not None and attestation is not None:
+            health = analyze_health(
+                events,
+                manifest_sha256=signed.sha256,
+                source=attestation[2],
+                key_epoch=signed.manifest.key_epoch,
+            )
+        return tile, canonical_json(data), health
 
 
 def _validated_poses(events: list[SessionEvent]) -> list[tuple[int, MobilePoseV1]]:

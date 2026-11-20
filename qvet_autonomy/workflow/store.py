@@ -311,6 +311,64 @@ class AutonomyWorkflowStore:
     def mapping_mission(self, mission_id: str) -> MappingMissionV1:
         return self._mission(mission_id)
 
+    def collection_baseline(
+        self, mission_id: str, owner: str, *, now_ns: int
+    ) -> tuple[MappingMissionV1, dict[str, tuple[int, int]], int]:
+        with self._connection:
+            self._connection.execute("BEGIN")
+            mission = self._mission(mission_id)
+            if self.campaign_owner(mission.campaign_id) != owner:
+                raise PermissionError("mapping mission is not accessible")
+            if (
+                mission.status != "OPEN"
+                or not mission.valid_from_ns <= now_ns < mission.valid_until_ns
+            ):
+                raise ValueError("mapping mission is not active")
+            indexed = self._connection.execute(
+                """SELECT h3_cell, observed_at_ns, quality_bps FROM (
+                       SELECT c.h3_cell, c.observed_at_ns, c.quality_bps,
+                              ROW_NUMBER() OVER (
+                                  PARTITION BY c.h3_cell ORDER BY c.observed_at_ns DESC, c.reward_quote_id
+                              ) AS rank
+                       FROM verified_reward_cells AS c JOIN settlement_attempts AS a USING (reward_quote_id)
+                       WHERE c.campaign_id = ? AND a.status = 'FINALIZED' AND a.finalized_at_ns <= ?
+                         AND c.observed_at_ns <= ? AND c.h3_cell IN (SELECT value FROM json_each(?))
+                   ) WHERE rank = 1""",
+                (
+                    mission.campaign_id,
+                    now_ns,
+                    now_ns,
+                    canonical_json(list(mission.target_h3_cells)),
+                ),
+            ).fetchall()
+            coverage = {
+                str(row["h3_cell"]): (
+                    int(row["observed_at_ns"]),
+                    int(row["quality_bps"]),
+                )
+                for row in indexed
+            }
+            budget = min(
+                self.campaign_snapshot(
+                    mission.campaign_id, now_ns=now_ns
+                ).available_atomic,
+                mission.budget_atomic
+                - self._verified_mission_commitment(mission_id, now_ns),
+            )
+        return mission, coverage, max(0, budget)
+
+    def _verified_mission_commitment(self, mission_id: str, now_ns: int) -> int:
+        return int(
+            self._connection.execute(
+                """SELECT COALESCE(SUM(v.amount_atomic), 0)
+               FROM verified_capture_rewards AS v LEFT JOIN settlement_attempts AS a USING (reward_quote_id)
+               WHERE v.mission_id = ? AND (
+                   a.status IN ('SUBMITTED', 'CONFIRMED', 'FINALIZED')
+                   OR (a.status IS NULL AND v.expires_at_ns > ?))""",
+                (mission_id, now_ns),
+            ).fetchone()[0]
+        )
+
     def authorize_capture_contributor(
         self,
         mission_id: str,
@@ -481,16 +539,7 @@ class AutonomyWorkflowStore:
                 ).available_atomic
             ):
                 raise CaptureIneligible("BUDGET_EXHAUSTED")
-            mission_committed = int(
-                self._connection.execute(
-                    """SELECT COALESCE(SUM(v.amount_atomic), 0)
-                   FROM verified_capture_rewards AS v LEFT JOIN settlement_attempts AS a USING (reward_quote_id)
-                   WHERE v.mission_id = ? AND (
-                       a.status IN ('SUBMITTED', 'CONFIRMED', 'FINALIZED')
-                       OR (a.status IS NULL AND v.expires_at_ns > ?))""",
-                    (mission_id, now_ns),
-                ).fetchone()[0]
-            )
+            mission_committed = self._verified_mission_commitment(mission_id, now_ns)
             if amount + mission_committed > mission.budget_atomic:
                 raise CaptureIneligible("BUDGET_EXHAUSTED")
             expires = min(mission.valid_until_ns, now_ns + QUOTE_LIFETIME_NS)

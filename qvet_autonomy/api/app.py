@@ -4,7 +4,9 @@ import os
 import time
 from collections import deque
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
+from decimal import Decimal as DecimalNumber
+from math import ceil
 from pathlib import Path
 from threading import Lock
 from typing import Annotated
@@ -29,6 +31,12 @@ from qvet_autonomy.api.store import (
     CaptureSession,
     EnterpriseStore,
     Principal,
+)
+from qvet_autonomy.collection.planner import (
+    COLLECTION_POLICY,
+    MAX_OPPORTUNITIES,
+    Opportunity,
+    plan_collection,
 )
 from qvet_autonomy.contracts._validation import JSON_SAFE_INTEGER_MAX
 from qvet_autonomy.contracts.observation_chunk import ObservationChunkV1
@@ -92,6 +100,22 @@ class CampaignRequest(_StrictRequest):
 
 class CorridorPurchaseRequest(_StrictRequest):
     payer: str = Field(min_length=32, max_length=44)
+
+
+class CollectionCandidateRequest(_StrictRequest):
+    opportunity_id: str = Field(
+        min_length=1, max_length=128, pattern=r"^[A-Za-z0-9._:-]+$"
+    )
+    cell: str = Field(pattern=r"^[a-f0-9]{15}$")
+    observed_at_ns: Decimal
+    expected_quality_bps: int = Field(ge=0, le=10_000)
+    wire_bytes: int = Field(gt=0, le=64 * 1024 * 1024)
+
+
+class CollectionPlanRequest(_StrictRequest):
+    candidates: list[CollectionCandidateRequest] = Field(max_length=MAX_OPPORTUNITIES)
+    byte_budget: int = Field(ge=0, le=1024**3)
+    spend_budget_atomic: int = Field(ge=0, le=JSON_SAFE_INTEGER_MAX)
 
 
 class ObservationChunkRequest(_StrictRequest):
@@ -504,6 +528,81 @@ def create_app(
     capture_writer = require_scope("captures:write")
     campaign_reader = require_scope("campaigns:read")
     campaign_writer = require_scope("campaigns:write")
+
+    @app.post(
+        "/api/autonomy/v1/missions/{mission_id}/collection-advice", tags=["campaigns"]
+    )
+    def collection_advice(
+        mission_id: str,
+        payload: CollectionPlanRequest,
+        identity: Annotated[Principal, Depends(campaign_reader)],
+    ) -> JSONResponse:
+        now = time.time_ns()
+        with AutonomyWorkflowStore(settings.workflow_database_path) as workflow:
+            try:
+                mission, baseline, budget = workflow.collection_baseline(
+                    mission_id, identity.tenant_id, now_ns=now
+                )
+            except (PermissionError, ValueError) as error:
+                raise ApiError(
+                    404, "MISSION_UNAVAILABLE", "No active mapping mission was found"
+                ) from error
+        try:
+            advice = plan_collection(
+                tuple(
+                    Opportunity(
+                        row.opportunity_id,
+                        row.cell,
+                        int(row.observed_at_ns),
+                        row.expected_quality_bps,
+                        row.wire_bytes,
+                    )
+                    for row in payload.candidates
+                ),
+                target_cells=mission.target_h3_cells,
+                baseline=baseline,
+                minimum_quality_bps=ceil(
+                    DecimalNumber(str(mission.minimum_quality)) * 10_000
+                ),
+                bounty_atomic=mission.max_bounty_atomic,
+                now_ns=now,
+                byte_budget=payload.byte_budget,
+                spend_budget_atomic=min(budget, payload.spend_budget_atomic),
+            )
+        except ValueError as error:
+            raise ApiError(
+                422, "INVALID_COLLECTION_PLAN", "Collection plan inputs conflict"
+            ) from error
+        return JSONResponse(
+            {
+                "policy": COLLECTION_POLICY,
+                "mode": "advisory",
+                "promotion": "shadow",
+                **asdict(advice),
+            },
+            headers={"Cache-Control": "private, no-store"},
+        )
+
+    @app.get("/api/autonomy/v1/devices/{device_id}/health", tags=["captures"])
+    def latest_device_health(
+        device_id: str,
+        identity: Annotated[Principal, Depends(capture_reader)],
+    ) -> JSONResponse:
+        if identity.device_id is not None and identity.device_id != device_id:
+            raise ApiError(
+                404, "DEVICE_HEALTH_NOT_FOUND", "No device health report was found"
+            )
+        with EnterpriseStore(
+            settings.enterprise_database_path, settings.capture_root
+        ) as access:
+            report = access.latest_device_health(
+                identity.tenant_id, device_id, now_ns=time.time_ns()
+            )
+        if report is None:
+            raise ApiError(
+                404, "DEVICE_HEALTH_NOT_FOUND", "No device health report was found"
+            )
+        return JSONResponse(report, headers={"Cache-Control": "private, no-store"})
 
     @app.post(
         "/api/autonomy/v1/campaigns",

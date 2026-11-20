@@ -24,6 +24,8 @@ from qvet_autonomy.api.device_proof import (
     enrollment_message,
     verify_signature,
 )
+from qvet_autonomy.collection.health import HEALTH_MAX_AGE_NS, HealthReport
+from qvet_autonomy.contracts._base import canonical_json
 from qvet_autonomy.contracts.observation_chunk import ObservationChunkV1
 from qvet_autonomy.contracts.world_tile import WorldTileV1
 from qvet_autonomy.world.store import WorldGraphStore, WorldTilePublishResult
@@ -935,6 +937,35 @@ class EnterpriseStore:
             "data": json.loads(data),
         }
 
+    def latest_device_health(
+        self, tenant_id: str, device_id: str, *, now_ns: int
+    ) -> dict[str, object] | None:
+        row = self._connection.execute(
+            """SELECT h.report_json, h.observed_at_ns, s.session_id, k.revoked_at_ns
+               FROM capture_sessions AS s JOIN capture_health AS h USING (session_id)
+               JOIN capture_attestations AS a USING (session_id)
+               JOIN device_signing_keys AS k ON k.device_id = s.device_id AND k.epoch = a.epoch
+               WHERE s.tenant_id = ? AND s.device_id = ? AND s.status = 'PUBLISHED'
+               ORDER BY h.observed_at_ns DESC, s.created_at_ns DESC, s.session_id LIMIT 1""",
+            (tenant_id, device_id),
+        ).fetchone()
+        if row is None:
+            return None
+        payload: object = json.loads(str(row["report_json"]))
+        if not isinstance(payload, dict):
+            raise TypeError("invalid stored health report")
+        age = now_ns - int(row["observed_at_ns"])
+        fresh = 0 <= age < HEALTH_MAX_AGE_NS
+        key_active = row["revoked_at_ns"] is None
+        return {
+            **payload,
+            "session_id": str(row["session_id"]),
+            "device_id": device_id,
+            "freshness": "CURRENT" if fresh else "STALE",
+            "key_status": "ACTIVE" if key_active else "REVOKED",
+            "advice": payload["advice"] if fresh and key_active else "HOLD",
+        }
+
     def publish_capture_tile(
         self,
         *,
@@ -945,11 +976,14 @@ class EnterpriseStore:
         processed_at_ns: int,
         lease: CaptureLease | None = None,
         dataset_json: str | None = None,
+        health: HealthReport | None = None,
     ) -> CapturePublishResult:
         if type(processed_at_ns) is not int or processed_at_ns < 0:
             raise ValueError("processed_at_ns must be a non-negative integer")
         if (lease is None) != (dataset_json is None):
             raise ValueError("worker publication requires a lease and a dataset")
+        if health is not None and lease is None:
+            raise ValueError("health publication requires the capture worker lease")
         with self._connection:
             self._connection.execute("BEGIN IMMEDIATE")
             if lease is not None and (
@@ -971,6 +1005,12 @@ class EnterpriseStore:
                     """UPDATE capture_processing SET token = NULL, dataset_json = ?, error_code = NULL
                        WHERE session_id = ?""",
                     (dataset_json, session_id),
+                )
+            if health is not None:
+                self._connection.execute(
+                    """INSERT INTO capture_health(session_id, observed_at_ns, report_json)
+                       VALUES (?, ?, ?)""",
+                    (session_id, health.observed_at_ns, canonical_json(health.data)),
                 )
             return result
 
@@ -1210,6 +1250,11 @@ class EnterpriseStore:
                     available_at_ns INTEGER NOT NULL,
                     error_code TEXT,
                     dataset_json TEXT
+                );
+                CREATE TABLE IF NOT EXISTS capture_health (
+                    session_id TEXT PRIMARY KEY REFERENCES capture_sessions(session_id),
+                    observed_at_ns INTEGER NOT NULL,
+                    report_json TEXT NOT NULL
                 );
                 """
             )
