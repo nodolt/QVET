@@ -1022,7 +1022,11 @@ function runPython(
     timeout: 120_000,
   });
   if (result.status !== 0) {
-    throw new Error(`${module} failed:\n${result.stdout}\n${result.stderr}`);
+    const reason =
+      result.error?.message ?? result.signal ?? `exit ${result.status}`;
+    throw new Error(
+      `${module} failed (${reason}):\n${result.stdout}\n${result.stderr}`,
+    );
   }
   const parsed: unknown = JSON.parse(result.stdout.trim());
   if (!isRecord(parsed)) {

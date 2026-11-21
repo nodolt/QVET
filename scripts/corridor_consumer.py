@@ -8,7 +8,7 @@ import json
 import os
 import re
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from decimal import Decimal
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
@@ -39,6 +39,53 @@ class CorridorFreshness:
     stale: int
     below_confidence: int
     oldest_seen_ns: int | None
+
+
+@dataclass(frozen=True, slots=True)
+class PinnedRelease:
+    version: int
+    manifest: object
+    artifact: bytes
+
+
+@dataclass(frozen=True, slots=True)
+class CorridorComparison:
+    before: CorridorFreshness
+    after: CorridorFreshness
+    fresh_delta: int
+    stale_delta: int
+
+
+def compare_releases(
+    release_id: str,
+    before: PinnedRelease,
+    after: PinnedRelease,
+    bounds: Sequence[float],
+    *,
+    as_of_ns: int,
+    max_age_ns: int,
+    minimum_confidence_bps: int = 0,
+) -> CorridorComparison:
+    if not 0 < before.version < after.version:
+        raise ValueError("comparison requires increasing pinned versions")
+    if _object(before.manifest).get("source") != _object(after.manifest).get("source"):
+        raise ValueError("comparison requires matching release source classes")
+    early, recent = (
+        inspect_landmarks(
+            release.manifest,
+            release.artifact,
+            release_id,
+            release.version,
+            bounds,
+            as_of_ns=as_of_ns,
+            max_age_ns=max_age_ns,
+            minimum_confidence_bps=minimum_confidence_bps,
+        )
+        for release in (before, after)
+    )
+    return CorridorComparison(
+        early, recent, recent.fresh - early.fresh, recent.stale - early.stale
+    )
 
 
 def inspect_landmarks(
@@ -163,6 +210,7 @@ def main() -> None:
     parser.add_argument("--as-of-ns", type=int)
     parser.add_argument("--max-age-seconds", type=int)
     parser.add_argument("--min-confidence-bps", type=int, default=0)
+    parser.add_argument("--compare-version", type=int, help="earlier pinned version")
     args = parser.parse_args()
     origin = urlsplit(args.origin)
     if (
@@ -183,21 +231,63 @@ def main() -> None:
     token = os.environ.get("QVET_CORRIDOR_API_TOKEN")
     if not token:
         parser.error("set QVET_CORRIDOR_API_TOKEN")
-    url = f"{args.origin.rstrip('/')}/api/autonomy/v1/corridors/{args.release_id}/{args.version}"
+    if args.compare_version is not None and (
+        not 1 <= args.compare_version < args.version
+        or args.as_of_ns is None
+        or args.max_age_seconds is None
+    ):
+        parser.error(
+            "comparison requires an earlier version and one common freshness window"
+        )
+    url = f"{args.origin.rstrip('/')}/api/autonomy/v1/corridors/{args.release_id}"
     opener = build_opener(_NoRedirects())
 
-    def fetch(suffix: str) -> bytes:
-        request = Request(url + suffix, headers={"Authorization": f"Bearer {token}"})
+    def fetch(version: int, suffix: str) -> bytes:
+        request = Request(
+            f"{url}/{version}{suffix}", headers={"Authorization": f"Bearer {token}"}
+        )
         with opener.open(request, timeout=10) as response:
             payload = bytes(response.read(MAX_RELEASE_BYTES + 1))
         if len(payload) > MAX_RELEASE_BYTES:
             raise ValueError("corridor response exceeds its size limit")
         return payload
 
-    manifest = json.loads(fetch(""))
+    current = PinnedRelease(
+        args.version,
+        json.loads(fetch(args.version, "")),
+        fetch(args.version, "/artifact"),
+    )
+    if args.compare_version is not None:
+        earlier = args.compare_version
+        comparison = compare_releases(
+            args.release_id,
+            PinnedRelease(
+                earlier, json.loads(fetch(earlier, "")), fetch(earlier, "/artifact")
+            ),
+            current,
+            args.bbox,
+            as_of_ns=args.as_of_ns,
+            max_age_ns=args.max_age_seconds * 1_000_000_000,
+            minimum_confidence_bps=args.min_confidence_bps,
+        )
+        result = asdict(comparison)
+        for name in ("before", "after"):
+            oldest = result[name]["oldest_seen_ns"]
+            result[name]["oldest_seen_ns"] = None if oldest is None else str(oldest)
+        print(
+            json.dumps(
+                {
+                    "release_id": args.release_id,
+                    "before_version": earlier,
+                    "after_version": args.version,
+                    **result,
+                }
+            )
+        )
+        return
     summary = inspect_landmarks(
-        manifest,
-        fetch("/artifact"),
+        current.manifest,
+        current.artifact,
         args.release_id,
         args.version,
         args.bbox,

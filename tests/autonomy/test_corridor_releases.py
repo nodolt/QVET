@@ -9,7 +9,12 @@ from qvet_autonomy.api.app import create_app
 from qvet_autonomy.api.corridors import CorridorSpec, CorridorStore, publish_corridor
 from qvet_autonomy.api.store import EnterpriseStore
 from qvet_autonomy.world.store import WorldGraphStore
-from scripts.corridor_consumer import count_landmarks, inspect_landmarks
+from scripts.corridor_consumer import (
+    PinnedRelease,
+    compare_releases,
+    count_landmarks,
+    inspect_landmarks,
+)
 from tests.autonomy.test_enterprise_api import _auth, _settings
 from tests.autonomy.test_world_store import _tile
 
@@ -75,6 +80,20 @@ class CorridorReleaseTests(unittest.TestCase):
                         ),
                         now_ns=800,
                     )
+                publish_corridor(
+                    access,
+                    world,
+                    CorridorSpec(
+                        "route-a",
+                        2,
+                        "owner",
+                        "private",
+                        "fixture",
+                        "fixture-local",
+                        ((TILE, 2),),
+                    ),
+                    now_ns=800,
+                )
             with TestClient(create_app(settings)) as client:
                 path = "/api/autonomy/v1/corridors/route-a/1"
                 self.assertEqual(
@@ -126,6 +145,37 @@ class CorridorReleaseTests(unittest.TestCase):
                     minimum_confidence_bps=7500,
                 )
                 self.assertEqual(stale.stale, 1)
+                second_path = "/api/autonomy/v1/corridors/route-a/2"
+                second_manifest = (
+                    client.get(second_path, headers=_auth(owner.token))
+                    .raise_for_status()
+                    .json()
+                )
+                second_bytes = (
+                    client.get(second_path + "/artifact", headers=_auth(owner.token))
+                    .raise_for_status()
+                    .content
+                )
+                comparison = compare_releases(
+                    "route-a",
+                    PinnedRelease(1, metadata.json(), artifact.content),
+                    PinnedRelease(2, second_manifest, second_bytes),
+                    (44, 41, 45, 42),
+                    as_of_ns=1_000_000_201,
+                    max_age_ns=1_000_000_000,
+                )
+                self.assertEqual(
+                    (comparison.fresh_delta, comparison.stale_delta), (1, -1)
+                )
+                with self.assertRaisesRegex(ValueError, "does not match"):
+                    compare_releases(
+                        "route-a",
+                        PinnedRelease(1, metadata.json(), artifact.content),
+                        PinnedRelease(2, second_manifest, second_bytes + b" "),
+                        (44, 41, 45, 42),
+                        as_of_ns=1_000_000_201,
+                        max_age_ns=1_000_000_000,
+                    )
                 with self.assertRaisesRegex(ValueError, "does not match"):
                     count_landmarks(
                         metadata.json(),

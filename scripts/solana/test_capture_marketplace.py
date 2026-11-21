@@ -180,6 +180,17 @@ def prepare(
             )
         verified_fields: dict[str, str] = {}
         if signed is not None and signing_key is not None:
+            health = access.latest_device_health(tenant, device, now_ns=time.time_ns())
+            if (
+                health is None
+                or health["session_id"] != session
+                or health["capture_manifest_sha256"] != signed.sha256
+                or health["source"] != "fixture"
+                or health["advice"] != "HOLD"
+            ):
+                raise RuntimeError(
+                    "health advisory disagrees with its archived capture"
+                )
             if (
                 quote_published_capture(
                     access,
@@ -246,6 +257,7 @@ def prepare(
                         ),
                         "quote": quote.to_dict(),
                         "value": evidence,
+                        "device_health": health,
                         "repeat_outcome": "REDUNDANT_COVERAGE",
                         "refresh_session_id": refresh,
                     }

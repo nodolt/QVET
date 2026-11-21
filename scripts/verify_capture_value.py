@@ -12,6 +12,7 @@ from solders.pubkey import Pubkey
 from solders.signature import Signature
 
 from qvet_autonomy.api.device_proof import SignedCapture
+from qvet_autonomy.collection.health import HEALTH_POLICY
 from qvet_autonomy.contracts._base import JsonValue, canonical_json, deterministic_id
 from qvet_autonomy.contracts.reward_quote import RewardQuoteV1
 from qvet_autonomy.replay.channel_registry import normalize_json_value
@@ -132,6 +133,21 @@ def verify(
         "dataset": "bytes_verified" if dataset is not None else "commitment_only",
         "settlement": "not_supplied",
     }
+    if "device_health" in proof:
+        health = _object(proof["device_health"])
+        if (
+            health["policy"] != HEALTH_POLICY
+            or health["session_id"] != signed.manifest.session_id
+            or health["device_id"] != signed.manifest.device_id
+            or health["capture_manifest_sha256"] != signed.sha256
+            or health["source"] != proof["source"]
+            or health["freshness"] != "STALE"
+            or health["advice"] != "HOLD"
+        ):
+            raise ValueError(
+                "archived health advisory does not match the signed capture"
+            )
+        result["device_health"] = "archived_advisory_linked"
     if settlement.is_file():
         local = _load(settlement)
         campaign = Pubkey.from_string(str(local["campaign_address"]))
