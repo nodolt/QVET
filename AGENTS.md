@@ -70,6 +70,8 @@ pnpm test:e2e:chromium
 
 Run focused backend checks before the full suite. For the no-wallet proof and local marketplace test, use the [autonomy release guide](docs/autonomy/RELEASE.md). Native Linux uses its installed validator toolchain; Windows uses WSL. Rust-backed MCAP validation is opt-in and does not change the contracts:
 
+For signed device health, the upload spool, collection evaluation and policy status, use the [collection intelligence guide](docs/autonomy/INTELLIGENCE.md). Run `python -m scripts.autonomy_context` for the source-derived route and policy index, or add `--check` to verify engineering references.
+
 ```bash
 .\.venv\Scripts\ruff.exe format --check qvet_autonomy\api tests\autonomy\test_enterprise_api.py tests\autonomy\test_enterprise_api_cli.py tests\autonomy\test_ingestion_store.py
 .\.venv\Scripts\ruff.exe check qvet_autonomy\api tests\autonomy\test_enterprise_api.py tests\autonomy\test_enterprise_api_cli.py tests\autonomy\test_ingestion_store.py

@@ -24,6 +24,13 @@ Enterprise integrations use bearer API keys with 256 bits of random secret mater
 
 Tile entitlements and campaign ownership are tenant scoped. Cross-tenant reads return the same not-found response as missing resources.
 
+### Collection advisories
+
+- `GET /api/autonomy/v1/devices/{device_id}/health` requires `captures:read`. Device-scoped keys only read their device. Responses include the last published signed report, capture digest, sample timestamp, source class and reasons. A report older than 120 seconds or signed under a revoked key returns `HOLD`. Responses omit capture coordinates.
+- `POST /api/autonomy/v1/missions/{mission_id}/collection-advice` requires `campaigns:read` and ownership of an active mapping mission. Send `byte_budget`, `spend_budget_atomic` and up to 256 `candidates` with an `opportunity_id`, `cell` (H3), `observed_at_ns` (decimal string), `expected_quality_bps` and `wire_bytes`. Responses include selected candidates, estimated costs, and reasons for exclusions. QVET clamps the request to the available campaign and mission budgets. Advice does not reserve funds, modify mission state or start an upload. The policy remains in shadow.
+
+See the [collection intelligence guide](INTELLIGENCE.md) for bounded host upload, replay results and the pilot gate.
+
 Issue credentials to an exclusive local file. The command refuses to overwrite an existing path and does not print the token:
 
 ```powershell
