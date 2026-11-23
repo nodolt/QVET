@@ -25,7 +25,7 @@ from qvet_autonomy.api.corridor_checkout import (
     encode_receipt,
 )
 from qvet_autonomy.api.corridors import CorridorIntegrityError, CorridorStore
-from qvet_autonomy.api.device_proof import Decimal, SignedCapture
+from qvet_autonomy.api.device_proof import Decimal, Identifier, SignedCapture
 from qvet_autonomy.api.store import (
     MAX_CHUNK_BYTES,
     CaptureSession,
@@ -39,8 +39,12 @@ from qvet_autonomy.collection.planner import (
     plan_collection,
 )
 from qvet_autonomy.contracts._validation import JSON_SAFE_INTEGER_MAX
+from qvet_autonomy.contracts.mission import MappingMissionV1
 from qvet_autonomy.contracts.observation_chunk import ObservationChunkV1
-from qvet_autonomy.workflow.store import AutonomyWorkflowStore
+from qvet_autonomy.workflow.store import (
+    AutonomyWorkflowStore,
+    mission_target_resolution,
+)
 from qvet_autonomy.world.store import CoverageMatch, WorldGraphStore
 
 
@@ -96,6 +100,19 @@ class CampaignRequest(_StrictRequest):
     max_bounty_atomic: int = Field(gt=0, le=JSON_SAFE_INTEGER_MAX)
     created_at_ns: int = Field(ge=0)
     expires_at_ns: int = Field(ge=0)
+
+
+class MissionRequest(_StrictRequest):
+    mission_id: Identifier
+    target_h3_cells: list[Annotated[str, Field(pattern=r"^[a-f0-9]{15}$")]] = Field(
+        min_length=1, max_length=256
+    )
+    created_at_ns: Decimal
+    valid_from_ns: Decimal
+    valid_until_ns: Decimal
+    minimum_quality_bps: int = Field(ge=0, le=10_000)
+    budget_atomic: int = Field(gt=0, le=JSON_SAFE_INTEGER_MAX)
+    max_bounty_atomic: int = Field(gt=0, le=JSON_SAFE_INTEGER_MAX)
 
 
 class CorridorPurchaseRequest(_StrictRequest):
@@ -528,6 +545,123 @@ def create_app(
     capture_writer = require_scope("captures:write")
     campaign_reader = require_scope("campaigns:read")
     campaign_writer = require_scope("campaigns:write")
+
+    @app.post(
+        "/api/autonomy/v1/campaigns/{campaign_id}/missions",
+        tags=["campaigns"],
+        status_code=status.HTTP_201_CREATED,
+    )
+    def create_mission(
+        campaign_id: str,
+        payload: MissionRequest,
+        identity: Annotated[Principal, Depends(campaign_writer)],
+    ) -> JSONResponse:
+        cells = payload.target_h3_cells
+        if len(set(cells)) != len(cells):
+            raise ApiError(
+                422, "INVALID_MISSION_CELLS", "Select unique H3 cells at one resolution"
+            )
+        created, start, end = map(
+            int, (payload.created_at_ns, payload.valid_from_ns, payload.valid_until_ns)
+        )
+        if (
+            not created <= start < end < 2**63
+            or payload.max_bounty_atomic > payload.budget_atomic
+        ):
+            raise ApiError(
+                422, "INVALID_MISSION_TERMS", "Invalid mission window or bounty"
+            )
+        mission = MappingMissionV1(
+            mission_id=payload.mission_id,
+            campaign_id=campaign_id,
+            target_h3_cells=tuple(sorted(cells)),
+            created_at_ns=created,
+            valid_from_ns=start,
+            valid_until_ns=end,
+            minimum_quality=payload.minimum_quality_bps / 10_000,
+            currency="USDC",
+            budget_atomic=payload.budget_atomic,
+            max_bounty_atomic=payload.max_bounty_atomic,
+            status="OPEN",
+        )
+        try:
+            mission_target_resolution(mission)
+        except ValueError as error:
+            raise ApiError(422, "INVALID_MISSION_CELLS", str(error)) from error
+        try:
+            with AutonomyWorkflowStore(settings.workflow_database_path) as workflow:
+                workflow.register_mission(mission, owner=identity.tenant_id)
+        except PermissionError as error:
+            raise ApiError(
+                404, "CAMPAIGN_NOT_FOUND", "Campaign was not found"
+            ) from error
+        except ValueError as error:
+            raise ApiError(
+                409,
+                "MISSION_CONFLICT",
+                "Mission terms conflict with an existing request or campaign limits",
+            ) from error
+        return JSONResponse(
+            {
+                **mission.to_dict(),
+                "created_at_ns": str(created),
+                "valid_from_ns": str(start),
+                "valid_until_ns": str(end),
+            },
+            status_code=status.HTTP_201_CREATED,
+            headers={"Cache-Control": "private, no-store"},
+        )
+
+    @app.get("/api/autonomy/v1/missions/{mission_id}/coverage", tags=["campaigns"])
+    def mission_coverage(
+        mission_id: str,
+        identity: Annotated[Principal, Depends(campaign_reader)],
+        max_age_seconds: Annotated[int, Query(ge=1, le=31 * 86_400)],
+    ) -> JSONResponse:
+        now = time.time_ns()
+        with AutonomyWorkflowStore(settings.workflow_database_path) as workflow:
+            try:
+                mission, baseline, budget = workflow.collection_baseline(
+                    mission_id, identity.tenant_id, now_ns=now
+                )
+            except (PermissionError, ValueError) as error:
+                raise ApiError(
+                    404, "MISSION_UNAVAILABLE", "No active mapping mission was found"
+                ) from error
+        cutoff = now - max_age_seconds * 1_000_000_000
+        cells: list[dict[str, object]] = []
+        for cell in mission.target_h3_cells:
+            observation = baseline.get(cell)
+            if observation is None:
+                cells.append(
+                    {
+                        "h3_cell": cell,
+                        "state": "MISSING",
+                        "observed_at_ns": None,
+                        "quality_bps": None,
+                    }
+                )
+                continue
+            observed, quality = observation
+            cells.append(
+                {
+                    "h3_cell": cell,
+                    "state": "STALE" if observed < cutoff else "FRESH",
+                    "observed_at_ns": str(observed),
+                    "quality_bps": quality,
+                }
+            )
+        return JSONResponse(
+            {
+                "mission_id": mission_id,
+                "as_of_ns": str(now),
+                "max_age_seconds": max_age_seconds,
+                "available_atomic": budget,
+                "basis": "finalized_contributions",
+                "cells": cells,
+            },
+            headers={"Cache-Control": "private, no-store"},
+        )
 
     @app.post(
         "/api/autonomy/v1/missions/{mission_id}/collection-advice", tags=["campaigns"]

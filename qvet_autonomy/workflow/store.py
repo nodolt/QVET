@@ -272,11 +272,19 @@ class AutonomyWorkflowStore:
         ).fetchone()
         return None if row is None else str(row["tenant_id"])
 
-    def register_mission(self, mission: MappingMissionV1) -> MappingMissionV1:
+    def register_mission(
+        self, mission: MappingMissionV1, *, owner: str | None = None
+    ) -> MappingMissionV1:
         payload = mission.to_json()
         self._connection.execute("BEGIN IMMEDIATE")
         try:
+            if owner is not None and self.campaign_owner(mission.campaign_id) != owner:
+                raise PermissionError("campaign is not accessible")
             campaign = self._campaign_row(mission.campaign_id)
+            if owner is not None and mission.valid_from_ns < int(
+                campaign["created_at_ns"]
+            ):
+                raise ValueError("mission window starts before the campaign")
             if mission.max_bounty_atomic > int(campaign["max_bounty_atomic"]):
                 raise ValueError("mission bounty exceeds the campaign maximum")
             if mission.created_at_ns < int(campaign["created_at_ns"]):
@@ -384,7 +392,7 @@ class AutonomyWorkflowStore:
             mission = self._mission(mission_id)
             if self.campaign_owner(mission.campaign_id) != sponsor_tenant:
                 raise ValueError("mapping mission is not assigned to the sponsor")
-            resolution = _target_resolution(mission)
+            resolution = mission_target_resolution(mission)
             existing_mission = self._connection.execute(
                 """SELECT c.mission_id FROM capture_contributors AS c JOIN missions AS m USING (mission_id)
                    WHERE m.campaign_id = ? LIMIT 1""",
@@ -392,7 +400,7 @@ class AutonomyWorkflowStore:
             ).fetchone()
             if (
                 existing_mission is not None
-                and _target_resolution(
+                and mission_target_resolution(
                     self._mission(str(existing_mission["mission_id"]))
                 )
                 != resolution
@@ -1858,7 +1866,7 @@ class AutonomyWorkflowStore:
         return int(row["allocated_atomic"])
 
 
-def _target_resolution(mission: MappingMissionV1) -> int:
+def mission_target_resolution(mission: MappingMissionV1) -> int:
     if not all(h3.is_valid_cell(cell) for cell in mission.target_h3_cells):
         raise ValueError("verified mission requires valid H3 cells")
     resolutions = {int(h3.get_resolution(cell)) for cell in mission.target_h3_cells}
