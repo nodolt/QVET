@@ -13,7 +13,7 @@ from decimal import Decimal
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
-from qvet_autonomy.api.corridors import MAX_RELEASE_BYTES
+from qvet_autonomy.contracts import MAX_CORRIDOR_ARTIFACT_BYTES
 
 
 def _object(value: object) -> dict[str, object]:
@@ -247,8 +247,8 @@ def main() -> None:
             f"{url}/{version}{suffix}", headers={"Authorization": f"Bearer {token}"}
         )
         with opener.open(request, timeout=10) as response:
-            payload = bytes(response.read(MAX_RELEASE_BYTES + 1))
-        if len(payload) > MAX_RELEASE_BYTES:
+            payload = bytes(response.read(MAX_CORRIDOR_ARTIFACT_BYTES + 1))
+        if len(payload) > MAX_CORRIDOR_ARTIFACT_BYTES:
             raise ValueError("corridor response exceeds its size limit")
         return payload
 

@@ -9,7 +9,10 @@ from .reward_quote import RewardQuoteV1
 from .settlement_receipt import SettlementReceiptV1
 from .world_tile import WorldFeatureV1, WorldTileV1
 
+MAX_CORRIDOR_ARTIFACT_BYTES = 8 * 1024 * 1024
+
 __all__ = [
+    "MAX_CORRIDOR_ARTIFACT_BYTES",
     "BehaviorEventV1",
     "MappingMissionV1",
     "MobileObservationV1",

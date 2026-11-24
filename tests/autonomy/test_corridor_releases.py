@@ -1,4 +1,6 @@
 import hashlib
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -22,6 +24,16 @@ TILE = f"tile:enu:41.715100:44.827100:{'a' * 64}"
 
 
 class CorridorReleaseTests(unittest.TestCase):
+    def test_buyer_cli_starts_without_server_dependencies(self) -> None:
+        result = subprocess.run(
+            [sys.executable, "-S", "-m", "scripts.corridor_consumer", "--help"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("--compare-version", result.stdout)
+
     def test_private_release_pins_bytes_across_reopen_and_new_tile_version(
         self,
     ) -> None:

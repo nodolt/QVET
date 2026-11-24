@@ -10,11 +10,10 @@ from types import TracebackType
 from typing import Self
 
 from qvet_autonomy.api.store import EnterpriseStore
+from qvet_autonomy.contracts import MAX_CORRIDOR_ARTIFACT_BYTES
 from qvet_autonomy.contracts._base import JsonValue, canonical_json
 from qvet_autonomy.localization.geo import enu_to_wgs84
 from qvet_autonomy.world.store import WorldGraphStore, _tile_extents, _tile_origin
-
-MAX_RELEASE_BYTES = 8 * 1024 * 1024
 
 
 class CorridorIntegrityError(RuntimeError):
@@ -256,7 +255,7 @@ def publish_corridor(
     artifact = canonical_json(
         {"type": "FeatureCollection", "features": features}
     ).encode()
-    if len(artifact) > MAX_RELEASE_BYTES:
+    if len(artifact) > MAX_CORRIDOR_ARTIFACT_BYTES:
         raise ValueError("corridor artifact exceeds byte limit")
     digest = hashlib.sha256(artifact).hexdigest()
     manifest: dict[str, JsonValue] = {
