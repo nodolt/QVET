@@ -136,6 +136,40 @@ class CaptureRewardTests(unittest.TestCase):
             self.assertEqual(
                 json.loads(result.stdout)["reward_quote_id"], proof["reward_quote_id"]
             )
+            with EnterpriseStore(
+                root / "enterprise.sqlite3", root / "chunks"
+            ) as access:
+                self.assertIsNone(
+                    access.get_capture_dataset_bytes(
+                        "local-validator-sponsor", proof["capture_session_id"]
+                    )
+                )
+                original = access.get_capture_dataset_bytes(
+                    "local-validator-tenant", proof["capture_session_id"]
+                )
+            self.assertIsNotNone(original)
+            assert original is not None
+            dataset = root / "restricted.json"
+            dataset.write_bytes(original)
+            with_source = subprocess.run(
+                [*command, "--dataset", str(dataset)],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(with_source.returncode, 0, with_source.stderr)
+            self.assertEqual(
+                json.loads(with_source.stdout)["dataset"], "bytes_verified"
+            )
+            dataset.write_bytes(original + b"\n")
+            substituted = subprocess.run(
+                [*command, "--dataset", str(dataset)],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(substituted.returncode, 0)
+            self.assertIn("dataset digest", substituted.stderr)
             evidence = root / "signed-capture-evidence.json"
             changed = json.loads(evidence.read_text(encoding="utf-8"))
             changed["value"]["amount_atomic"] += 1

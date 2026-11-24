@@ -13,7 +13,7 @@ from solders.signature import Signature
 
 from qvet_autonomy.api.device_proof import SignedCapture
 from qvet_autonomy.collection.health import HEALTH_POLICY
-from qvet_autonomy.contracts._base import JsonValue, canonical_json, deterministic_id
+from qvet_autonomy.contracts._base import JsonValue, deterministic_id
 from qvet_autonomy.contracts.reward_quote import RewardQuoteV1
 from qvet_autonomy.replay.channel_registry import normalize_json_value
 from qvet_autonomy.rewards.capture_value import (
@@ -23,6 +23,7 @@ from qvet_autonomy.rewards.capture_value import (
     CellValue,
     price_atomic,
 )
+from scripts.corridor_consumer import PinnedRelease, compare_releases
 
 _MAX_EVIDENCE_BYTES = 256 * 1024
 _MARKETPLACE = Pubkey.from_string("E6ehHatZJdKX1HiyEpSDxqcRYpPW8ixH7zCauw4QVmBR")
@@ -55,7 +56,11 @@ def _integer(value: JsonValue) -> int:
 
 
 def verify(
-    directory: Path, *, public_key: str | None, dataset: Path | None
+    directory: Path,
+    *,
+    public_key: str | None,
+    dataset: Path | None,
+    refresh_dataset: Path | None = None,
 ) -> dict[str, JsonValue]:
     proof = _load(directory / "signed-capture-evidence.json")
     if proof.get("schema") != "qvet.signed_capture_evidence/1":
@@ -116,10 +121,11 @@ def verify(
         != deterministic_id("qvet.capture_reward_quote/1", value)
     ):
         raise ValueError("capture, dataset commitment, and quote do not agree")
-    if dataset is not None:
-        document = normalize_json_value(json.loads(_read(dataset, 32 * 1024 * 1024)))
-        if hashlib.sha256(canonical_json(document).encode()).hexdigest() != digest:
-            raise ValueError("capture dataset digest does not match the evidence")
+    if (
+        dataset is not None
+        and hashlib.sha256(_read(dataset, 32 * 1024 * 1024)).hexdigest() != digest
+    ):
+        raise ValueError("capture dataset digest does not match the evidence")
 
     settlement = directory / "local-validator-evidence.json"
     result: dict[str, JsonValue] = {
@@ -193,7 +199,130 @@ def verify(
                     "paid corridor does not match the signed source capture"
                 )
             result["corridor_artifact_sha256"] = artifact_hash
+            if "refresh_corridor_artifact_sha256" in local:
+                result.update(
+                    _verify_refresh(
+                        directory,
+                        local,
+                        release,
+                        artifact,
+                        fee_bps,
+                        campaign,
+                        refresh_dataset,
+                        key,
+                    )
+                )
+    if (
+        refresh_dataset is not None
+        and result.get("refresh_dataset") != "bytes_verified"
+    ):
+        raise ValueError("a refresh dataset requires archived refresh evidence")
     return result
+
+
+def _verify_refresh(
+    directory: Path,
+    receipt: dict[str, JsonValue],
+    prior_manifest: dict[str, JsonValue],
+    prior_artifact: bytes,
+    fee_bps: int,
+    campaign: Pubkey,
+    dataset: Path | None,
+    device_key: str,
+) -> dict[str, JsonValue]:
+    review = _load(directory / "capture-refresh-value.json")
+    signed = SignedCapture.model_validate(review["signed_capture"])
+    signed.verify(device_key)
+    quote = RewardQuoteV1.from_dict(_object(review["quote"]))
+    value = _object(review["value"])
+    manifest = _load(directory / "corridor-refresh-manifest.json")
+    artifact = _read(directory / "corridor-refresh.geojson", 8 * 1024 * 1024)
+    digest = hashlib.sha256(artifact).hexdigest()
+    lineage = _object(_object(manifest["capture_provenance"])[quote.session_id])
+    claim, _ = Pubkey.find_program_address(
+        [b"claim", bytes(campaign), quote.reward_quote_id.encode()], _MARKETPLACE
+    )
+    fee = quote.amount_atomic * fee_bps // BPS
+    Signature.from_string(str(receipt["refresh_transaction_signature"]))
+    Signature.from_string(str(receipt["refresh_corridor_sale_signature"]))
+    if (
+        value["session_id"] != quote.session_id
+        or quote.session_id != signed.manifest.session_id
+        or quote.chunk_ids != tuple(chunk.chunk_id for chunk in signed.manifest.chunks)
+        or value["capture_manifest_sha256"] != signed.sha256
+        or quote.session_id != receipt["refresh_session_id"]
+        or value["mission_id"] != quote.mission_id
+        or value["campaign_id"] != receipt["campaign_id"]
+        or value["recipient"] != receipt["recipient"]
+        or value["policy"] != POLICY
+        or quote.pricing_version != POLICY
+        or value["capture_source"] != "fixture"
+        or lineage["capture_source"] != "fixture"
+        or value["amount_atomic"] != quote.amount_atomic
+        or quote.reward_quote_id
+        != deterministic_id("qvet.capture_reward_quote/1", value)
+        or quote.reward_quote_id != receipt["refresh_quote_id"]
+        or lineage["data_sha256"] != value["dataset_sha256"]
+        or lineage["capture_manifest_sha256"] != value["capture_manifest_sha256"]
+        or manifest["artifact_sha256"] != digest
+        or receipt["refresh_corridor_artifact_sha256"] != digest
+        or receipt["refresh_claim_address"] != str(claim)
+        or _integer(receipt["refresh_amount_atomic"]) != quote.amount_atomic
+        or _integer(receipt["refresh_treasury_fee_atomic"]) != fee
+        or _integer(receipt["refresh_contributor_payout_atomic"])
+        != quote.amount_atomic - fee
+        or _integer(receipt["remaining_budget_atomic"]) - quote.amount_atomic
+        != _integer(receipt["final_remaining_budget_atomic"])
+        or _integer(receipt["refresh_slot"]) <= _integer(receipt["slot"])
+        or receipt["corridor_sale_signature"]
+        == receipt["refresh_corridor_sale_signature"]
+    ):
+        raise ValueError(
+            "refreshed corridor disagrees with the archived claim or value decision"
+        )
+    if (
+        dataset is not None
+        and hashlib.sha256(_read(dataset, 32 * 1024 * 1024)).hexdigest()
+        != value["dataset_sha256"]
+    ):
+        raise ValueError("refresh dataset digest does not match the evidence")
+    settings = _load(directory / "corridor-comparison.json")
+    bounds = settings["bounds"]
+    if not isinstance(bounds, list) or not all(
+        isinstance(item, (int, float)) and not isinstance(item, bool) for item in bounds
+    ):
+        raise ValueError("invalid corridor comparison bounds")
+    comparison = compare_releases(
+        str(prior_manifest["release_id"]),
+        PinnedRelease(1, prior_manifest, prior_artifact),
+        PinnedRelease(2, manifest, artifact),
+        [float(item) for item in bounds if isinstance(item, (int, float))],
+        as_of_ns=_integer(settings["as_of_ns"]),
+        max_age_ns=_integer(settings["max_age_ns"]),
+    )
+    if (
+        comparison.fresh_delta != settings["fresh_delta"]
+        or comparison.fresh_delta <= 0
+        or comparison.stale_delta != settings["stale_delta"]
+        or comparison.stale_delta >= 0
+        or comparison.before.stale
+        != _integer(receipt["corridor_stale_landmark_points"])
+        or comparison.after.fresh
+        != _integer(receipt["refresh_corridor_fresh_landmark_points"])
+    ):
+        raise ValueError(
+            "corridor freshness comparison disagrees with the purchased artifacts"
+        )
+    return {
+        "refresh_dataset": "bytes_verified"
+        if dataset is not None
+        else "commitment_only",
+        "refresh_corridor_artifact_sha256": digest,
+        "fresh_landmarks_before": comparison.before.fresh,
+        "fresh_landmarks_after": comparison.after.fresh,
+        "stale_landmarks_before": comparison.before.stale,
+        "stale_landmarks_after": comparison.after.stale,
+    }
 
 
 def main() -> None:
@@ -203,12 +332,20 @@ def main() -> None:
     parser.add_argument(
         "--dataset",
         type=Path,
-        help="Approved dataset data object; omit to check its commitment only",
+        help="Approved exact UTF-8 dataset bytes; omit to check its commitment only",
+    )
+    parser.add_argument(
+        "--refresh-dataset",
+        type=Path,
+        help="Approved exact UTF-8 refresh dataset bytes",
     )
     args = parser.parse_args()
     try:
         result = verify(
-            args.evidence_dir, public_key=args.device_key, dataset=args.dataset
+            args.evidence_dir,
+            public_key=args.device_key,
+            dataset=args.dataset,
+            refresh_dataset=args.refresh_dataset,
         )
     except (OSError, ValueError, KeyError, TypeError) as error:
         parser.error(str(error))

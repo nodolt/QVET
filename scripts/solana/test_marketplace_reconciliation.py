@@ -64,7 +64,7 @@ def reconcile(args: argparse.Namespace) -> dict[str, object]:
             )
         store.begin_settlement(
             reward_quote_id=quote.reward_quote_id,
-            settlement_id="local-validator-settlement",
+            settlement_id=quote.reward_quote_id,
             idempotency_key=quote.reward_quote_id,
             network="localnet",
             program_address=args.program,
@@ -110,12 +110,15 @@ def reconcile(args: argparse.Namespace) -> dict[str, object]:
             result = reconciler.reconcile_batch(now_ns=time.time_ns())
             for key in totals:
                 totals[key] += getattr(result, key)
-            attempt = recovered.snapshot(args.campaign_id).settlement_attempts[0]
+            attempt = next(
+                item
+                for item in recovered.snapshot(args.campaign_id).settlement_attempts
+                if item.idempotency_key == quote.reward_quote_id
+            )
             if attempt.status in ("FINALIZED", "FAILED"):
                 break
             time.sleep(0.1)
         snapshot = recovered.snapshot(args.campaign_id)
-        attempt = snapshot.settlement_attempts[0]
         if attempt.status != "FINALIZED":
             events = recovered.settlement_events(attempt.idempotency_key)
             reason = (
@@ -127,8 +130,10 @@ def reconcile(args: argparse.Namespace) -> dict[str, object]:
             raise RuntimeError(
                 f"local settlement reconciliation ended in {attempt.status}: {reason}"
             )
-        receipt = snapshot.settlements[0]
-        if receipt.contribution_id != quote.contribution_id:
+        if not any(
+            receipt.contribution_id == quote.contribution_id
+            for receipt in snapshot.settlements
+        ):
             raise RuntimeError(
                 "finalized receipt does not match the capture contribution"
             )

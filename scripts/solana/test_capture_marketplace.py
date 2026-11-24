@@ -25,7 +25,10 @@ from qvet_autonomy.api.store import EnterpriseStore
 from qvet_autonomy.contracts._base import canonical_json
 from qvet_autonomy.contracts.mission import MappingMissionV1
 from qvet_autonomy.ingest.pipeline import events_to_observation_chunks
-from qvet_autonomy.replay.channel_registry import load_schema_document
+from qvet_autonomy.replay.channel_registry import (
+    load_schema_document,
+    normalize_json_value,
+)
 from qvet_autonomy.replay.fixture import (
     BASE_LAT_DEG,
     BASE_LON_DEG,
@@ -97,7 +100,7 @@ def prepare(
         customer = access.issue_api_key(
             tenant_id=sponsor_tenant,
             role="CUSTOMER",
-            scopes=("world:read", "campaigns:write"),
+            scopes=("world:read", "campaigns:read", "campaigns:write"),
             label="local customer",
         )
         viewer = access.issue_api_key(
@@ -126,7 +129,36 @@ def prepare(
                 "expires_at_ns": expiry,
             },
         ).raise_for_status()
-        workflow.register_mission(mission)
+        client.post(
+            f"{base}/campaigns/{campaign_id}/missions",
+            headers=customer_headers,
+            json={
+                "mission_id": mission.mission_id,
+                "target_h3_cells": list(mission.target_h3_cells),
+                "created_at_ns": str(start),
+                "valid_from_ns": str(start),
+                "valid_until_ns": str(expiry),
+                "minimum_quality_bps": 1000,
+                "budget_atomic": budget,
+                "max_bounty_atomic": bounty,
+            },
+        ).raise_for_status()
+        if verified:
+            demand = (
+                client.get(
+                    f"{base}/missions/{mission.mission_id}/coverage",
+                    headers=customer_headers,
+                    params={"max_age_seconds": 21_600},
+                )
+                .raise_for_status()
+                .json()
+            )
+            if [item["state"] for item in demand["cells"]] != ["MISSING"] or demand[
+                "available_atomic"
+            ] != budget:
+                raise RuntimeError(
+                    "mission did not start with one missing cell and its full budget"
+                )
         if verified:
             workflow.authorize_capture_contributor(
                 mission.mission_id, sponsor_tenant, tenant, recipient
@@ -257,7 +289,8 @@ def prepare(
                         ),
                         "quote": quote.to_dict(),
                         "value": evidence,
-                        "device_health": health,
+                        "device_health": normalize_json_value(health),
+                        "demand": normalize_json_value(demand),
                         "repeat_outcome": "REDUNDANT_COVERAGE",
                         "refresh_session_id": refresh,
                     }
@@ -265,6 +298,15 @@ def prepare(
                 + "\n",
                 encoding="utf-8",
             )
+            original = access.get_capture_dataset_bytes(tenant, session)
+            if (
+                original is None
+                or access.get_capture_dataset_bytes(sponsor_tenant, session) is not None
+            ):
+                raise RuntimeError(
+                    "restricted dataset bytes did not respect tenant ownership"
+                )
+            (root / "restricted-capture-dataset.json").write_bytes(original)
             verified_fields = {
                 "capture_manifest_sha256": signed.sha256,
                 "pricing_version": quote.pricing_version,
@@ -401,13 +443,30 @@ def qualify_refresh(root: Path, session_id: str) -> dict[str, str]:
             raise RuntimeError(
                 "refresh was not priced against finalized prior coverage"
             )
+        original = access.get_capture_dataset_bytes(
+            "local-validator-tenant", session_id
+        )
+        attestation = access.capture_attestation("local-validator-tenant", session_id)
+        if original is None or attestation is None:
+            raise RuntimeError("refresh source dataset or signed manifest is missing")
+        (root / "restricted-refresh-dataset.json").write_bytes(original)
         (root / "capture-refresh-value.json").write_text(
-            canonical_json({"quote": quote.to_dict(), "value": evidence}) + "\n",
+            canonical_json(
+                {
+                    "quote": quote.to_dict(),
+                    "value": evidence,
+                    "signed_capture": normalize_json_value(
+                        attestation[0].model_dump(by_alias=True)
+                    ),
+                }
+            )
+            + "\n",
             encoding="utf-8",
         )
         return {
             "quote_id": quote.reward_quote_id,
             "amount_atomic": str(quote.amount_atomic),
+            "expires_at_unix": str(quote.expires_at_ns // 1_000_000_000),
         }
 
 

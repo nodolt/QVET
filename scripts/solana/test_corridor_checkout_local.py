@@ -18,18 +18,29 @@ from qvet_autonomy.api.corridors import CorridorSpec, CorridorStore, publish_cor
 from qvet_autonomy.api.store import EnterpriseStore
 from qvet_autonomy.workflow.reconciliation import HttpSolanaRpcTransport
 from qvet_autonomy.world.store import WorldGraphStore
-from scripts.corridor_consumer import inspect_landmarks
+from scripts.corridor_consumer import PinnedRelease, compare_releases, inspect_landmarks
 
 ORIGIN = "http://127.0.0.1:8080"
 RPC = "http://127.0.0.1:8899"
 OWNER = "local-validator-tenant"
 BUYER = "local-corridor-buyer"
 PRICE = 10_000
-RELEASE = "/api/autonomy/v1/corridors/local-validator-corridor/1"
+RELEASE_ID = "local-validator-corridor"
+BOUNDS = (43.0, 41.0, 46.0, 43.0)
+MAX_AGE_NS = 6 * 60 * 60 * 1_000_000_000
+
+
+def _release_path(version: int) -> str:
+    return f"/api/autonomy/v1/corridors/{RELEASE_ID}/{version}"
 
 
 def offer(
-    root: Path, settings: ApiSettings, checkout: LocalCheckout, session: str, payer: str
+    root: Path,
+    settings: ApiSettings,
+    checkout: LocalCheckout,
+    session: str,
+    payer: str,
+    version: int,
 ) -> dict[str, str]:
     with (
         EnterpriseStore(
@@ -47,8 +58,8 @@ def offer(
             access,
             world,
             CorridorSpec(
-                "local-validator-corridor",
-                1,
+                RELEASE_ID,
+                version,
                 OWNER,
                 "local_test",
                 "fixture",
@@ -66,17 +77,34 @@ def offer(
             label="local corridor",
         )
     with TestClient(create_app(settings, checkout=checkout)) as client:
+        headers = {"Authorization": f"Bearer {credential.token}"}
+        if (
+            client.get(
+                f"/api/autonomy/v1/world/datasets/{session}", headers=headers
+            ).status_code
+            != 404
+        ):
+            raise RuntimeError("corridor buyer gained source dataset access")
+        if (
+            client.get(
+                _release_path(version) + "/artifact", headers=headers
+            ).status_code
+            != 404
+        ):
+            raise RuntimeError("buyer received the release before paying")
         response = client.post(
-            RELEASE + "/purchase",
+            _release_path(version) + "/purchase",
             json={"payer": payer},
-            headers={"Authorization": f"Bearer {credential.token}"},
+            headers=headers,
         )
         if response.status_code != 402:
             raise RuntimeError(
                 f"checkout did not issue a payment offer: {response.status_code}"
             )
         challenge = json.loads(base64.b64decode(response.headers["PAYMENT-REQUIRED"]))
-    with (root / "corridor-checkout.json").open("x", encoding="utf-8") as handle:
+    with (root / f"corridor-checkout-{version}.json").open(
+        "x", encoding="utf-8"
+    ) as handle:
         json.dump(
             {
                 "token": credential.token,
@@ -93,8 +121,11 @@ def pay(
     settings: ApiSettings,
     checkout: LocalCheckout,
     transaction: str,
+    version: int,
 ) -> dict[str, str]:
-    state = json.loads((root / "corridor-checkout.json").read_text(encoding="utf-8"))
+    state = json.loads(
+        (root / f"corridor-checkout-{version}.json").read_text(encoding="utf-8")
+    )
     challenge = state["challenge"]
     headers = {"Authorization": f"Bearer {state['token']}"}
     resource = challenge["resource"]["url"].removeprefix(ORIGIN)
@@ -118,7 +149,7 @@ def pay(
     while True:
         with CorridorStore(settings.enterprise_database_path) as store:
             result = checkout.reconcile_batch(store, now=int(time.time()))
-            if store.read(BUYER, "local-validator-corridor", 1) is not None:
+            if store.read(BUYER, RELEASE_ID, version) is not None:
                 break
         if time.monotonic() >= deadline or result["rejected"] or result["review"]:
             raise RuntimeError(f"payment worker did not verify finality: {result}")
@@ -133,21 +164,22 @@ def pay(
         if digest != state["digest"] or response.headers["ETag"] != f'"{digest}"':
             raise RuntimeError("artifact does not match the paid release")
         receipt = json.loads(base64.b64decode(response.headers["PAYMENT-RESPONSE"]))
-        canonical = client.get(RELEASE + "/artifact", headers=headers)
+        release_path = _release_path(version)
+        canonical = client.get(release_path + "/artifact", headers=headers)
         if canonical.status_code != 200 or canonical.content != response.content:
             raise RuntimeError("buyer cannot re-download the paid artifact")
-        manifest = client.get(RELEASE, headers=headers).raise_for_status().json()
+        manifest = client.get(release_path, headers=headers).raise_for_status().json()
         age_reference = time.time_ns()
         report = inspect_landmarks(
             manifest,
             canonical.content,
-            "local-validator-corridor",
-            1,
-            (43.0, 41.0, 46.0, 43.0),
+            RELEASE_ID,
+            version,
+            BOUNDS,
             as_of_ns=age_reference,
-            max_age_ns=6 * 60 * 60 * 1_000_000_000,
+            max_age_ns=MAX_AGE_NS,
         )
-        if report.stale <= 0 or report.fresh:
+        if version == 1 and (report.stale <= 0 or report.fresh):
             raise RuntimeError(
                 "buyer did not identify the pinned corridor as due for a six-hour refresh"
             )
@@ -157,8 +189,44 @@ def pay(
             != response.headers["PAYMENT-RESPONSE"]
         ):
             raise RuntimeError("duplicate delivery did not return the original receipt")
-        (root / "corridor.geojson").write_bytes(canonical.content)
-        (root / "corridor-manifest.json").write_text(
+        if version == 2:
+            earlier_path = _release_path(1)
+            earlier = PinnedRelease(
+                1,
+                client.get(earlier_path, headers=headers).raise_for_status().json(),
+                client.get(earlier_path + "/artifact", headers=headers)
+                .raise_for_status()
+                .content,
+            )
+            comparison = compare_releases(
+                RELEASE_ID,
+                earlier,
+                PinnedRelease(2, manifest, canonical.content),
+                BOUNDS,
+                as_of_ns=age_reference,
+                max_age_ns=MAX_AGE_NS,
+            )
+            if comparison.fresh_delta <= 0 or comparison.stale_delta >= 0:
+                raise RuntimeError(
+                    "the refreshed corridor did not improve under one freshness cutoff"
+                )
+            (root / "corridor-comparison.json").write_text(
+                json.dumps(
+                    {
+                        "bounds": BOUNDS,
+                        "as_of_ns": str(age_reference),
+                        "max_age_ns": str(MAX_AGE_NS),
+                        "fresh_delta": comparison.fresh_delta,
+                        "stale_delta": comparison.stale_delta,
+                    },
+                    sort_keys=True,
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+        name = "corridor" if version == 1 else "corridor-refresh"
+        (root / f"{name}.geojson").write_bytes(canonical.content)
+        (root / f"{name}-manifest.json").write_text(
             json.dumps(manifest, sort_keys=True, separators=(",", ":")) + "\n",
             encoding="utf-8",
         )
@@ -166,6 +234,7 @@ def pay(
         "signature": str(receipt["transaction"]),
         "artifact_sha256": digest,
         "stale_landmark_points": str(report.stale),
+        "fresh_landmark_points": str(report.fresh),
     }
 
 
@@ -178,6 +247,7 @@ def main() -> None:
     parser.add_argument("merchant", type=Pubkey.from_string)
     parser.add_argument("value")
     parser.add_argument("--payer")
+    parser.add_argument("--version", type=int, choices=(1, 2), required=True)
     args = parser.parse_args()
     root = args.state_directory
     settings = ApiSettings(
@@ -196,9 +266,9 @@ def main() -> None:
     if args.phase == "offer":
         if args.payer is None:
             parser.error("offer requires --payer")
-        result = offer(root, settings, checkout, args.value, args.payer)
+        result = offer(root, settings, checkout, args.value, args.payer, args.version)
     else:
-        result = pay(root, settings, checkout, args.value)
+        result = pay(root, settings, checkout, args.value, args.version)
     print(json.dumps(result))
 
 

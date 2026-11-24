@@ -147,6 +147,20 @@ async function main(): Promise<void> {
         undefined,
         2,
       );
+      writeFileSync(
+        path.join(stateDirectory, "local-validator-evidence.json"),
+        evidence + "\n",
+        { flag: "wx" },
+      );
+      const authorizedProof = runPython("scripts.verify_capture_value", [
+        stateDirectory,
+        "--dataset",
+        path.join(stateDirectory, "restricted-capture-dataset.json"),
+        "--refresh-dataset",
+        path.join(stateDirectory, "restricted-refresh-dataset.json"),
+      ]);
+      assert.equal(authorizedProof.dataset, "bytes_verified");
+      assert.equal(authorizedProof.refresh_dataset, "bytes_verified");
       if (values["evidence-dir"]) {
         const output = path.resolve(values["evidence-dir"]);
         mkdirSync(output);
@@ -155,6 +169,9 @@ async function main(): Promise<void> {
           "corridor-manifest.json",
           "signed-capture-evidence.json",
           "capture-refresh-value.json",
+          "corridor-refresh.geojson",
+          "corridor-refresh-manifest.json",
+          "corridor-comparison.json",
         ]) {
           copyFileSync(
             path.join(stateDirectory, name),
@@ -798,7 +815,8 @@ async function runMarketplaceFlow(
   ]);
   assert(
     typeof refresh.amount_atomic === "string" &&
-      typeof refresh.quote_id === "string",
+      typeof refresh.quote_id === "string" &&
+      typeof refresh.expires_at_unix === "string",
   );
   assert(
     BigInt(refresh.amount_atomic) > BigInt(0) &&
@@ -817,31 +835,102 @@ async function runMarketplaceFlow(
   );
   await sendInstructions(rpc, sponsor, [resume]);
 
+  const buyer = await generateKeyPairSigner(false);
+  await airdrop(rpc, buyer.address, BigInt(1_000_000_000));
+  const [buyerTokenAccount] = await findCampaignVaultPda({
+    campaign: buyer.address,
+    mint: mint.address,
+  });
   await sendInstructions(rpc, sponsor, [
+    createAssociatedTokenAccountInstruction({
+      payer: sponsor,
+      tokenAccount: buyerTokenAccount,
+      owner: buyer.address,
+      mint: mint.address,
+    }),
     mintToInstruction({
       mint: mint.address,
-      destination: sponsorTokenAccount,
+      destination: buyerTokenAccount,
       authority: sponsor,
-      amountAtomic: CORRIDOR_PRICE_ATOMIC,
+      amountAtomic: CORRIDOR_PRICE_ATOMIC * BigInt(2),
     }),
   ]);
-  const sale = await runCorridorSale({
+  const checkout = {
     rpc,
     stateDirectory,
-    captureSessionId: capture_session_id,
-    payer: sponsor,
+    payer: buyer,
     mint: mint.address,
     merchant: treasuryOwner.address,
-    source: sponsorTokenAccount,
+    source: buyerTokenAccount,
     destination: treasuryTokenAccount,
+  };
+  const sale = await runCorridorSale({
+    ...checkout,
+    captureSessionId: capture_session_id,
+    version: 1,
   });
+  assert.equal(
+    await tokenBalance(rpc, buyerTokenAccount),
+    CORRIDOR_PRICE_ATOMIC,
+  );
+
+  const refreshAtomic = BigInt(refresh.amount_atomic);
+  const refreshFee = (refreshAtomic * BigInt(FEE_BPS)) / BigInt(10_000);
+  const refreshed = await prepareMarketplaceSettlement({
+    ...rewardTerms,
+    signer: settlementAuthority,
+    quoteId: refresh.quote_id,
+    amountAtomic: refreshAtomic,
+    expiresAtUnixSeconds: BigInt(refresh.expires_at_unix),
+  });
+  const refreshLineage = {
+    ...settlementLineage,
+    quoteId: refresh.quote_id,
+    claim: refreshed.claimPda,
+  };
+  assert.equal(runDurableReconciliation(refreshLineage).status, "RESERVED");
+  const refreshSettlement = await dispatchMarketplaceSettlement(
+    refreshed,
+    RPC_URL,
+  );
+  const refreshedReceipt = runDurableReconciliation({
+    ...refreshLineage,
+    signature: refreshSettlement.signature,
+  });
+  assert.equal(refreshedReceipt.status, "FINALIZED");
+  assert.equal(refreshedReceipt.capture_session_id, refresh_session_id);
+  assert.equal(refreshedReceipt.receipt_count, 2);
+  assert.equal(refreshedReceipt.reserved_atomic, 0);
+  assert.equal(
+    refreshedReceipt.settled_atomic,
+    Number(rewardAtomic + refreshAtomic),
+  );
+  assert.equal(
+    await tokenBalance(rpc, campaignVault),
+    expectedRemaining - refreshAtomic,
+  );
+  assert.equal(
+    await campaignRemainingBudget(rpc, campaign),
+    expectedRemaining - refreshAtomic,
+  );
+  assert.equal(
+    await tokenBalance(rpc, contributorTokenAccount),
+    expectedContributorAtomic + refreshAtomic - refreshFee,
+  );
+  const newSale = await runCorridorSale({
+    ...checkout,
+    captureSessionId: refresh_session_id,
+    version: 2,
+  });
+  assert.notEqual(sale.signature, newSale.signature);
+  assert.equal(await tokenBalance(rpc, buyerTokenAccount), BigInt(0));
   assert.equal(
     await tokenBalance(rpc, sponsorTokenAccount),
     RECLAIM_BUDGET_ATOMIC,
   );
   assert.equal(
     await tokenBalance(rpc, treasuryTokenAccount),
-    expectedFeeAtomic + CORRIDOR_PRICE_ATOMIC,
+    expectedFeeAtomic + refreshFee + CORRIDOR_PRICE_ATOMIC * BigInt(2),
   );
 
   return {
@@ -877,6 +966,18 @@ async function runMarketplaceFlow(
     corridor_sale_signature: sale.signature,
     corridor_artifact_sha256: sale.artifact_sha256,
     corridor_stale_landmark_points: sale.stale_landmark_points,
+    refresh_session_id,
+    refresh_claim_address: refreshed.claimPda,
+    refresh_transaction_signature: refreshSettlement.signature,
+    refresh_slot: refreshSettlement.slot.toString(),
+    refresh_contributor_payout_atomic: (refreshAtomic - refreshFee).toString(),
+    refresh_treasury_fee_atomic: refreshFee.toString(),
+    final_remaining_budget_atomic: (
+      expectedRemaining - refreshAtomic
+    ).toString(),
+    refresh_corridor_sale_signature: newSale.signature,
+    refresh_corridor_artifact_sha256: newSale.artifact_sha256,
+    refresh_corridor_fresh_landmark_points: newSale.fresh_landmark_points,
   };
 }
 
@@ -889,10 +990,12 @@ async function runCorridorSale(input: {
   readonly merchant: Address;
   readonly source: Address;
   readonly destination: Address;
+  readonly version: number;
 }): Promise<{
   signature: string;
   artifact_sha256: string;
   stale_landmark_points: string;
+  fresh_landmark_points: string;
 }> {
   const genesis = await input.rpc.getGenesisHash().send();
   const args = [input.stateDirectory, genesis, input.mint, input.merchant];
@@ -901,6 +1004,8 @@ async function runCorridorSale(input: {
     "offer",
     ...args,
     input.captureSessionId,
+    "--version",
+    String(input.version),
     "--payer",
     input.payer.address,
   ]);
@@ -944,18 +1049,32 @@ async function runCorridorSale(input: {
         ),
     ),
   );
-  const { signature, artifact_sha256, stale_landmark_points } = runPython(
-    script,
-    ["pay", ...args, getBase64EncodedWireTransaction(signed)],
-  );
+  const {
+    signature,
+    artifact_sha256,
+    stale_landmark_points,
+    fresh_landmark_points,
+  } = runPython(script, [
+    "pay",
+    ...args,
+    getBase64EncodedWireTransaction(signed),
+    "--version",
+    String(input.version),
+  ]);
   assert(
     typeof signature === "string" &&
       typeof artifact_sha256 === "string" &&
-      typeof stale_landmark_points === "string",
+      typeof stale_landmark_points === "string" &&
+      typeof fresh_landmark_points === "string",
   );
   assertIsSignature(signature);
   assert.match(artifact_sha256, /^[a-f0-9]{64}$/u);
-  return { signature, artifact_sha256, stale_landmark_points };
+  return {
+    signature,
+    artifact_sha256,
+    stale_landmark_points,
+    fresh_landmark_points,
+  };
 }
 
 function runDurableReconciliation(input: {

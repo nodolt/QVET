@@ -918,13 +918,7 @@ class EnterpriseStore:
     def get_capture_dataset(
         self, tenant_id: str, session_id: str
     ) -> dict[str, object] | None:
-        row = self._connection.execute(
-            """SELECT dataset_json, published_tile_id, published_tile_version
-               FROM capture_processing JOIN capture_sessions USING (session_id)
-               WHERE tenant_id = ? AND session_id = ? AND status = 'PUBLISHED'
-                 AND dataset_json IS NOT NULL""",
-            (tenant_id, session_id),
-        ).fetchone()
+        row = self._capture_dataset_row(tenant_id, session_id)
         if row is None:
             return None
         data = str(row["dataset_json"])
@@ -936,6 +930,24 @@ class EnterpriseStore:
             "data_sha256": hashlib.sha256(data.encode("utf-8")).hexdigest(),
             "data": json.loads(data),
         }
+
+    def get_capture_dataset_bytes(
+        self, tenant_id: str, session_id: str
+    ) -> bytes | None:
+        row = self._capture_dataset_row(tenant_id, session_id)
+        return None if row is None else str(row["dataset_json"]).encode("utf-8")
+
+    def _capture_dataset_row(
+        self, tenant_id: str, session_id: str
+    ) -> sqlite3.Row | None:
+        row: sqlite3.Row | None = self._connection.execute(
+            """SELECT dataset_json, published_tile_id, published_tile_version
+               FROM capture_processing JOIN capture_sessions USING (session_id)
+               WHERE tenant_id = ? AND session_id = ? AND status = 'PUBLISHED'
+                 AND dataset_json IS NOT NULL""",
+            (tenant_id, session_id),
+        ).fetchone()
+        return row
 
     def latest_device_health(
         self, tenant_id: str, device_id: str, *, now_ns: int
