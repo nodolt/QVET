@@ -16,7 +16,11 @@ python -m scripts.autonomy_release build .tmp/QVET-Autonomy-1.6.0-candidate.zip 
 python -m scripts.autonomy_release verify .tmp/QVET-Autonomy-1.6.0-candidate.zip
 ```
 
-Create `.tmp` before the commands. The evidence directory and output ZIP must not exist. The browser verifier accepts an optional `--sponsor` public key and derives campaign and claim addresses without signing. The local validator separately verifies an enrolled synthetic capture, rejects a redundant revisit, settles its first quote, and prices a useful refresh against the finalized baseline. The evidence directory includes the signed envelope, value decision, archived receipt, and paid corridor. The offline verifier links the quote and claim without a wallet. It validates a dataset commitment unless you supply an approved data object with `--dataset`, and it verifies against the archive key unless you supply `--device-key`. It does not query a chain. A local signature is not queryable from public RPC.
+Create `.tmp` before the commands. The evidence directory and output ZIP must not exist. The browser verifier accepts an optional `--sponsor` public key and derives campaign and claim addresses without signing.
+
+The local validator harness opens a bounded mission through the enterprise API, publishes signed synthetic captures, rejects a redundant revisit and finalizes both the initial contribution and the eligible refresh. A separate buyer purchases each pinned corridor version and retries delivery after reopening the service. The verifier compares both delivered artifacts using the recorded extent and observation-age cutoff, without asserting physical change. The harness hashes the exact stored source dataset bytes inside its disposable state directory before exporting the redacted proof. It does not export those bytes or buyer credentials. The portable release ZIP retains the original compatibility subset; use the evidence directory for the two-version comparison.
+
+The offline verifier links the quotes, claim addresses and delivered artifacts without a wallet. It verifies dataset commitments only unless you provide authorized exact UTF-8 source bytes through `--dataset` and `--refresh-dataset`; reformatting a source invalidates its digest. Supply `--device-key` to pin the first capture's public key instead of trusting the key supplied by the archive. Offline verification does not query a chain. A local signature is not queryable from public RPC.
 
 Regenerate the checked-in interface from the source program with Anchor 1.2.0:
 

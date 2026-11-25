@@ -121,6 +121,15 @@ Workers decode and build outside a write transaction. The enterprise lease fence
 
 ## Geographic coverage
 
+### Bounded mapping requests
+
+1. Inspect an entitled corridor release in the extent you plan to refresh. Use the same bounding box and freshness criteria for every version. The corridor consumer uses only Python's standard library from the source checkout.
+2. With `campaigns:write`, submit `POST /api/autonomy/v1/campaigns/{campaign_id}/missions`. Send `mission_id`, 1 to 256 unique `target_h3_cells` at one resolution, `created_at_ns`, `valid_from_ns`, `valid_until_ns` (decimal strings), `minimum_quality_bps`, `budget_atomic`, and `max_bounty_atomic`. Retry with the same ID and terms. QVET rejects changed terms, allocations above the campaign budget, and requests from another tenant. This action records a bounded request; it does not fund escrow, authorize a contributor or submit a transaction.
+3. With `campaigns:read`, check `GET /api/autonomy/v1/missions/{mission_id}/coverage?max_age_seconds=21600`. The sponsor receives target cells marked `MISSING`, `STALE` or `FRESH`, observation timestamps and quality for finalized coverage, and the remaining uncommitted atomic budget. A pending contribution does not count as coverage. The route does not disclose datasets or trajectories.
+4. Retrieve the new immutable release after entitlement finalizes. Compare it with the earlier version using `scripts.corridor_consumer --compare-version`. Release landmarks and finalized mission cells describe different things: neither measures continuous road coverage.
+
+For an observation-only field trial, agree with the buyer on the route and cell/extent boundaries, maximum observation age, minimum accepted coverage, acceptable positional uncertainty, and price per accepted refresh before collecting. Record attempted visits, qualified and rejected visits by reason, delivery failures and recovery, and actual spending. Confirm collection and distribution rights and keep source-byte verification access-restricted. Synthetic replay does not establish those thresholds or field accuracy.
+
 `GET /api/autonomy/v1/world/coverage` requires `world:read`. The default `match=origin` retains the original origin search and requires ordered longitude bounds. Use `match=extent` to find the latest entitled tiles whose feature envelopes intersect a WGS84 bounding box. Extent searches accept `minLongitude > maxLongitude` for boxes that cross the antimeridian. Both modes include touching boundaries. Pagination uses tile ID order and counts only entitled matches.
 
 Extent matching uses the vertices of published local ENU features. It does not prove that every point inside the envelope was observed. Older tile IDs without the capture-worker namespace lack a persisted ellipsoidal reference altitude and stay available through origin lookup. Tiles with no indexable geometry do not appear in extent results.
