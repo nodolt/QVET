@@ -1,0 +1,95 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://qvet.network/schemas/autonomy/qvet.perception_research.v1.json",
+  "type": "object",
+  "required": [
+    "schema",
+    "status",
+    "evidence_class",
+    "input_manifest_sha256",
+    "source",
+    "partitions",
+    "models",
+    "registration",
+    "track_frame",
+    "track_algorithm",
+    "track_uncertainty",
+    "tracks"
+  ],
+  "properties": {
+    "schema": { "const": "qvet.worldgraph.perception_research/1" },
+    "status": { "const": "shadow" },
+    "evidence_class": { "const": "public_recorded_research" },
+    "input_manifest_sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+    "source": {
+      "type": "object",
+      "required": ["dataset", "license", "source", "reference"],
+      "properties": { "license": { "const": "CC BY 4.0" } }
+    },
+    "partitions": { "type": "object" },
+    "models": {
+      "type": "array",
+      "minItems": 2,
+      "items": {
+        "type": "object",
+        "required": [
+          "model_version",
+          "status",
+          "feature_order",
+          "onnx",
+          "test",
+          "baseline"
+        ],
+        "properties": { "status": { "const": "shadow" } }
+      }
+    },
+    "registration": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "reference_ns",
+          "moving_ns",
+          "frame",
+          "candidate_gate",
+          "candidate_transform"
+        ],
+        "properties": { "frame": { "const": "window_relative_enu_m" } }
+      }
+    },
+    "track_frame": { "const": "clip_relative_enu_m" },
+    "track_algorithm": { "type": "string", "minLength": 1 },
+    "track_uncertainty": { "type": "string", "minLength": 1 },
+    "tracks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "track_id",
+          "timestamp_ns",
+          "x_m",
+          "y_m",
+          "sigma_x_m",
+          "sigma_y_m",
+          "proposal_probability",
+          "observation_index"
+        ],
+        "properties": {
+          "track_id": { "type": "integer", "minimum": 1 },
+          "timestamp_ns": { "type": "string", "pattern": "^[1-9][0-9]{0,18}$" },
+          "x_m": { "type": "number" },
+          "y_m": { "type": "number" },
+          "sigma_x_m": { "type": "number", "minimum": 0 },
+          "sigma_y_m": { "type": "number", "minimum": 0 },
+          "proposal_probability": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "observation_index": { "type": "integer", "minimum": 0 }
+        }
+      }
+    }
+  }
+}
