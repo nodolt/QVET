@@ -28,6 +28,8 @@ The planner improved coverage and bytes but increased spend by 8.5%. It failed t
 
 The first learning candidate is a device health classifier against the current rule baseline, once labeled fault history exists. Measure missed faults, false holds, time to detect, CPU, memory and data cost across devices and runs. Evaluate quantization only after a model clears those gates; retain the deterministic fallback. This policy baseline uses deterministic rules without trained weights or external inference runtimes.
 
+The [recorded perception replay](RESEARCH_REFERENCES.md#recorded-perception-replay) trains two separate LiDAR models in an optional host environment. Its `schemas/autonomy/qvet.perception_research.v1.json` layer is shadow-only and cannot enter collection policy, field control, release checkout, or reward qualification.
+
 ## Reproduction
 
 ```text

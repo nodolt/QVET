@@ -33,6 +33,7 @@ _MODULE = re.compile(
     r"(?:python(?:\.exe)?|python3)\s+-m\s+((?:qvet_autonomy|scripts|tests)(?:\.[a-zA-Z0-9_]+)*)"
 )
 _PATH_REF = re.compile(r"`((?:schemas/autonomy|solana/idl|\.agents/skills)/[^\s`]+)`")
+_RESEARCH_SCHEMA = "schemas/autonomy/qvet.perception_research.v1.json"
 
 
 @dataclass(frozen=True, slots=True)
@@ -128,7 +129,7 @@ def check_contracts(root: Path) -> list[str]:
     errors: list[str] = []
     for relative in sorted(
         {item.input_contract for item in _COMPONENTS}
-        | {"schemas/autonomy/qvet.capture_manifest.v1.json"}
+        | {"schemas/autonomy/qvet.capture_manifest.v1.json", _RESEARCH_SCHEMA}
     ):
         path = root / relative
         if not path.is_file():
@@ -185,6 +186,15 @@ def describe(root: Path) -> dict[str, object]:
     return {
         "schema": "qvet.autonomy_context/1",
         "components": rows,
+        "research_replay": {
+            "entry_point": "scripts.physical_ai_replay",
+            "consumer": "qvet_autonomy.world.research_layer",
+            "output_contract": _RESEARCH_SCHEMA,
+            "status": "shadow",
+            "model_families": ["logistic_regression", "random_forest"],
+            "weights": "per-run ONNX files and SHA-256 in ignored research output",
+            "runtime": "optional host CPU profile",
+        },
         "api_routes": sorted(app.openapi()["paths"]),
         "guardrails": [
             "synthetic is not field evidence",
