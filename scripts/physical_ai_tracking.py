@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 import time
 from collections import Counter
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
@@ -21,7 +22,7 @@ from stonesoup.models.transition.linear import (
 )
 from stonesoup.predictor.kalman import KalmanPredictor
 from stonesoup.types.detection import Detection
-from stonesoup.types.state import GaussianState
+from stonesoup.types.state import GaussianState, State
 from stonesoup.types.track import Track
 from stonesoup.updater.kalman import KalmanUpdater
 
@@ -40,6 +41,18 @@ PROPOSAL_FEATURES = (
     "minor_axis_sigma_m",
     "voxel_return_density_m3",
 )
+ASSOCIATION_GATE = 3.03485
+
+
+class ProposalDistance(Mahalanobis):
+    """Discount only in-gate associations; never alter the geometric gate."""
+
+    def __call__(self, state1: State, state2: State) -> float:
+        distance = float(super().__call__(state1, state2))
+        if distance < ASSOCIATION_GATE and isinstance(state2, Detection):
+            quality = float(state2.metadata["proposal_quality"])
+            return distance * (1.0 - 0.25 * quality)
+        return distance
 
 
 @dataclass(frozen=True, slots=True)
@@ -62,6 +75,7 @@ class TrackPoint:
     xy: XY
     sigma_xy_m: XY | None
     detection_index: int
+    velocity_xy_mps: XY | None = None
 
 
 def read_frame(
@@ -155,15 +169,30 @@ def proposal_labels(frame: Frame) -> list[int]:
 
 
 def track_sequence(
-    frames: list[tuple[int, tuple[XY, ...]]], *, global_assignment: bool
+    frames: list[tuple[int, tuple[XY, ...]]],
+    *,
+    global_assignment: bool,
+    proposal_scores: Sequence[Sequence[float]] | None = None,
 ) -> tuple[list[list[TrackPoint]], list[float]]:
+    if proposal_scores is not None and (
+        not global_assignment
+        or len(proposal_scores) != len(frames)
+        or any(
+            len(scores) != len(points) or any(not 0 <= q <= 1 for q in scores)
+            for scores, (_, points) in zip(proposal_scores, frames, strict=True)
+        )
+    ):
+        raise ValueError("bounded scores must correspond to every proposal")
     transition = CombinedLinearGaussianTransitionModel(
         [ConstantVelocity(1.4), ConstantVelocity(1.4)]
     )
     measurement = LinearGaussian(4, [0, 2], np.eye(2) * 0.40**2)
     predictor, updater = KalmanPredictor(transition), KalmanUpdater(measurement)
     hypothesiser = DistanceHypothesiser(
-        predictor, updater, Mahalanobis(), missed_distance=3.03485
+        predictor,
+        updater,
+        ProposalDistance() if proposal_scores is not None else Mahalanobis(),
+        missed_distance=ASSOCIATION_GATE,
     )
     associator = GNNWith2DAssignment(hypothesiser)
     active: dict[int, tuple[Track, int, int]] = {}
@@ -186,7 +215,12 @@ def track_sequence(
                 point,
                 timestamp=timestamp,
                 measurement_model=measurement,
-                metadata={"source_index": i},
+                metadata={
+                    "source_index": i,
+                    "proposal_quality": proposal_scores[frame_index][i]
+                    if proposal_scores is not None
+                    else 0.0,
+                },
             )
             for i, point in enumerate(points)
         ]
@@ -240,7 +274,12 @@ def track_sequence(
                     if global_assignment
                     else None
                 )
-                result.append(TrackPoint(key, ns, (x, y), sigma, i))
+                velocity = (
+                    (float(state.state_vector[1, 0]), float(state.state_vector[3, 0]))
+                    if global_assignment
+                    else None
+                )
+                result.append(TrackPoint(key, ns, (x, y), sigma, i, velocity))
         used_indexes = {i for i, _ in matched.values()}
         for i, (x, y) in enumerate(points):
             if i not in used_indexes:

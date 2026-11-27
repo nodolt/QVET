@@ -451,12 +451,15 @@ def _decode_grayscale_png(data: bytes) -> tuple[bytes, ...]:
         offset = crc_end
     if width == 0 or height == 0:
         raise ValueError("Boreas radar PNG is missing an IHDR chunk")
+    expected_size = height * (width + 1)
+    if expected_size > 8 * 1024**2:
+        raise ValueError("Boreas radar PNG exceeds the decoded scan limit")
     try:
-        raw = zlib.decompress(bytes(compressed))
+        inflater = zlib.decompressobj()
+        raw = inflater.decompress(bytes(compressed), expected_size + 1)
     except zlib.error as exc:
         raise ValueError("Boreas radar PNG compressed payload is invalid") from exc
-    expected_size = height * (width + 1)
-    if len(raw) != expected_size:
+    if len(raw) != expected_size or not inflater.eof or inflater.unused_data:
         raise ValueError("Boreas radar PNG scanline size is invalid")
     rows: list[bytes] = []
     previous = bytes(width)
