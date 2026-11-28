@@ -1,5 +1,5 @@
 [workspace]
-members = ["programs/qvet_protocol", "programs/qvet_marketplace"]
+members = ["programs/qvet_protocol", "programs/qvet_marketplace", "programs/qvet_device_registry"]
 resolver = "2"
 
 [profile.release]

@@ -1,0 +1,358 @@
+{
+  "address": "Feiwg3cZwtX7kWznaonNdSwqYokuze3cnN6ZotEb957N",
+  "metadata": {
+    "name": "qvet_device_registry",
+    "version": "0.1.0",
+    "spec": "0.1.0",
+    "description": "QVET Autonomy authorized sensing-device registry"
+  },
+  "instructions": [
+    {
+      "name": "initialize_registry",
+      "discriminator": [189, 181, 20, 17, 174, 57, 249, 59],
+      "accounts": [
+        {
+          "name": "registry",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [114, 101, 103, 105, 115, 116, 114, 121]
+              }
+            ]
+          }
+        },
+        {
+          "name": "payer",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "issuer",
+          "signer": true
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        },
+        {
+          "name": "program",
+          "address": "Feiwg3cZwtX7kWznaonNdSwqYokuze3cnN6ZotEb957N"
+        },
+        {
+          "name": "program_data"
+        },
+        {
+          "name": "upgrade_authority",
+          "signer": true
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "register_device",
+      "discriminator": [210, 151, 56, 68, 22, 158, 90, 193],
+      "accounts": [
+        {
+          "name": "registry",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [114, 101, 103, 105, 115, 116, 114, 121]
+              }
+            ]
+          }
+        },
+        {
+          "name": "issuer",
+          "signer": true,
+          "relations": ["registry"]
+        },
+        {
+          "name": "payer",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "device",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [100, 101, 118, 105, 99, 101]
+              },
+              {
+                "kind": "arg",
+                "path": "device_id"
+              }
+            ]
+          }
+        },
+        {
+          "name": "device_key",
+          "signer": true
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "device_id",
+          "type": {
+            "array": ["u8", 32]
+          }
+        },
+        {
+          "name": "configuration",
+          "type": {
+            "array": ["u8", 32]
+          }
+        }
+      ]
+    },
+    {
+      "name": "revoke_device",
+      "discriminator": [144, 73, 80, 42, 245, 168, 5, 211],
+      "accounts": [
+        {
+          "name": "registry",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [114, 101, 103, 105, 115, 116, 114, 121]
+              }
+            ]
+          }
+        },
+        {
+          "name": "issuer",
+          "signer": true,
+          "relations": ["registry"]
+        },
+        {
+          "name": "device",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [100, 101, 118, 105, 99, 101]
+              },
+              {
+                "kind": "account",
+                "path": "device.device_id",
+                "account": "RegistryDevice"
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "expected_epoch",
+          "type": "u32"
+        }
+      ]
+    },
+    {
+      "name": "rotate_device",
+      "discriminator": [43, 52, 92, 106, 255, 127, 115, 191],
+      "accounts": [
+        {
+          "name": "registry",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [114, 101, 103, 105, 115, 116, 114, 121]
+              }
+            ]
+          }
+        },
+        {
+          "name": "issuer",
+          "signer": true,
+          "relations": ["registry"]
+        },
+        {
+          "name": "device",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [100, 101, 118, 105, 99, 101]
+              },
+              {
+                "kind": "account",
+                "path": "device.device_id",
+                "account": "RegistryDevice"
+              }
+            ]
+          }
+        },
+        {
+          "name": "device_key",
+          "signer": true,
+          "relations": ["device"]
+        },
+        {
+          "name": "new_key",
+          "signer": true
+        }
+      ],
+      "args": [
+        {
+          "name": "expected_epoch",
+          "type": "u32"
+        },
+        {
+          "name": "configuration",
+          "type": {
+            "array": ["u8", 32]
+          }
+        }
+      ]
+    },
+    {
+      "name": "rotate_issuer",
+      "discriminator": [131, 229, 173, 223, 200, 7, 220, 153],
+      "accounts": [
+        {
+          "name": "registry",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [114, 101, 103, 105, 115, 116, 114, 121]
+              }
+            ]
+          }
+        },
+        {
+          "name": "new_issuer",
+          "signer": true
+        },
+        {
+          "name": "program",
+          "address": "Feiwg3cZwtX7kWznaonNdSwqYokuze3cnN6ZotEb957N"
+        },
+        {
+          "name": "program_data"
+        },
+        {
+          "name": "upgrade_authority",
+          "signer": true
+        }
+      ],
+      "args": []
+    }
+  ],
+  "accounts": [
+    {
+      "name": "Registry",
+      "discriminator": [47, 174, 110, 246, 184, 182, 252, 218]
+    },
+    {
+      "name": "RegistryDevice",
+      "discriminator": [70, 53, 121, 30, 225, 201, 102, 81]
+    }
+  ],
+  "errors": [
+    {
+      "code": 6000,
+      "name": "UnauthorizedBootstrap",
+      "msg": "Registry governance requires the program upgrade authority"
+    },
+    {
+      "code": 6001,
+      "name": "SeparateAuthorities",
+      "msg": "Issuer, upgrade authority and device signer are distinct roles"
+    },
+    {
+      "code": 6002,
+      "name": "EmptyCommitment",
+      "msg": "Device identifier and configuration commitment must be nonzero"
+    },
+    {
+      "code": 6003,
+      "name": "Revoked",
+      "msg": "Device has been permanently revoked"
+    },
+    {
+      "code": 6004,
+      "name": "WrongEpoch",
+      "msg": "Device key epoch differs from the instruction"
+    },
+    {
+      "code": 6005,
+      "name": "EpochOverflow",
+      "msg": "Device key epoch limit reached"
+    }
+  ],
+  "types": [
+    {
+      "name": "Registry",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "issuer",
+            "type": "pubkey"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "RegistryDevice",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "device_id",
+            "type": {
+              "array": ["u8", 32]
+            }
+          },
+          {
+            "name": "device_key",
+            "type": "pubkey"
+          },
+          {
+            "name": "configuration",
+            "type": {
+              "array": ["u8", 32]
+            }
+          },
+          {
+            "name": "key_epoch",
+            "type": "u32"
+          },
+          {
+            "name": "lifecycle_slot",
+            "type": "u64"
+          },
+          {
+            "name": "revoked",
+            "type": "bool"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          }
+        ]
+      }
+    }
+  ]
+}

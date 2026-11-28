@@ -1007,6 +1007,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "qvet_device_registry"
+version = "0.1.0"
+dependencies = [
+ "anchor-lang",
+]
+
+[[package]]
 name = "qvet_marketplace"
 version = "0.1.0"
 dependencies = [

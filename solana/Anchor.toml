@@ -7,6 +7,7 @@ resolution = true
 skip-lint = false
 
 [programs.localnet]
+qvet_device_registry = "Feiwg3cZwtX7kWznaonNdSwqYokuze3cnN6ZotEb957N"
 qvet_marketplace = "E6ehHatZJdKX1HiyEpSDxqcRYpPW8ixH7zCauw4QVmBR"
 qvet_protocol = "7tpuVFvxNC5axdj2SQMF1jXoFbJxS2bAXpoMau3h2usF"
 
