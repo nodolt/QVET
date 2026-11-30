@@ -54,6 +54,8 @@ Run `python -m scripts.boreas_repeat_visit` to reproduce the original pose-only 
 
 ## Recorded perception replay
 
+See [multimodal research and device trust](MULTIMODAL_AND_DEVICE_TRUST.md) for the Boreas-RT radar/LiDAR research release, independent reader, host inference and separate registry.
+
 The opt-in replay acquired 325,951,856 bytes from the ASRL [Boreas and Boreas Objects V1 release](https://registry.opendata.aws/boreas/) under CC BY 4.0. The input manifest records 98 object hashes, sensor-frame pose/calibration files, exact timestamps, and split membership. The six odometry visits belong to disjoint train, validation, and test pairs. The three object clips are scenes 0, 7, and 10 from a separate labeled drive, with complete six-frame windows. These are disjoint scenes, not independent labeled drives. No cameras were acquired. LiDAR poses already refer to the LiDAR sensor, so the adapter validates the calibration without applying extrinsics a second time. It preserves return time for deskew and does not infer Doppler.
 
 ```text

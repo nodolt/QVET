@@ -8,6 +8,8 @@ This document establishes the hardware-to-software interface for **QVET Autonomy
 
 For municipal intersection control and fixed roadside infrastructure, refer to `docs/HARDWARE_SOFTWARE_INTERFACE.md` (QVET Traffic).
 
+See [multimodal research and device trust](MULTIMODAL_AND_DEVICE_TRUST.md) for radar-only and radar-plus-LiDAR validation gates, local inference evidence, and firmware/model update requirements.
+
 ---
 
 ## 1. System Boundary and Architectural Invariants
