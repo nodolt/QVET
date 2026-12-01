@@ -52,6 +52,12 @@ class AutonomyWorkflowStoreTests(unittest.TestCase):
             self.assertEqual(len(snapshot.settlement_attempts), 1)
             attempt = snapshot.settlement_attempts[0]
             self.assertEqual(attempt.status, "FINALIZED")
+            self.assertIsNone(attempt.device_admission)
+            with closing(sqlite3.connect(store_path)) as connection:
+                version = connection.execute(
+                    "SELECT schema_version FROM workflow_metadata WHERE singleton = 1"
+                ).fetchone()
+                self.assertEqual(version, (4,))
             self.assertEqual(attempt.recipient, settlement.receipt.recipient)
             self.assertEqual(attempt.mint, settlement.receipt.mint)
             self.assertEqual(

@@ -25,7 +25,7 @@ export function decodeCampaign(data: Uint8Array) {
     throw new Error("Invalid marketplace campaign identifier length");
   }
   const status = data[136];
-  if (status !== 0 && status !== 1)
+  if (status !== 0 && status !== 1 && status !== 2)
     throw new Error("Invalid marketplace campaign status");
   const budgetAtomic = view.getBigUint64(104, true);
   const remainingBudgetAtomic = view.getBigUint64(112, true);
@@ -41,7 +41,8 @@ export function decodeCampaign(data: Uint8Array) {
     remainingBudgetAtomic,
     maxBountyAtomic,
     expiresAtUnixSeconds: view.getBigInt64(128, true),
-    status: status === 0 ? "active" : "reclaimed",
+    status:
+      status === 0 ? "active" : status === 2 ? "device-required" : "reclaimed",
     bump: data[137],
     campaignId: new TextDecoder("utf-8", { fatal: true }).decode(
       data.subarray(STRING_START, STRING_START + stringLength),

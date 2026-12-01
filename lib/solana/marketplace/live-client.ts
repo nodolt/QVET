@@ -4,6 +4,7 @@ import {
   assertIsSignature,
   createSolanaRpc,
   createTransactionMessage,
+  getAddressEncoder,
   getBase58Decoder,
   getBase64EncodedWireTransaction,
   isTransactionSendingSigner,
@@ -59,6 +60,71 @@ export interface PreparedMarketplaceSettlement {
 export interface ConfirmedMarketplaceSettlement {
   readonly signature: string;
   readonly slot: bigint;
+}
+
+export interface DeviceSettlementEvidence {
+  readonly device: Address;
+  readonly deviceKey: Address;
+  readonly epoch: number;
+  readonly configuration: string;
+  readonly admissionSha256: string;
+}
+
+export async function prepareDeviceMarketplaceSettlement(
+  request: LiveSettlementRequest,
+  evidence: DeviceSettlementEvidence,
+): Promise<PreparedMarketplaceSettlement> {
+  if (evidence.deviceKey === request.contributor) {
+    throw new RangeError(
+      "Device signing key and payout beneficiary must differ",
+    );
+  }
+  if (
+    !Number.isInteger(evidence.epoch) ||
+    evidence.epoch < 1 ||
+    evidence.epoch > 0xffffffff
+  ) {
+    throw new RangeError("Device epoch must be a positive u32");
+  }
+  const base = await prepareMarketplaceSettlement(request);
+  const legacy = base.instruction.data;
+  if (legacy === undefined) throw new Error("Missing reward instruction data");
+  const configuration = digestBytes(evidence.configuration);
+  const digest = digestBytes(evidence.admissionSha256);
+  const data = new Uint8Array(legacy.length + 100);
+  data.set(legacy);
+  const discriminator = await globalDiscriminator("settle_device_reward");
+  data.set(discriminator);
+  new DataView(data.buffer).setUint32(legacy.length, evidence.epoch, true);
+  data.set(configuration, legacy.length + 4);
+  data.set(getAddressEncoder().encode(evidence.deviceKey), legacy.length + 36);
+  data.set(digest, legacy.length + 68);
+  return {
+    ...base,
+    instruction: {
+      ...base.instruction,
+      accounts: [
+        ...(base.instruction.accounts ?? []),
+        { address: evidence.device, role: AccountRole.READONLY },
+      ],
+      data,
+    },
+  };
+}
+
+function digestBytes(value: string): Uint8Array {
+  if (!/^[a-f0-9]{64}$/u.test(value) || /^0{64}$/u.test(value)) {
+    throw new RangeError("Expected a nonzero lowercase SHA-256 digest");
+  }
+  return Uint8Array.from({ length: 32 }, (_, i) =>
+    Number.parseInt(value.slice(i * 2, i * 2 + 2), 16),
+  );
+}
+
+async function globalDiscriminator(name: string): Promise<Uint8Array> {
+  return new Uint8Array(
+    await crypto.subtle.digest("SHA-256", textEncoder.encode(`global:${name}`)),
+  ).slice(0, 8);
 }
 
 export async function prepareMarketplaceSettlement(

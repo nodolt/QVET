@@ -3,17 +3,23 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import hashlib
 import json
 import re
+import struct
 from pathlib import Path
 
+from solders.message import MessageV0
 from solders.pubkey import Pubkey
 from solders.signature import Signature
+from solders.transaction import VersionedTransaction
 
 from qvet_autonomy.api.device_proof import SignedCapture
+from qvet_autonomy.api.device_registry import PROGRAM_ID, device_pda
 from qvet_autonomy.collection.health import HEALTH_POLICY
 from qvet_autonomy.contracts._base import JsonValue, deterministic_id
+from qvet_autonomy.contracts.device_admission import DeviceAdmission
 from qvet_autonomy.contracts.reward_quote import RewardQuoteV1
 from qvet_autonomy.replay.channel_registry import normalize_json_value
 from qvet_autonomy.rewards.capture_value import (
@@ -53,6 +59,80 @@ def _integer(value: JsonValue) -> int:
     if isinstance(value, str) and re.fullmatch(r"0|[1-9][0-9]{0,18}", value):
         return int(value)
     raise ValueError("expected a nonnegative evidence integer")
+
+
+def _verify_device_intent(
+    local: dict[str, JsonValue],
+    signed: SignedCapture,
+    quote: RewardQuoteV1,
+    dataset_sha: str,
+) -> None:
+    intent = DeviceAdmission.model_validate(local["admission"])
+    manifest = signed.manifest
+    device_id = manifest.device_id
+    if not re.fullmatch(r"sr-[a-f0-9]{64}", device_id):
+        raise ValueError("capture has no registered opaque device identity")
+    pda, _ = device_pda(bytes.fromhex(device_id[3:]))
+    if (
+        intent.registry_program != str(PROGRAM_ID)
+        or intent.marketplace_program != str(_MARKETPLACE)
+        or intent.device != str(pda)
+        or intent.tenant != manifest.tenant_id
+        or intent.epoch != manifest.key_epoch
+        or f"sha256:{intent.configuration}" != manifest.sensor_config_hash
+        or intent.manifest_sha256 != signed.sha256
+        or intent.dataset_sha256 != dataset_sha
+        or intent.quote_id != quote.reward_quote_id
+        or intent.mission_id != quote.mission_id
+        or intent.campaign_id != local["campaign_id"]
+        or intent.campaign != local["campaign_address"]
+        or intent.claim != local["claim_address"]
+        or intent.recipient != local["recipient"]
+        or intent.amount_atomic != quote.amount_atomic
+        or intent.expires_at_unix != quote.expires_at_ns // 10**9
+        or intent.digest().hex() != local["admission_sha256"]
+    ):
+        raise ValueError("device admission does not match capture and quote")
+    wire = local["signed_transaction_base64"]
+    if not isinstance(wire, str) or len(wire) > 1644:
+        raise ValueError("invalid archived Solana transaction")
+    transaction = VersionedTransaction.from_bytes(base64.b64decode(wire, validate=True))
+    transaction.verify_and_hash_message()
+    message = transaction.message
+    if (
+        not isinstance(message, MessageV0)
+        or message.address_table_lookups
+        or str(transaction.signatures[0]) != local["transaction_signature"]
+        or len(message.instructions) != 1
+    ):
+        raise ValueError("ambiguous archived settlement transaction")
+    ix = message.instructions[0]
+    keys = message.account_keys
+    accounts = [str(keys[i]) for i in ix.accounts]
+    quote_id = intent.quote_id.encode()
+    expected = (
+        hashlib.sha256(b"global:settle_device_reward").digest()[:8]
+        + struct.pack("<I", len(quote_id))
+        + quote_id
+        + struct.pack(
+            "<QqI", intent.amount_atomic, intent.expires_at_unix, intent.epoch
+        )
+        + bytes.fromhex(intent.configuration)
+        + bytes(Pubkey.from_string(intent.device_key))
+        + intent.digest()
+    )
+    if (
+        keys[ix.program_id_index] != _MARKETPLACE
+        or ix.data != expected
+        or len(accounts) != 12
+        or accounts[1] != intent.campaign
+        or accounts[3] != intent.mint
+        or accounts[4] != intent.recipient
+        or accounts[7] != intent.claim
+        or accounts[11] != intent.device
+        or ix.accounts[8] >= message.header.num_required_signatures
+    ):
+        raise ValueError("signed settlement transaction does not bind device admission")
 
 
 def verify(
@@ -184,6 +264,11 @@ def verify(
                 "archived local settlement disagrees with the verified capture quote"
             )
         result["settlement"] = "archived_local_receipt_linked"
+        if "admission" in local:
+            _verify_device_intent(local, signed, quote, digest)
+            if DeviceAdmission.model_validate(local["admission"]).device_key != key:
+                raise ValueError("admitted signing key differs from verified capture")
+            result["device_intent"] = "signed_transaction_bound"
         if "corridor_stale_landmark_points" in local:
             release = _load(directory / "corridor-manifest.json")
             lineage = _object(_object(release["capture_provenance"])[quote.session_id])

@@ -69,7 +69,11 @@ describe("QVET Autonomy marketplace", () => {
       bump: 254,
     });
     assert.throws(() => decodeCampaign(bytes.subarray(0, 145)), /length/u);
+    bytes[136] = 1;
+    assert.equal(decodeCampaign(bytes).status, "reclaimed");
     bytes[136] = 2;
+    assert.equal(decodeCampaign(bytes).status, "device-required");
+    bytes[136] = 3;
     assert.throws(() => decodeCampaign(bytes), /status/u);
   });
   it("uses the dedicated marketplace program identity", () => {

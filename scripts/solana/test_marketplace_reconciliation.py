@@ -3,11 +3,17 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import json
 import time
 from collections.abc import Sequence
 from pathlib import Path
 
+from solders.pubkey import Pubkey
+
+from qvet_autonomy.api.device_proof import SignedCapture
+from qvet_autonomy.api.device_registry import PROGRAM_ID, read_device
+from qvet_autonomy.contracts.device_admission import DeviceAdmission
 from qvet_autonomy.workflow import (
     AutonomyWorkflowStore,
     HttpSolanaRpcTransport,
@@ -32,6 +38,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--campaign-id", required=True)
     parser.add_argument("--quote-id", required=True)
     parser.add_argument("--workflow-database", required=True, type=Path)
+    parser.add_argument("--device-account")
+    parser.add_argument("--expected-genesis")
     return parser
 
 
@@ -48,6 +56,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 def reconcile(args: argparse.Namespace) -> dict[str, object]:
     database = args.workflow_database
+    rpc = HttpSolanaRpcTransport(args.rpc_url, timeout_seconds=5.0)
     with AutonomyWorkflowStore(database) as store:
         snapshot = store.snapshot(args.campaign_id)
         quote = next(
@@ -61,6 +70,78 @@ def reconcile(args: argparse.Namespace) -> dict[str, object]:
         if quote is None:
             raise ValueError(
                 "the reward quote was not issued from the prepared capture"
+            )
+        existing = next(
+            (
+                a
+                for a in snapshot.settlement_attempts
+                if a.reward_quote_id == quote.reward_quote_id
+            ),
+            None,
+        )
+        admission = existing.device_admission if existing is not None else None
+        if args.device_account is not None and admission is None:
+            if args.signature is not None:
+                raise ValueError("device admission must be stored before submission")
+            genesis = rpc.request("getGenesisHash", ())
+            if not isinstance(genesis, str) or genesis != args.expected_genesis:
+                raise ValueError("unexpected local validator genesis")
+            raw = rpc.request(
+                "getAccountInfo",
+                (
+                    args.device_account,
+                    {
+                        "commitment": "finalized",
+                        "encoding": "base64",
+                    },
+                ),
+            )
+            current_slot = rpc.request("getSlot", ({"commitment": "finalized"},))
+            if not isinstance(raw, dict) or not isinstance(raw.get("value"), dict):
+                raise ValueError("registered device not finalized")
+            current = raw["value"]
+            observed_slot = raw["context"]["slot"]
+            if (
+                type(current_slot) is not int
+                or type(observed_slot) is not int
+                or not 0 <= current_slot - observed_slot <= 32
+            ):
+                raise ValueError("registry snapshot is not fresh")
+            device = read_device(
+                Pubkey.from_string(args.device_account),
+                Pubkey.from_string(current["owner"]),
+                base64.b64decode(current["data"][0], validate=True),
+                finalized_slot=observed_slot,
+            )
+            fixture = json.loads(
+                (database.parent / "signed-capture-evidence.json").read_bytes()
+            )
+            if fixture["source"] != "fixture":
+                raise ValueError("isolated proof requires a test capture")
+            signed = SignedCapture.model_validate(fixture["signed_capture"])
+            tenant = signed.manifest.tenant_id
+            manifest_sha256 = device.verify_capture(signed, tenant)
+            admission = DeviceAdmission(
+                genesis=genesis,
+                registry_program=str(PROGRAM_ID),
+                marketplace_program=args.program,
+                campaign=args.campaign,
+                campaign_id=args.campaign_id,
+                claim=args.claim,
+                mission_id=quote.mission_id,
+                quote_id=quote.reward_quote_id,
+                recipient=args.recipient,
+                mint=args.mint,
+                amount_atomic=quote.amount_atomic,
+                expires_at_unix=quote.expires_at_ns // 1_000_000_000,
+                tenant=tenant,
+                manifest_sha256=manifest_sha256,
+                dataset_sha256=fixture["value"]["dataset_sha256"],
+                device=args.device_account,
+                device_key=str(device.key),
+                configuration=device.configuration.hex(),
+                epoch=device.key_epoch,
+                observed_slot=observed_slot,
             )
         store.begin_settlement(
             reward_quote_id=quote.reward_quote_id,
@@ -77,15 +158,22 @@ def reconcile(args: argparse.Namespace) -> dict[str, object]:
             treasury_token_account=args.treasury_token,
             mint=args.mint,
             submitted_at_ns=quote.created_at_ns,
+            device_admission=admission,
         )
         if args.signature is None:
-            return {"status": "RESERVED", "reward_quote_id": quote.reward_quote_id}
+            return {
+                "status": "RESERVED",
+                "reward_quote_id": quote.reward_quote_id,
+                "admission": None if admission is None else admission.model_dump(),
+                "admission_sha256": None
+                if admission is None
+                else admission.digest().hex(),
+            }
         store.record_settlement_submission(
             idempotency_key=quote.reward_quote_id,
             transaction_signature=args.signature,
         )
 
-    rpc = HttpSolanaRpcTransport(args.rpc_url, timeout_seconds=5.0)
     totals = {
         "scanned": 0,
         "finalized": 0,

@@ -279,6 +279,12 @@ class SettlementReconciler:
         if evidence.slot != status_slot:
             raise _EvidenceConflict("transaction slot differs from signature status")
         addresses = _required_addresses(attempt)
+        if (
+            attempt.device_admission is not None
+            and self._rpc.request("getGenesisHash", ())
+            != attempt.device_admission.genesis
+        ):
+            raise _EvidenceConflict("settlement RPC is not the admitted genesis")
         account_result = self._rpc.request(
             "getMultipleAccounts",
             (
@@ -572,8 +578,9 @@ def _verify_transaction(
         evidence=evidence,
         program_address=addresses.program,
     )
+    admission = attempt.device_admission
     if (
-        len(instruction_accounts) != 11
+        len(instruction_accounts) != (12 if admission is not None else 11)
         or instruction_accounts[8] not in evidence.signer_keys
     ):
         raise _EvidenceConflict(
@@ -581,7 +588,7 @@ def _verify_transaction(
         )
     # The successful instruction validated its authority at execution. A later
     # pause or rotation does not change that finalized transaction.
-    expected_accounts = (
+    expected_accounts: tuple[str, ...] = (
         addresses.config,
         addresses.campaign,
         addresses.vault,
@@ -594,17 +601,31 @@ def _verify_transaction(
         TOKEN_PROGRAM_ADDRESS,
         SYSTEM_PROGRAM_ADDRESS,
     )
+    if admission is not None:
+        expected_accounts += (admission.device,)
     if instruction_accounts != expected_accounts:
         raise _EvidenceConflict(
             "marketplace instruction accounts differ from settlement"
         )
     reader = _BorshReader(instruction_data)
     discriminator = reader.bytes(8, "settle_reward discriminator")
-    if discriminator != _anchor_discriminator("global", "settle_reward"):
+    instruction_name = (
+        "settle_device_reward" if admission is not None else "settle_reward"
+    )
+    if discriminator != _anchor_discriminator("global", instruction_name):
         raise _EvidenceConflict("marketplace instruction discriminator is invalid")
     quote_id = reader.string("settle_reward quote ID")
     amount = reader.u64("settle_reward amount")
-    reader.i64("settle_reward expiration")
+    expires = reader.i64("settle_reward expiration")
+    if admission is not None and (
+        expires != admission.expires_at_unix
+        or evidence.slot < admission.observed_slot
+        or reader.u32("device epoch") != admission.epoch
+        or reader.bytes(32, "device configuration").hex() != admission.configuration
+        or reader.pubkey("device signing key") != admission.device_key
+        or reader.bytes(32, "admission digest") != admission.digest()
+    ):
+        raise _EvidenceConflict("marketplace execution differs from device admission")
     reader.finish("settle_reward instruction")
     if quote_id != quote.reward_quote_id or amount != quote.amount_atomic:
         raise _EvidenceConflict("marketplace instruction reward differs from quote")

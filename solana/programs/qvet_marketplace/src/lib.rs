@@ -3,6 +3,7 @@
 use anchor_lang::prelude::*;
 use anchor_spl::associated_token::AssociatedToken;
 use anchor_spl::token::{self, Mint, Token, TokenAccount, TransferChecked};
+use qvet_device_registry::RegistryDevice;
 
 declare_id!("E6ehHatZJdKX1HiyEpSDxqcRYpPW8ixH7zCauw4QVmBR");
 
@@ -72,45 +73,33 @@ pub mod qvet_marketplace {
         max_bounty_atomic: u64,
         duration_seconds: i64,
     ) -> Result<()> {
-        validate_identifier(&campaign_id)?;
-        require!(budget_atomic > 0, MarketplaceError::InvalidAmount);
-        require!(
-            max_bounty_atomic > 0 && max_bounty_atomic <= budget_atomic,
-            MarketplaceError::InvalidBountyCap
-        );
-        require!(duration_seconds > 0, MarketplaceError::InvalidDuration);
-
-        let now = Clock::get()?.unix_timestamp;
-        let expires_at = now
-            .checked_add(duration_seconds)
-            .ok_or(MarketplaceError::ArithmeticOverflow)?;
-
-        token::transfer_checked(
-            CpiContext::new(
-                ctx.accounts.token_program.key(),
-                TransferChecked {
-                    from: ctx.accounts.sponsor_token_account.to_account_info(),
-                    mint: ctx.accounts.mint.to_account_info(),
-                    to: ctx.accounts.campaign_vault.to_account_info(),
-                    authority: ctx.accounts.sponsor.to_account_info(),
-                },
-            ),
+        initialize_campaign(
+            ctx.accounts,
+            ctx.bumps.campaign,
+            campaign_id,
             budget_atomic,
-            ctx.accounts.mint.decimals,
-        )?;
+            max_bounty_atomic,
+            duration_seconds,
+            CampaignStatus::Active,
+        )
+    }
 
-        let campaign = &mut ctx.accounts.campaign;
-        campaign.sponsor = ctx.accounts.sponsor.key();
-        campaign.campaign_id = campaign_id;
-        campaign.mint = ctx.accounts.mint.key();
-        campaign.vault = ctx.accounts.campaign_vault.key();
-        campaign.budget_atomic = budget_atomic;
-        campaign.remaining_budget_atomic = budget_atomic;
-        campaign.max_bounty_atomic = max_bounty_atomic;
-        campaign.expires_at = expires_at;
-        campaign.status = CampaignStatus::Active;
-        campaign.bump = ctx.bumps.campaign;
-        Ok(())
+    pub fn create_device_campaign(
+        ctx: Context<CreateCampaign>,
+        campaign_id: String,
+        budget_atomic: u64,
+        max_bounty_atomic: u64,
+        duration_seconds: i64,
+    ) -> Result<()> {
+        initialize_campaign(
+            ctx.accounts,
+            ctx.bumps.campaign,
+            campaign_id,
+            budget_atomic,
+            max_bounty_atomic,
+            duration_seconds,
+            CampaignStatus::DeviceRequired,
+        )
     }
 
     pub fn settle_reward(
@@ -119,145 +108,270 @@ pub mod qvet_marketplace {
         amount_atomic: u64,
         expires_at: i64,
     ) -> Result<()> {
-        validate_identifier(&quote_id)?;
-        require!(amount_atomic > 0, MarketplaceError::InvalidAmount);
+        require!(
+            ctx.accounts.campaign.status.supports_settlement(false),
+            MarketplaceError::LegacyCampaignRequired
+        );
+        settle(
+            ctx.accounts,
+            ctx.bumps.reward_claim,
+            quote_id,
+            amount_atomic,
+            expires_at,
+        )
+    }
 
-        let now = Clock::get()?.unix_timestamp;
-        let campaign = &ctx.accounts.campaign;
+    pub fn settle_device_reward(
+        ctx: Context<SettleDeviceReward>,
+        quote_id: String,
+        amount_atomic: u64,
+        expires_at: i64,
+        proof: DeviceRewardEvidence,
+    ) -> Result<()> {
         require!(
-            campaign.status == CampaignStatus::Active,
-            MarketplaceError::CampaignNotActive
+            ctx.accounts
+                .reward
+                .campaign
+                .status
+                .supports_settlement(true),
+            MarketplaceError::DeviceCampaignRequired
+        );
+        let device = &ctx.accounts.device;
+        require!(!device.revoked, MarketplaceError::DeviceRevoked);
+        require_eq!(
+            device.key_epoch,
+            proof.epoch,
+            MarketplaceError::DeviceEpochMismatch
         );
         require!(
-            now <= campaign.expires_at,
-            MarketplaceError::CampaignExpired
+            device.configuration == proof.configuration,
+            MarketplaceError::DeviceConfigurationMismatch
         );
-        require!(now <= expires_at, MarketplaceError::QuoteExpired);
+        require_keys_eq!(
+            device.device_key,
+            proof.device_key,
+            MarketplaceError::DeviceKeyMismatch
+        );
+        require_keys_neq!(
+            proof.device_key,
+            ctx.accounts.reward.contributor.key(),
+            MarketplaceError::DeviceRecipientOverlap
+        );
         require!(
-            amount_atomic <= campaign.max_bounty_atomic,
-            MarketplaceError::BountyCapExceeded
+            proof.admission_digest != [0; 32],
+            MarketplaceError::MissingAdmissionDigest
         );
-        require!(
-            amount_atomic <= campaign.remaining_budget_atomic,
-            MarketplaceError::InsufficientCampaignBudget
-        );
-        let fee_atomic =
-            calculate_fee_atomic(amount_atomic, ctx.accounts.marketplace_config.fee_bps)?;
-        let contributor_amount_atomic = amount_atomic
-            .checked_sub(fee_atomic)
-            .ok_or(MarketplaceError::ArithmeticOverflow)?;
+        settle(
+            &mut ctx.accounts.reward,
+            ctx.bumps.reward.reward_claim,
+            quote_id,
+            amount_atomic,
+            expires_at,
+        )?;
+        emit!(DeviceContributionSettled {
+            claim: ctx.accounts.reward.reward_claim.key(),
+            device: device.key(),
+            epoch: proof.epoch,
+            admission_digest: proof.admission_digest,
+        });
+        Ok(())
+    }
 
-        let sponsor = campaign.sponsor;
-        let campaign_id = campaign.campaign_id.clone();
-        let campaign_bump = [campaign.bump];
-        let signer_seeds: &[&[u8]] = &[
-            b"campaign",
-            sponsor.as_ref(),
-            campaign_id.as_bytes(),
-            &campaign_bump,
-        ];
+    pub fn cancel_or_reclaim_campaign(ctx: Context<CancelOrReclaimCampaign>) -> Result<()> {
+        reclaim(ctx)
+    }
+}
 
+fn initialize_campaign(
+    accounts: &mut CreateCampaign<'_>,
+    bump: u8,
+    campaign_id: String,
+    budget_atomic: u64,
+    max_bounty_atomic: u64,
+    duration_seconds: i64,
+    status: CampaignStatus,
+) -> Result<()> {
+    validate_identifier(&campaign_id)?;
+    require!(budget_atomic > 0, MarketplaceError::InvalidAmount);
+    require!(
+        max_bounty_atomic > 0 && max_bounty_atomic <= budget_atomic,
+        MarketplaceError::InvalidBountyCap
+    );
+    require!(duration_seconds > 0, MarketplaceError::InvalidDuration);
+
+    let now = Clock::get()?.unix_timestamp;
+    let expires_at = now
+        .checked_add(duration_seconds)
+        .ok_or(MarketplaceError::ArithmeticOverflow)?;
+
+    token::transfer_checked(
+        CpiContext::new(
+            accounts.token_program.key(),
+            TransferChecked {
+                from: accounts.sponsor_token_account.to_account_info(),
+                mint: accounts.mint.to_account_info(),
+                to: accounts.campaign_vault.to_account_info(),
+                authority: accounts.sponsor.to_account_info(),
+            },
+        ),
+        budget_atomic,
+        accounts.mint.decimals,
+    )?;
+
+    let campaign = &mut accounts.campaign;
+    campaign.sponsor = accounts.sponsor.key();
+    campaign.campaign_id = campaign_id;
+    campaign.mint = accounts.mint.key();
+    campaign.vault = accounts.campaign_vault.key();
+    campaign.budget_atomic = budget_atomic;
+    campaign.remaining_budget_atomic = budget_atomic;
+    campaign.max_bounty_atomic = max_bounty_atomic;
+    campaign.expires_at = expires_at;
+    campaign.status = status;
+    campaign.bump = bump;
+    Ok(())
+}
+
+fn settle(
+    accounts: &mut SettleReward<'_>,
+    bump: u8,
+    quote_id: String,
+    amount_atomic: u64,
+    expires_at: i64,
+) -> Result<()> {
+    validate_identifier(&quote_id)?;
+    require!(amount_atomic > 0, MarketplaceError::InvalidAmount);
+
+    let now = Clock::get()?.unix_timestamp;
+    let campaign = &accounts.campaign;
+    require!(
+        now <= campaign.expires_at,
+        MarketplaceError::CampaignExpired
+    );
+    require!(now <= expires_at, MarketplaceError::QuoteExpired);
+    require!(
+        amount_atomic <= campaign.max_bounty_atomic,
+        MarketplaceError::BountyCapExceeded
+    );
+    require!(
+        amount_atomic <= campaign.remaining_budget_atomic,
+        MarketplaceError::InsufficientCampaignBudget
+    );
+    let fee_atomic = calculate_fee_atomic(amount_atomic, accounts.marketplace_config.fee_bps)?;
+    let contributor_amount_atomic = amount_atomic
+        .checked_sub(fee_atomic)
+        .ok_or(MarketplaceError::ArithmeticOverflow)?;
+
+    let sponsor = campaign.sponsor;
+    let campaign_id = campaign.campaign_id.clone();
+    let campaign_bump = [campaign.bump];
+    let signer_seeds: &[&[u8]] = &[
+        b"campaign",
+        sponsor.as_ref(),
+        campaign_id.as_bytes(),
+        &campaign_bump,
+    ];
+
+    token::transfer_checked(
+        CpiContext::new_with_signer(
+            accounts.token_program.key(),
+            TransferChecked {
+                from: accounts.campaign_vault.to_account_info(),
+                mint: accounts.mint.to_account_info(),
+                to: accounts.contributor_token_account.to_account_info(),
+                authority: accounts.campaign.to_account_info(),
+            },
+            &[signer_seeds],
+        ),
+        contributor_amount_atomic,
+        accounts.mint.decimals,
+    )?;
+
+    if fee_atomic > 0 {
+        token::transfer_checked(
+            CpiContext::new_with_signer(
+                accounts.token_program.key(),
+                TransferChecked {
+                    from: accounts.campaign_vault.to_account_info(),
+                    mint: accounts.mint.to_account_info(),
+                    to: accounts.treasury_token_account.to_account_info(),
+                    authority: accounts.campaign.to_account_info(),
+                },
+                &[signer_seeds],
+            ),
+            fee_atomic,
+            accounts.mint.decimals,
+        )?;
+    }
+
+    let campaign = &mut accounts.campaign;
+    campaign.remaining_budget_atomic = campaign
+        .remaining_budget_atomic
+        .checked_sub(amount_atomic)
+        .ok_or(MarketplaceError::ArithmeticOverflow)?;
+
+    let reward_claim = &mut accounts.reward_claim;
+    reward_claim.quote_id = quote_id.clone();
+    reward_claim.contributor = accounts.contributor.key();
+    reward_claim.amount_atomic = amount_atomic;
+    reward_claim.settled_at = now;
+    reward_claim.bump = bump;
+
+    emit!(RewardSettled {
+        quote_id,
+        campaign_id,
+        contributor: accounts.contributor.key(),
+        amount_atomic,
+        contributor_amount_atomic,
+        fee_atomic,
+    });
+    Ok(())
+}
+
+fn reclaim(ctx: Context<CancelOrReclaimCampaign>) -> Result<()> {
+    let now = Clock::get()?.unix_timestamp;
+    let campaign = &ctx.accounts.campaign;
+    require!(
+        campaign.status != CampaignStatus::Reclaimed,
+        MarketplaceError::CampaignNotActive
+    );
+    require!(
+        now > campaign.expires_at,
+        MarketplaceError::CampaignNotExpired
+    );
+
+    let amount_atomic = campaign.remaining_budget_atomic;
+    let sponsor = campaign.sponsor;
+    let campaign_id = campaign.campaign_id.clone();
+    let campaign_bump = [campaign.bump];
+    let signer_seeds: &[&[u8]] = &[
+        b"campaign",
+        sponsor.as_ref(),
+        campaign_id.as_bytes(),
+        &campaign_bump,
+    ];
+
+    if amount_atomic > 0 {
         token::transfer_checked(
             CpiContext::new_with_signer(
                 ctx.accounts.token_program.key(),
                 TransferChecked {
                     from: ctx.accounts.campaign_vault.to_account_info(),
                     mint: ctx.accounts.mint.to_account_info(),
-                    to: ctx.accounts.contributor_token_account.to_account_info(),
+                    to: ctx.accounts.sponsor_token_account.to_account_info(),
                     authority: ctx.accounts.campaign.to_account_info(),
                 },
                 &[signer_seeds],
             ),
-            contributor_amount_atomic,
+            amount_atomic,
             ctx.accounts.mint.decimals,
         )?;
-
-        if fee_atomic > 0 {
-            token::transfer_checked(
-                CpiContext::new_with_signer(
-                    ctx.accounts.token_program.key(),
-                    TransferChecked {
-                        from: ctx.accounts.campaign_vault.to_account_info(),
-                        mint: ctx.accounts.mint.to_account_info(),
-                        to: ctx.accounts.treasury_token_account.to_account_info(),
-                        authority: ctx.accounts.campaign.to_account_info(),
-                    },
-                    &[signer_seeds],
-                ),
-                fee_atomic,
-                ctx.accounts.mint.decimals,
-            )?;
-        }
-
-        let campaign = &mut ctx.accounts.campaign;
-        campaign.remaining_budget_atomic = campaign
-            .remaining_budget_atomic
-            .checked_sub(amount_atomic)
-            .ok_or(MarketplaceError::ArithmeticOverflow)?;
-
-        let reward_claim = &mut ctx.accounts.reward_claim;
-        reward_claim.quote_id = quote_id.clone();
-        reward_claim.contributor = ctx.accounts.contributor.key();
-        reward_claim.amount_atomic = amount_atomic;
-        reward_claim.settled_at = now;
-        reward_claim.bump = ctx.bumps.reward_claim;
-
-        emit!(RewardSettled {
-            quote_id,
-            campaign_id,
-            contributor: ctx.accounts.contributor.key(),
-            amount_atomic,
-            contributor_amount_atomic,
-            fee_atomic,
-        });
-        Ok(())
     }
 
-    pub fn cancel_or_reclaim_campaign(ctx: Context<CancelOrReclaimCampaign>) -> Result<()> {
-        let now = Clock::get()?.unix_timestamp;
-        let campaign = &ctx.accounts.campaign;
-        require!(
-            campaign.status == CampaignStatus::Active,
-            MarketplaceError::CampaignNotActive
-        );
-        require!(
-            now > campaign.expires_at,
-            MarketplaceError::CampaignNotExpired
-        );
-
-        let amount_atomic = campaign.remaining_budget_atomic;
-        let sponsor = campaign.sponsor;
-        let campaign_id = campaign.campaign_id.clone();
-        let campaign_bump = [campaign.bump];
-        let signer_seeds: &[&[u8]] = &[
-            b"campaign",
-            sponsor.as_ref(),
-            campaign_id.as_bytes(),
-            &campaign_bump,
-        ];
-
-        if amount_atomic > 0 {
-            token::transfer_checked(
-                CpiContext::new_with_signer(
-                    ctx.accounts.token_program.key(),
-                    TransferChecked {
-                        from: ctx.accounts.campaign_vault.to_account_info(),
-                        mint: ctx.accounts.mint.to_account_info(),
-                        to: ctx.accounts.sponsor_token_account.to_account_info(),
-                        authority: ctx.accounts.campaign.to_account_info(),
-                    },
-                    &[signer_seeds],
-                ),
-                amount_atomic,
-                ctx.accounts.mint.decimals,
-            )?;
-        }
-
-        let campaign = &mut ctx.accounts.campaign;
-        campaign.remaining_budget_atomic = 0;
-        campaign.status = CampaignStatus::Reclaimed;
-        Ok(())
-    }
+    let campaign = &mut ctx.accounts.campaign;
+    campaign.remaining_budget_atomic = 0;
+    campaign.status = CampaignStatus::Reclaimed;
+    Ok(())
 }
 
 #[derive(Accounts)]
@@ -404,6 +518,17 @@ pub struct SettleReward<'info> {
 }
 
 #[derive(Accounts)]
+pub struct SettleDeviceReward<'info> {
+    pub reward: SettleReward<'info>,
+    #[account(
+        seeds = [b"device", device.device_id.as_ref()],
+        bump = device.bump,
+        seeds::program = qvet_device_registry::ID
+    )]
+    pub device: Box<Account<'info, RegistryDevice>>,
+}
+
+#[derive(Accounts)]
 pub struct CancelOrReclaimCampaign<'info> {
     #[account(
         seeds = [b"marketplace_config"],
@@ -484,6 +609,32 @@ impl RewardClaim {
 pub enum CampaignStatus {
     Active,
     Reclaimed,
+    DeviceRequired,
+}
+
+impl CampaignStatus {
+    fn supports_settlement(self, device: bool) -> bool {
+        matches!(
+            (self, device),
+            (Self::Active, false) | (Self::DeviceRequired, true)
+        )
+    }
+}
+
+#[event]
+pub struct DeviceContributionSettled {
+    pub claim: Pubkey,
+    pub device: Pubkey,
+    pub epoch: u32,
+    pub admission_digest: [u8; 32],
+}
+
+#[derive(AnchorSerialize, AnchorDeserialize)]
+pub struct DeviceRewardEvidence {
+    pub epoch: u32,
+    pub configuration: [u8; 32],
+    pub device_key: Pubkey,
+    pub admission_digest: [u8; 32],
 }
 
 #[event]
@@ -548,6 +699,22 @@ pub enum MarketplaceError {
     AuthorityOverlap,
     #[msg("Reward token accounts must be distinct")]
     AliasedTokenAccount,
+    #[msg("Legacy settlement requires a legacy campaign")]
+    LegacyCampaignRequired,
+    #[msg("Device settlement requires a device-required campaign")]
+    DeviceCampaignRequired,
+    #[msg("Device has been revoked")]
+    DeviceRevoked,
+    #[msg("Device key epoch has changed")]
+    DeviceEpochMismatch,
+    #[msg("Device configuration does not match the admission")]
+    DeviceConfigurationMismatch,
+    #[msg("Device signing key does not match the admission")]
+    DeviceKeyMismatch,
+    #[msg("Device settlement requires an admission commitment")]
+    MissingAdmissionDigest,
+    #[msg("The device signing key cannot be the payout beneficiary")]
+    DeviceRecipientOverlap,
 }
 
 fn validate_identifier(value: &str) -> Result<()> {
@@ -577,6 +744,25 @@ fn calculate_fee_atomic(amount_atomic: u64, fee_bps: u16) -> Result<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn immutable_campaign_mode_rejects_fallback_and_preserves_wire_values() {
+        assert!(CampaignStatus::Active.supports_settlement(false));
+        assert!(!CampaignStatus::Active.supports_settlement(true));
+        assert!(!CampaignStatus::DeviceRequired.supports_settlement(false));
+        assert!(CampaignStatus::DeviceRequired.supports_settlement(true));
+        assert!(!CampaignStatus::Reclaimed.supports_settlement(true));
+        assert!(!CampaignStatus::Reclaimed.supports_settlement(false));
+        for (status, expected) in [
+            (CampaignStatus::Active, 0),
+            (CampaignStatus::Reclaimed, 1),
+            (CampaignStatus::DeviceRequired, 2),
+        ] {
+            let mut bytes = Vec::new();
+            status.serialize(&mut bytes).unwrap();
+            assert_eq!(bytes, [expected]);
+        }
+    }
 
     #[test]
     fn fee_rounds_down_without_overflow() {

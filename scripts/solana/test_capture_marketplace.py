@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 import time
 from pathlib import Path
 
@@ -49,6 +50,7 @@ def prepare(
     *,
     recipient: str | None = None,
     verified: bool = True,
+    registered: tuple[str, Keypair] | None = None,
 ) -> dict[str, str]:
     now = time.time_ns()
     start = now - (12 * 60 * 60 * 1_000_000_000 if verified else 10_000_000_000)
@@ -57,6 +59,8 @@ def prepare(
     sponsor_tenant = "local-validator-sponsor" if verified else tenant
     calibration = CaptureCalibration("synthetic-aligned-fixture/1", RADAR_SENSOR_ID)
     signing_key = Keypair() if verified else None
+    if registered is not None:
+        device, signing_key = registered
     recipient = recipient or str(Keypair().pubkey())
     settings = ApiSettings(
         enterprise_database_path=root / "enterprise.sqlite3",
@@ -478,7 +482,14 @@ if __name__ == "__main__":
     parser.add_argument("max_bounty_atomic", type=int)
     parser.add_argument("--recipient")
     parser.add_argument("--qualify-refresh")
+    parser.add_argument("--registered-fixture")
     options = parser.parse_args()
+    registered = None
+    if options.registered_fixture is not None:
+        seed = bytes.fromhex(sys.stdin.read(65))
+        if len(seed) != 32:
+            raise ValueError("isolated fixture signing seed must be 32 bytes")
+        registered = (options.registered_fixture, Keypair.from_seed(seed))
     print(
         json.dumps(
             qualify_refresh(options.state_directory, options.qualify_refresh)
@@ -489,6 +500,7 @@ if __name__ == "__main__":
                 options.budget_atomic,
                 options.max_bounty_atomic,
                 recipient=options.recipient,
+                registered=registered,
             ),
             sort_keys=True,
         )

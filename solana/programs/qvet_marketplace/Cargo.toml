@@ -14,7 +14,7 @@ cpi = ["no-entrypoint"]
 no-entrypoint = []
 no-idl = []
 no-log-ix-name = []
-idl-build = ["anchor-lang/idl-build", "anchor-spl/idl-build"]
+idl-build = ["anchor-lang/idl-build", "anchor-spl/idl-build", "qvet_device_registry/idl-build"]
 anchor-debug = []
 custom-heap = []
 custom-panic = []
@@ -22,3 +22,4 @@ custom-panic = []
 [dependencies]
 anchor-lang = "1.2.0"
 anchor-spl = { version = "1.2.0", features = ["associated_token", "token"] }
+qvet_device_registry = { path = "../qvet_device_registry", features = ["no-entrypoint"] }

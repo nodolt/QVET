@@ -21,6 +21,7 @@ from qvet_autonomy.contracts._validation import (
     require_non_negative,
     require_positive_atomic,
 )
+from qvet_autonomy.contracts.device_admission import DeviceAdmission
 from qvet_autonomy.contracts.mission import MappingMissionV1
 from qvet_autonomy.contracts.reward_quote import RewardQuoteV1
 from qvet_autonomy.contracts.settlement_receipt import SettlementReceiptV1
@@ -36,7 +37,7 @@ from qvet_autonomy.rewards.capture_value import (
 from qvet_autonomy.rewards.quoter import QUOTE_LIFETIME_NS
 from qvet_autonomy.rewards.settlement import create_mock_settlement_receipt
 
-WORKFLOW_SCHEMA_VERSION = 3
+WORKFLOW_SCHEMA_VERSION = 4
 _PENDING_SETTLEMENT_STATUSES = ("SUBMITTED", "CONFIRMED")
 
 
@@ -109,6 +110,7 @@ class SettlementAttempt:
     last_reconcile_error: str | None
     lease_owner: str | None
     lease_expires_at_ns: int | None
+    device_admission: DeviceAdmission | None = None
 
     def to_dict(self) -> dict[str, JsonValue]:
         return {
@@ -908,6 +910,7 @@ class AutonomyWorkflowStore:
         treasury_token_account: str,
         mint: str,
         submitted_at_ns: int,
+        device_admission: DeviceAdmission | None = None,
     ) -> SettlementAttemptResult:
         for value, name in (
             (reward_quote_id, "reward_quote_id"),
@@ -949,6 +952,7 @@ class AutonomyWorkflowStore:
                     treasury_token_account,
                     mint,
                     submitted_at_ns,
+                    device_admission,
                 )
                 actual = (
                     attempt.settlement_id,
@@ -964,6 +968,7 @@ class AutonomyWorkflowStore:
                     attempt.treasury_token_account,
                     attempt.mint,
                     attempt.submitted_at_ns,
+                    attempt.device_admission,
                 )
                 if actual != expected:
                     raise ValueError(
@@ -1004,6 +1009,33 @@ class AutonomyWorkflowStore:
                 quote=quote,
                 event_time_ns=submitted_at_ns,
             )
+            if device_admission is not None:
+                a = device_admission
+                grant = self._connection.execute(
+                    "SELECT tenant_id FROM verified_capture_rewards WHERE reward_quote_id = ?",
+                    (reward_quote_id,),
+                ).fetchone()
+                if (
+                    evidence is None
+                    or grant is None
+                    or a.tenant != grant["tenant_id"]
+                    or a.marketplace_program != program_address
+                    or a.campaign != campaign_address
+                    or a.campaign_id != mission.campaign_id
+                    or a.claim != claim_address
+                    or a.quote_id != reward_quote_id
+                    or a.mission_id != quote.mission_id
+                    or a.recipient != recipient
+                    or a.device_key == recipient
+                    or a.mint != mint
+                    or a.amount_atomic != quote.amount_atomic
+                    or a.expires_at_unix != quote.expires_at_ns // 1_000_000_000
+                    or a.manifest_sha256 != evidence["capture_manifest_sha256"]
+                    or a.dataset_sha256 != evidence["dataset_sha256"]
+                ):
+                    raise ValueError(
+                        "device admission does not bind the verified reward intent"
+                    )
             pending_atomic = self._pending_settlement_budget(mission.campaign_id)
             available_atomic = (
                 int(campaign["budget_atomic"])
@@ -1020,8 +1052,8 @@ class AutonomyWorkflowStore:
                     program_address, marketplace_config_address,
                     campaign_address, campaign_vault_address, claim_address,
                     recipient, contributor_token_account, treasury_token_account,
-                    mint, status, submitted_at_ns
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'SUBMITTED', ?)
+                    mint, status, submitted_at_ns, device_admission_json
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'SUBMITTED', ?, ?)
                 """,
                 (
                     settlement_id,
@@ -1038,6 +1070,9 @@ class AutonomyWorkflowStore:
                     treasury_token_account,
                     mint,
                     submitted_at_ns,
+                    device_admission.canonical()
+                    if device_admission is not None
+                    else None,
                 ),
             )
             attempt = self._settlement_attempt(idempotency_key)
@@ -1715,6 +1750,22 @@ class AutonomyWorkflowStore:
                 version = self._connection.execute(
                     "SELECT schema_version FROM workflow_metadata WHERE singleton = 1"
                 ).fetchone()
+            if version is not None and int(version["schema_version"]) == 3:
+                if not self._connection.in_transaction:
+                    self._connection.execute("BEGIN IMMEDIATE")
+                    version = self._connection.execute(
+                        "SELECT schema_version FROM workflow_metadata WHERE singleton = 1"
+                    ).fetchone()
+                if version is not None and int(version["schema_version"]) == 3:
+                    self._connection.execute(
+                        "ALTER TABLE settlement_attempts ADD COLUMN device_admission_json TEXT"
+                    )
+                    self._connection.execute(
+                        "UPDATE workflow_metadata SET schema_version = 4 WHERE singleton = 1"
+                    )
+                version = self._connection.execute(
+                    "SELECT schema_version FROM workflow_metadata WHERE singleton = 1"
+                ).fetchone()
             if (
                 version is None
                 or int(version["schema_version"]) != WORKFLOW_SCHEMA_VERSION
@@ -1889,6 +1940,11 @@ def _json_object(payload: str, name: str) -> dict[str, object]:
 
 def _settlement_attempt(row: sqlite3.Row) -> SettlementAttempt:
     return SettlementAttempt(
+        device_admission=(
+            None
+            if row["device_admission_json"] is None
+            else DeviceAdmission.model_validate_json(row["device_admission_json"])
+        ),
         settlement_id=str(row["settlement_id"]),
         reward_quote_id=str(row["reward_quote_id"]),
         idempotency_key=str(row["idempotency_key"]),

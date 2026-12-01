@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash, randomBytes } from "node:crypto";
 import {
   spawn,
   spawnSync,
@@ -55,6 +56,7 @@ import {
 } from "../../lib/solana/marketplace/constants.ts";
 import {
   dispatchMarketplaceSettlement,
+  prepareDeviceMarketplaceSettlement,
   prepareMarketplaceSettlement,
 } from "../../lib/solana/marketplace/live-client.ts";
 import { decodeCampaign } from "../../lib/solana/marketplace/campaign-account.ts";
@@ -83,6 +85,7 @@ const MEMO_PROGRAM_ADDRESS = address(
   "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr",
 );
 const addressEncoder = getAddressEncoder();
+const DEVICE_REGISTRY = address("Feiwg3cZwtX7kWznaonNdSwqYokuze3cnN6ZotEb957N");
 
 type LocalInstruction = Instruction & InstructionWithSigners;
 type LocalRpc = ReturnType<typeof createLocalRpc>;
@@ -100,11 +103,16 @@ function createLocalRpc() {
 
 async function main(): Promise<void> {
   const { values } = parseArgs({
-    options: { "evidence-dir": { type: "string" } },
+    options: {
+      "evidence-dir": { type: "string" },
+      "device-proof": { type: "boolean" },
+    },
   });
+  const deviceProof = values["device-proof"] === true;
   const started = performance.now();
   const paths = resolveValidatorPaths();
   buildMarketplaceProgram(paths);
+  if (deviceProof) buildMarketplaceProgram(paths, "qvet_device_registry");
   const built = performance.now();
   await assertRpcPortAvailable();
   const ledgerPath = USE_WSL
@@ -121,6 +129,9 @@ async function main(): Promise<void> {
     paths.sbfProgram,
     paths.solanaTestValidator,
     upgradeAuthority.address,
+    deviceProof
+      ? `${paths.sbfOutputDirectory}/qvet_device_registry.so`
+      : undefined,
   );
   let validatorOutput = "";
   validator.stdout.on("data", (chunk: Buffer) => {
@@ -136,7 +147,11 @@ async function main(): Promise<void> {
       path.join(tmpdir(), "qvet-marketplace-capture-"),
     );
     try {
-      const result = await runMarketplaceFlow(stateDirectory, upgradeAuthority);
+      const result = await runMarketplaceFlow(
+        stateDirectory,
+        upgradeAuthority,
+        deviceProof,
+      );
       const evidence = JSON.stringify(
         {
           ...result,
@@ -152,6 +167,38 @@ async function main(): Promise<void> {
         evidence + "\n",
         { flag: "wx" },
       );
+      if (deviceProof) {
+        if (values["evidence-dir"]) {
+          const output = path.resolve(values["evidence-dir"]);
+          const scratch = path.resolve(".tmp") + path.sep;
+          assert.ok(
+            output.startsWith(scratch),
+            "Device evidence must stay in ignored scratch",
+          );
+          mkdirSync(output);
+          for (const name of [
+            "signed-capture-evidence.json",
+            "restricted-capture-dataset.json",
+            "local-validator-evidence.json",
+          ]) {
+            copyFileSync(
+              path.join(stateDirectory, name),
+              path.join(output, name),
+              constants.COPYFILE_EXCL,
+            );
+          }
+        }
+        const checked = runPython("scripts.verify_capture_value", [
+          stateDirectory,
+          "--dataset",
+          path.join(stateDirectory, "restricted-capture-dataset.json"),
+        ]);
+        assert.equal(checked.dataset, "bytes_verified");
+        assert.equal(checked.settlement, "archived_local_receipt_linked");
+        assert.equal(checked.device_intent, "signed_transaction_bound");
+        console.log(evidence);
+        return;
+      }
       const authorizedProof = runPython("scripts.verify_capture_value", [
         stateDirectory,
         "--dataset",
@@ -295,7 +342,10 @@ function runToolText(
   return result.stdout.trim();
 }
 
-function buildMarketplaceProgram(paths: ValidatorPaths): void {
+function buildMarketplaceProgram(
+  paths: ValidatorPaths,
+  program: "qvet_marketplace" | "qvet_device_registry" = "qvet_marketplace",
+): void {
   if (USE_WSL)
     runToolText("mkdir", [
       "-p",
@@ -314,7 +364,7 @@ function buildMarketplaceProgram(paths: ValidatorPaths): void {
       "cargo",
       "build-sbf",
       "--manifest-path",
-      `${paths.repository}/solana/programs/qvet_marketplace/Cargo.toml`,
+      `${paths.repository}/solana/programs/${program}/Cargo.toml`,
       "--sbf-out-dir",
       paths.sbfOutputDirectory,
       ...(process.env.QVET_SBF_BOOTSTRAP === "1"
@@ -334,6 +384,7 @@ function startValidator(
   sbfProgram: string,
   solanaTestValidator: string,
   upgradeAuthority: Address,
+  registryProgram?: string,
 ): ChildProcessWithoutNullStreams {
   const [command, args] = commandFor(solanaTestValidator, [
     "--ledger",
@@ -346,6 +397,14 @@ function startValidator(
     QVET_MARKETPLACE_PROGRAM_ADDRESS,
     sbfProgram,
     upgradeAuthority,
+    ...(registryProgram
+      ? [
+          "--upgradeable-program",
+          DEVICE_REGISTRY,
+          registryProgram,
+          upgradeAuthority,
+        ]
+      : []),
   ]);
   return spawn(command, args, { stdio: "pipe", windowsHide: true });
 }
@@ -424,7 +483,8 @@ async function stopValidator(
 async function runMarketplaceFlow(
   stateDirectory: string,
   upgradeAuthority: KeyPairSigner,
-): Promise<Record<string, string>> {
+  deviceProof = false,
+): Promise<Record<string, unknown>> {
   const rpc = createLocalRpc();
   const sponsor = await generateKeyPairSigner(false);
   const settlementAuthority = await generateKeyPairSigner(false);
@@ -554,6 +614,18 @@ async function runMarketplaceFlow(
     mint: mint.address,
     sponsorTokenAccount,
   };
+  if (deviceProof)
+    return runDeviceBoundFlow({
+      stateDirectory,
+      rpc,
+      sponsor,
+      upgradeAuthority,
+      settlementAuthority,
+      market: campaignTerms,
+      contributor: contributor.address,
+      contributorTokenAccount,
+      treasuryTokenAccount,
+    });
   const [reclaimCampaign] = await findCampaignPda({
     sponsor: sponsor.address,
     campaignId: RECLAIM_CAMPAIGN_ID,
@@ -932,10 +1004,22 @@ async function runMarketplaceFlow(
     await tokenBalance(rpc, treasuryTokenAccount),
     expectedFeeAtomic + refreshFee + CORRIDOR_PRICE_ATOMIC * BigInt(2),
   );
+  assertIsSignature(settlement.signature);
+  const legacyTx = await rpc
+    .getTransaction(settlement.signature, {
+      commitment: "finalized",
+      encoding: "base64",
+      maxSupportedTransactionVersion: 0,
+    })
+    .send();
+  assert.ok(legacyTx?.meta);
 
   return {
     execution_mode: "local-validator",
     source: "synthetic-mcap",
+    settlement_compute_units: Number(legacyTx.meta.computeUnitsConsumed),
+    settlement_wire_bytes: Buffer.from(legacyTx.transaction[0], "base64")
+      .length,
     capture_session_id,
     dataset_sha256,
     capture_manifest_sha256,
@@ -1077,6 +1161,310 @@ async function runCorridorSale(input: {
   };
 }
 
+async function runDeviceBoundFlow(input: {
+  stateDirectory: string;
+  rpc: LocalRpc;
+  sponsor: KeyPairSigner;
+  upgradeAuthority: KeyPairSigner;
+  settlementAuthority: KeyPairSigner;
+  market: Parameters<typeof createCampaignInstruction>[0];
+  contributor: Address;
+  contributorTokenAccount: Address;
+  treasuryTokenAccount: Address;
+}): Promise<Record<string, unknown>> {
+  const {
+    rpc,
+    sponsor,
+    upgradeAuthority,
+    settlementAuthority,
+    market,
+    contributor,
+  } = input;
+  const config = createHash("sha256")
+    .update("qvet-mobile-normal:radar-20hz:gnss-10hz:imu-100hz:health-1hz")
+    .digest();
+  const identity = randomBytes(32);
+  const deviceSigner = await generateKeyPairSigner(true);
+  const nextSigner = await generateKeyPairSigner(false);
+  const issuer = await generateKeyPairSigner(false);
+  const [registry] = await getProgramDerivedAddress({
+    programAddress: DEVICE_REGISTRY,
+    seeds: ["registry"],
+  });
+  const [device] = await getProgramDerivedAddress({
+    programAddress: DEVICE_REGISTRY,
+    seeds: ["device", identity],
+  });
+  const [registryProgramData] = await getProgramDerivedAddress({
+    programAddress: UPGRADEABLE_LOADER,
+    seeds: [addressEncoder.encode(DEVICE_REGISTRY)],
+  });
+  const read = (key: Address) => ({ address: key, role: AccountRole.READONLY });
+  const write = (key: Address) => ({
+    address: key,
+    role: AccountRole.WRITABLE,
+  });
+  async function registryIx(
+    name: string,
+    accounts: NonNullable<LocalInstruction["accounts"]>,
+    args: Uint8Array = new Uint8Array(),
+  ): Promise<LocalInstruction> {
+    return {
+      programAddress: DEVICE_REGISTRY,
+      accounts,
+      data: Buffer.concat([await discriminator(name), args]),
+    };
+  }
+  await sendInstructions(rpc, sponsor, [
+    await createCampaignInstruction({ ...market, deviceRequired: true }),
+    await registryIx("initialize_registry", [
+      write(registry),
+      signerMeta(sponsor),
+      readonlySignerMeta(issuer),
+      read(SYSTEM_PROGRAM_ADDRESS),
+      read(DEVICE_REGISTRY),
+      read(registryProgramData),
+      readonlySignerMeta(upgradeAuthority),
+    ]),
+  ]);
+  await sendInstructions(rpc, sponsor, [
+    await registryIx(
+      "register_device",
+      [
+        read(registry),
+        readonlySignerMeta(issuer),
+        signerMeta(sponsor),
+        write(device),
+        readonlySignerMeta(deviceSigner),
+        read(SYSTEM_PROGRAM_ADDRESS),
+      ],
+      Buffer.concat([identity, config]),
+    ),
+  ]);
+  let registration = await rpc
+    .getAccountInfo(device, { commitment: "finalized", encoding: "base64" })
+    .send();
+  for (let i = 0; registration.value === null && i < 160; i++) {
+    await delay(250);
+    registration = await rpc
+      .getAccountInfo(device, { commitment: "finalized", encoding: "base64" })
+      .send();
+  }
+  assert.equal(registration.value?.owner, DEVICE_REGISTRY);
+  const genesis = await rpc.getGenesisHash().send();
+  const seed = (
+    await crypto.subtle.exportKey("jwk", deviceSigner.keyPair.privateKey)
+  ).d;
+  assert.equal(typeof seed, "string");
+  const proof = runPython(
+    "scripts.solana.test_capture_marketplace",
+    [
+      input.stateDirectory,
+      CAMPAIGN_ID,
+      CAMPAIGN_BUDGET_ATOMIC.toString(),
+      MAX_BOUNTY_ATOMIC.toString(),
+      "--recipient",
+      contributor,
+      "--registered-fixture",
+      `sr-${identity.toString("hex")}`,
+    ],
+    Buffer.from(seed ?? "", "base64url").toString("hex"),
+  );
+  assert.equal(proof.source, "synthetic-mcap");
+  const quoteId = requiredText(proof, "reward_quote_id");
+  const amount = BigInt(requiredText(proof, "reward_amount_atomic"));
+  const expiry = BigInt(requiredText(proof, "reward_expires_at_unix"));
+  const terms = {
+    signer: settlementAuthority,
+    sponsor: sponsor.address,
+    campaignId: CAMPAIGN_ID,
+    mint: market.mint,
+    contributor,
+    contributorTokenAccount: input.contributorTokenAccount,
+    treasuryTokenAccount: input.treasuryTokenAccount,
+    quoteId,
+    amountAtomic: amount,
+    expiresAtUnixSeconds: expiry,
+  };
+  const legacy = await prepareMarketplaceSettlement(terms);
+  const reconcile = {
+    workflowDatabase: path.join(input.stateDirectory, "workflow.sqlite3"),
+    quoteId,
+    marketplaceConfig: market.marketplaceConfig,
+    campaign: market.campaign,
+    campaignVault: market.campaignVault,
+    claim: legacy.claimPda,
+    recipient: contributor,
+    contributorTokenAccount: input.contributorTokenAccount,
+    treasuryTokenAccount: input.treasuryTokenAccount,
+    mint: market.mint,
+    deviceAccount: device,
+    expectedGenesis: genesis,
+  };
+  const reserved = runDurableReconciliation(reconcile);
+  assert.equal(reserved.status, "RESERVED");
+  const evidence = {
+    device,
+    epoch: 1,
+    deviceKey: deviceSigner.address,
+    configuration: config.toString("hex"),
+    admissionSha256: requiredText(reserved, "admission_sha256"),
+  };
+  const prepared = await prepareDeviceMarketplaceSettlement(terms, evidence);
+  assert.equal(legacy.claimPda, prepared.claimPda);
+  await assert.rejects(
+    sendInstructions(rpc, settlementAuthority, [legacy.instruction]),
+    /LegacyCampaignRequired/u,
+  );
+  for (const [modification, expected] of [
+    [{ device: market.mint }, /AccountOwnedByWrongProgram/u],
+    [{ configuration: "99".repeat(32) }, /DeviceConfigurationMismatch/u],
+    [{ deviceKey: nextSigner.address }, /DeviceKeyMismatch/u],
+    [{ epoch: 2 }, /DeviceEpochMismatch/u],
+  ] as const) {
+    const rejected = await prepareDeviceMarketplaceSettlement(terms, {
+      ...evidence,
+      ...modification,
+    });
+    await assert.rejects(
+      sendInstructions(rpc, settlementAuthority, [rejected.instruction]),
+      expected,
+    );
+  }
+  const wrongBeneficiary = await prepareDeviceMarketplaceSettlement(
+    { ...terms, contributor: sponsor.address },
+    evidence,
+  );
+  await assert.rejects(
+    sendInstructions(rpc, settlementAuthority, [wrongBeneficiary.instruction]),
+    /ConstraintTokenOwner/u,
+  );
+  const overCap = await prepareDeviceMarketplaceSettlement(
+    { ...terms, amountAtomic: MAX_BOUNTY_ATOMIC + BigInt(1) },
+    evidence,
+  );
+  await assert.rejects(
+    sendInstructions(rpc, settlementAuthority, [overCap.instruction]),
+    /BountyCapExceeded/u,
+  );
+  assert.equal(
+    await tokenBalance(rpc, market.campaignVault),
+    CAMPAIGN_BUDGET_ATOMIC,
+  );
+  const settlement = await dispatchMarketplaceSettlement(prepared, RPC_URL);
+  await assert.rejects(
+    sendInstructions(rpc, settlementAuthority, [prepared.instruction]),
+    /already in use/u,
+  );
+  const epoch = Buffer.alloc(4);
+  epoch.writeUInt32LE(1);
+  const rotation = await sendInstructions(rpc, sponsor, [
+    await registryIx(
+      "rotate_device",
+      [
+        read(registry),
+        readonlySignerMeta(issuer),
+        write(device),
+        readonlySignerMeta(deviceSigner),
+        readonlySignerMeta(nextSigner),
+      ],
+      Buffer.concat([epoch, config]),
+    ),
+  ]);
+  const stale = await prepareDeviceMarketplaceSettlement(
+    { ...terms, quoteId: "stale-epoch-probe" },
+    evidence,
+  );
+  await assert.rejects(
+    sendInstructions(rpc, settlementAuthority, [stale.instruction]),
+    /DeviceEpochMismatch/u,
+  );
+  epoch.writeUInt32LE(2);
+  const revocation = await sendInstructions(rpc, sponsor, [
+    await registryIx(
+      "revoke_device",
+      [read(registry), readonlySignerMeta(issuer), write(device)],
+      epoch,
+    ),
+  ]);
+  const revoked = await prepareDeviceMarketplaceSettlement(
+    { ...terms, quoteId: "revoked-device-probe" },
+    {
+      ...evidence,
+      epoch: 2,
+      deviceKey: nextSigner.address,
+    },
+  );
+  await assert.rejects(
+    sendInstructions(rpc, settlementAuthority, [revoked.instruction]),
+    /DeviceRevoked/u,
+  );
+  const fee = (amount * BigInt(FEE_BPS)) / BigInt(10_000);
+  const remaining = CAMPAIGN_BUDGET_ATOMIC - amount;
+  assert.equal(await tokenBalance(rpc, market.campaignVault), remaining);
+  assert.equal(
+    await tokenBalance(rpc, input.contributorTokenAccount),
+    amount - fee,
+  );
+  assert.equal(await tokenBalance(rpc, input.treasuryTokenAccount), fee);
+  assert.equal(await campaignRemainingBudget(rpc, market.campaign), remaining);
+  const historical = runDurableReconciliation({
+    ...reconcile,
+    signature: settlement.signature,
+  });
+  assert.equal(historical.status, "FINALIZED");
+  assert.equal(historical.recovered_after_submission, true);
+  assertIsSignature(settlement.signature);
+  const tx = await rpc
+    .getTransaction(settlement.signature, {
+      commitment: "finalized",
+      encoding: "base64",
+      maxSupportedTransactionVersion: 0,
+    })
+    .send();
+  assert.ok(tx?.meta);
+  return {
+    execution_mode: "local-validator",
+    reconciliation_status: historical.status,
+    program: QVET_MARKETPLACE_PROGRAM_ADDRESS,
+    campaign_address: market.campaign,
+    campaign_id: CAMPAIGN_ID,
+    claim_address: prepared.claimPda,
+    recipient: contributor,
+    transaction_signature: settlement.signature,
+    capture_session_id: proof.capture_session_id,
+    dataset_sha256: proof.dataset_sha256,
+    capture_manifest_sha256: proof.capture_manifest_sha256,
+    reward_quote_id: quoteId,
+    treasury_fee_bps: FEE_BPS,
+    treasury_fee_atomic: Number(fee),
+    contributor_payout_atomic: Number(amount - fee),
+    remaining_budget_atomic: Number(remaining),
+    campaign_budget_atomic: Number(CAMPAIGN_BUDGET_ATOMIC),
+    admission: reserved.admission,
+    admission_sha256: evidence.admissionSha256,
+    registry_rotation: rotation,
+    registry_revocation: revocation,
+    historical,
+    device_rent_lamports: Number(
+      await rpc.getMinimumBalanceForRentExemption(BigInt(118)).send(),
+    ),
+    claim_rent_lamports: Number(
+      await rpc.getMinimumBalanceForRentExemption(BigInt(93)).send(),
+    ),
+    settlement_compute_units: Number(tx.meta.computeUnitsConsumed),
+    settlement_wire_bytes: Buffer.from(tx.transaction[0], "base64").length,
+    signed_transaction_base64: tx.transaction[0],
+  };
+}
+
+function requiredText(record: Record<string, unknown>, key: string): string {
+  const value = record[key];
+  if (typeof value !== "string" || value.length === 0)
+    throw new Error(`Invalid fixture field: ${key}`);
+  return value;
+}
+
 function runDurableReconciliation(input: {
   readonly workflowDatabase: string;
   readonly quoteId: string;
@@ -1089,11 +1477,21 @@ function runDurableReconciliation(input: {
   readonly contributorTokenAccount: Address;
   readonly treasuryTokenAccount: Address;
   readonly mint: Address;
+  readonly deviceAccount?: Address;
+  readonly expectedGenesis?: string;
 }): Record<string, unknown> {
   return runPython("scripts.solana.test_marketplace_reconciliation", [
     "--rpc-url",
     RPC_URL,
     ...(input.signature ? ["--signature", input.signature] : []),
+    ...(input.deviceAccount && input.expectedGenesis
+      ? [
+          "--device-account",
+          input.deviceAccount,
+          "--expected-genesis",
+          input.expectedGenesis,
+        ]
+      : []),
     "--program",
     QVET_MARKETPLACE_PROGRAM_ADDRESS,
     "--marketplace-config",
@@ -1124,6 +1522,7 @@ function runDurableReconciliation(input: {
 function runPython(
   module: string,
   args: readonly string[],
+  input?: string,
 ): Record<string, unknown> {
   const venv = path.join(
     process.cwd(),
@@ -1137,8 +1536,10 @@ function runPython(
     cwd: process.cwd(),
     encoding: "utf8",
     stdio: "pipe",
+    input,
     windowsHide: true,
-    timeout: 120_000,
+    // Cold WSL imports from the shared worktree precede the reconciler's own RPC deadlines.
+    timeout: 240_000,
   });
   if (result.status !== 0) {
     const reason =
@@ -1273,13 +1674,19 @@ async function createCampaignInstruction(input: {
   readonly campaignId?: string;
   readonly budgetAtomic?: bigint;
   readonly durationSeconds?: number;
+  readonly deviceRequired?: boolean;
 }): Promise<LocalInstruction> {
   const budget = input.budgetAtomic ?? CAMPAIGN_BUDGET_ATOMIC;
   const campaignId = new TextEncoder().encode(input.campaignId ?? CAMPAIGN_ID);
   const data = new Uint8Array(8 + 4 + campaignId.length + 8 + 8 + 8);
   const view = new DataView(data.buffer);
   let offset = 0;
-  data.set(await discriminator("create_campaign"), offset);
+  data.set(
+    await discriminator(
+      input.deviceRequired ? "create_device_campaign" : "create_campaign",
+    ),
+    offset,
+  );
   offset += 8;
   view.setUint32(offset, campaignId.length, true);
   offset += 4;
