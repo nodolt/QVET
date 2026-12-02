@@ -48,7 +48,7 @@ cargo build-sbf --manifest-path solana/programs/qvet_device_registry/Cargo.toml 
 python -m scripts.solana.test_device_registry_local .tmp/device-registry/qvet_device_registry.so
 ```
 
-The registry proof does not submit a marketplace claim. Production eligibility requires the settlement authority to bind an admission snapshot to a specific tenant, destination wallet and claim in durable storage, then check fresh revocation status before authorizing new submissions. Preserve evidence of an already finalized payout without treating an old active snapshot as current authority. Any public bootstrap, governance and payout integration require independent custody and deployment approval.
+The standalone registry proof does not submit a marketplace claim. The combined [fusion and contribution workflow](FUSION_AND_CONTRIBUTION.md) adds a protected campaign mode and tests settlement with both programs on one isolated validator. Any public bootstrap, governance and payout integration require independent custody and deployment approval.
 
 ## Local model and update policy
 
