@@ -201,7 +201,16 @@ def ingest_boreas_session(
         source_attribution=BOREAS_ATTRIBUTION,
         source_url=BOREAS_SOURCE_URL,
     )
-    records.append(_TimedRecord(scan_from_ns, 0, "/qvet/device_config", config))
+    first_ns = (
+        min(
+            scan_from_ns,
+            *(pose.utc_ns for pose in poses if pose.utc_ns is not None),
+            *(sample.utc_ns for sample in imu_samples if sample.utc_ns is not None),
+        )
+        if (poses or imu_samples)
+        else scan_from_ns
+    )
+    records.append(_TimedRecord(first_ns, 0, "/qvet/device_config", config))
     for pose in poses:
         assert pose.utc_ns is not None
         records.append(_TimedRecord(pose.utc_ns, 1, "/qvet/gnss", pose))
@@ -228,9 +237,7 @@ def ingest_boreas_session(
             session_id=session_id,
             observation_id=f"boreas-radar-observation-{frame_seq:06d}",
             time_ns=timestamp_ns,
-            pose_ref=(
-                _nearest_pose_reference(poses, timestamp_ns) if poses else None
-            ),
+            pose_ref=(_nearest_pose_reference(poses, timestamp_ns) if poses else None),
             pose_confidence=0.95 if poses else 0.0,
             sensor_id=RADAR_SENSOR_ID,
             coordinate_frame="radar_sensor",
@@ -249,7 +256,9 @@ def ingest_boreas_session(
         )
     output = Path(output_path)
     with SessionWriter(output) as writer:
-        for record in sorted(records, key=lambda item: (item.timestamp_ns, item.priority)):
+        for record in sorted(
+            records, key=lambda item: (item.timestamp_ns, item.priority)
+        ):
             _write_record(writer, record)
     return BoreasIngestResult(
         output_path=output,
@@ -428,13 +437,15 @@ def _decode_grayscale_png(data: bytes) -> tuple[bytes, ...]:
         if crc_end > len(data):
             raise ValueError("Boreas radar PNG contains a truncated chunk")
         expected_crc = int.from_bytes(data[payload_end:crc_end], "big")
-        actual_crc = zlib.crc32(chunk_type + data[payload_start:payload_end]) & 0xFFFFFFFF
+        actual_crc = (
+            zlib.crc32(chunk_type + data[payload_start:payload_end]) & 0xFFFFFFFF
+        )
         if expected_crc != actual_crc:
             raise ValueError("Boreas radar PNG failed CRC validation")
         payload = data[payload_start:payload_end]
         if chunk_type == b"IHDR":
-            width, height, bit_depth, color_type, compression, filtering, interlace = struct.unpack(
-                ">IIBBBBB", payload
+            width, height, bit_depth, color_type, compression, filtering, interlace = (
+                struct.unpack(">IIBBBBB", payload)
             )
             if (bit_depth, color_type, compression, filtering, interlace) != (
                 8,
@@ -443,7 +454,9 @@ def _decode_grayscale_png(data: bytes) -> tuple[bytes, ...]:
                 0,
                 0,
             ):
-                raise ValueError("Boreas radar PNG must be non-interlaced 8-bit grayscale")
+                raise ValueError(
+                    "Boreas radar PNG must be non-interlaced 8-bit grayscale"
+                )
         elif chunk_type == b"IDAT":
             compressed.extend(payload)
         elif chunk_type == b"IEND":
@@ -519,7 +532,9 @@ def _timestamp_from_name(path: Path) -> int:
     try:
         timestamp_us = int(path.stem)
     except ValueError as exc:
-        raise ValueError(f"Boreas radar frame name must be a microsecond timestamp: {path.name}") from exc
+        raise ValueError(
+            f"Boreas radar frame name must be a microsecond timestamp: {path.name}"
+        ) from exc
     if timestamp_us < 0:
         raise ValueError("Boreas radar timestamp must be non-negative")
     return timestamp_us
@@ -575,9 +590,7 @@ def _canonical_float(value: float) -> float:
     return 0.0 if abs(value) < 1e-6 else value
 
 
-def _nearest_pose_reference(
-    poses: tuple[MobilePoseV1, ...], timestamp_ns: int
-) -> str:
+def _nearest_pose_reference(poses: tuple[MobilePoseV1, ...], timestamp_ns: int) -> str:
     pose = min(
         poses,
         key=lambda candidate: abs((candidate.utc_ns or timestamp_ns) - timestamp_ns),
@@ -595,4 +608,6 @@ def _write_record(writer: SessionWriter, record: _TimedRecord) -> None:
     elif isinstance(record.payload, RadarObservationRecord):
         writer.write_radar(record.payload, log_time_ns=record.timestamp_ns)
     else:
-        raise TypeError(f"unsupported Boreas record type: {type(record.payload).__name__}")
+        raise TypeError(
+            f"unsupported Boreas record type: {type(record.payload).__name__}"
+        )

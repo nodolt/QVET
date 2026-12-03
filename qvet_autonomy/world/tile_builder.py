@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from math import floor, hypot
 from pathlib import Path
 
 from jsonschema import Draft202012Validator
@@ -22,6 +23,7 @@ from qvet_autonomy.replay.channel_registry import load_schema_document
 from qvet_autonomy.replay.session_reader import SessionEvent, SessionReader
 
 PIPELINE_VERSION = "autonomy-world/0.3.0"
+RESEARCH_RADAR_SUPPORT = "RESEARCH_PLANAR_RADAR_SUPPORT"
 _IDENTITY_TRANSFORM = RigidTransform()
 
 
@@ -55,6 +57,10 @@ def build_world_tile_from_events(
     session_id = _required_string(config.payload, "session_id")
     sensor_config_hash = _required_string(config.payload, "sensor_config_hash")
     firmware_version = _required_string(config.payload, "firmware_version")
+    research = (
+        config.payload.get("source_dataset") is not None
+        and config.payload.get("capture_profile") == "RAW_BENCH"
+    )
     if chunk_ids is None:
         chunks = events_to_observation_chunks(
             events,
@@ -76,6 +82,7 @@ def build_world_tile_from_events(
         origin_lon = round(origin_lon, 6) or 0.0
         origin_alt = 0.0
     static_observations: list[StaticPointObservation] = []
+    supports: dict[tuple[int, int], list[int]] = {}
     for event in events:
         if event.topic != "/qvet/radar":
             continue
@@ -89,18 +96,30 @@ def build_world_tile_from_events(
             origin_alt,
         )
         radar_frame = _required_object(event.payload, "radar_frame")
+        visited: set[tuple[int, int]] = set()
+        transform = RigidTransform(pose_position_enu_m, pose.orientation_enu_xyzw)
         for point in _required_array(radar_frame, "points"):
             if not isinstance(point, dict):
                 raise TypeError("radar point must be a JSON object")
             radial_velocity = _optional_number(point, "radial_velocity_mps")
+            xyz = (
+                _required_number(point, "x_m"),
+                _required_number(point, "y_m"),
+                _required_number(point, "z_m"),
+            )
+            if research:
+                if 3.0 <= hypot(*xyz[:2]) <= 60.0:
+                    x, y, _ = transform.apply_point(
+                        device_to_vehicle.apply_point(
+                            radar_to_device.apply_point((xyz[0], xyz[1], 0.0))
+                        )
+                    )
+                    visited.add((floor(x / 1.5), floor(y / 1.5)))
+                continue
             if radial_velocity is None:
                 continue
             localized = localize_radar_point(
-                point_radar_m=(
-                    _required_number(point, "x_m"),
-                    _required_number(point, "y_m"),
-                    _required_number(point, "z_m"),
-                ),
+                point_radar_m=xyz,
                 radial_velocity_mps=radial_velocity,
                 confidence=_required_number(point, "confidence"),
                 pose=pose,
@@ -110,10 +129,32 @@ def build_world_tile_from_events(
             )
             if localized is not None:
                 static_observations.append(localized)
-    features = cluster_static_landmarks(
-        tuple(static_observations),
-        session_id=session_id,
-        chunk_ids=chunk_ids,
+        for cell in visited:
+            supports.setdefault(cell, []).append(event.log_time_ns)
+    features = (
+        tuple(
+            WorldFeatureV1(
+                feature_id=f"research-radar:{x}:{y}",
+                feature_type=RESEARCH_RADAR_SUPPORT,
+                coordinate_frame="local_enu",
+                geometry_xyz_m=(((x + 0.5) * 1.5, (y + 0.5) * 1.5, 0.0),),
+                first_seen_ns=times[0],
+                last_seen_ns=times[-1],
+                observation_count=len(times),
+                confidence=min(1.0, len(times) / 8),
+                status="PUBLISHED",
+                source_session_ids=(session_id,),
+                source_chunk_ids=chunk_ids,
+            )
+            for (x, y), times in sorted(supports.items())
+            if len(times) >= 3
+        )
+        if research
+        else cluster_static_landmarks(
+            tuple(static_observations),
+            session_id=session_id,
+            chunk_ids=chunk_ids,
+        )
     )
     observation_from_ns = events[0].log_time_ns
     observation_to_ns = events[-1].log_time_ns
@@ -130,7 +171,9 @@ def build_world_tile_from_events(
         latest_useful_observation_ns=observation_to_ns,
         confidence=_tile_confidence(features),
         source_count=1,
-        pipeline_version=PIPELINE_VERSION,
+        pipeline_version="autonomy-world/research-planar/1"
+        if research
+        else PIPELINE_VERSION,
         input_session_ids=(session_id,),
         input_chunk_ids=chunk_ids,
     )
