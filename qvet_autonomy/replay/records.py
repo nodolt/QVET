@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from math import isfinite
 from typing import ClassVar
@@ -134,6 +135,35 @@ class DeviceConfigV1(AutonomyContract):
     source_license: str | None = None
     source_attribution: str | None = None
     source_url: str | None = None
+
+    @classmethod
+    def from_dict(cls, payload: Mapping[str, object]) -> DeviceConfigV1:
+        cls.check_header(payload)
+
+        def text(key: str) -> str:
+            value = payload.get(key)
+            if not isinstance(value, str):
+                raise TypeError(f"device configuration requires a string {key}")
+            return value
+
+        def optional(key: str) -> str | None:
+            return None if payload.get(key) is None else text(key)
+
+        configured_at = payload.get("configured_at_ns")
+        if type(configured_at) is not int:
+            raise TypeError("configured_at_ns must be an integer")
+        return cls(
+            session_id=text("session_id"),
+            configured_at_ns=configured_at,
+            sensor_config_hash=text("sensor_config_hash"),
+            firmware_version=text("firmware_version"),
+            capture_profile=text("capture_profile"),
+            radar_frequency_band_ghz=text("radar_frequency_band_ghz"),
+            source_dataset=optional("source_dataset"),
+            source_license=optional("source_license"),
+            source_attribution=optional("source_attribution"),
+            source_url=optional("source_url"),
+        )
 
     def __post_init__(self) -> None:
         require_identifier(self.session_id, "session_id")

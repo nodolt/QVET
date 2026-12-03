@@ -14,13 +14,54 @@ from solders.keypair import Keypair
 from qvet_autonomy.api.app import create_app
 from qvet_autonomy.api.device_proof import SignedCapture, enrollment_message
 from qvet_autonomy.api.store import EnterpriseStore
+from qvet_autonomy.collection.field_capture import prepare_capture, queue_capture
 from qvet_autonomy.collection.spool import CaptureSpool
+from qvet_autonomy.replay.fixture import generate_deterministic_fixture
 
 from .test_device_capture import capture_body
 from .test_enterprise_api import _auth, _chunk, _settings
 
 
 class CaptureSpoolTests(unittest.TestCase):
+    def test_host_capture_external_signature_and_epoch_bound_queue(self) -> None:
+        key = Keypair()
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            path = root / "capture.mcap"
+            fixture = generate_deterministic_fixture(path, duration_s=2)
+            manifest = prepare_capture(
+                path,
+                root / "package",
+                tenant="fleet",
+                device="pod",
+                epoch=2,
+                boot="boot-one",
+                calibration_sha256="1" * 64,
+                clock_uncertainty_ns=5_000_000,
+            )
+            self.assertEqual(manifest.session_id, fixture.session_id)
+            self.assertEqual(manifest.key_epoch, 2)
+            signing_bytes = (root / "package" / "signing-message.bin").read_bytes()
+            self.assertEqual(signing_bytes, manifest.signing_bytes())
+            with CaptureSpool(root / "spool.db", byte_limit=2_000_000) as spool:
+                with self.assertRaises(PermissionError):
+                    queue_capture(
+                        root / "package",
+                        spool,
+                        str(Keypair().pubkey()),
+                        str(key.sign_message(signing_bytes)),
+                    )
+                self.assertEqual(spool.stats().queued_captures, 0)
+                self.assertTrue(
+                    queue_capture(
+                        root / "package",
+                        spool,
+                        str(key.pubkey()),
+                        str(key.sign_message(signing_bytes)),
+                    )
+                )
+                self.assertEqual(spool.stats().queued_captures, 1)
+
     def test_lost_response_and_restart_replay_one_signed_capture(self) -> None:
         chunk = _chunk()
         key = Keypair()
