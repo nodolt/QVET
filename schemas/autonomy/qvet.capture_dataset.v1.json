@@ -49,6 +49,17 @@
         "capture_manifest_sha256": { "$ref": "#/$defs/digest" },
         "calibration_sha256": { "$ref": "#/$defs/digest" },
         "capture_source": { "enum": ["fixture", "operational"] },
+        "research_provenance": {
+          "type": "object",
+          "required": ["dataset", "license", "attribution", "url"],
+          "properties": {
+            "dataset": { "$ref": "#/$defs/identifier" },
+            "license": { "$ref": "#/$defs/identifier" },
+            "attribution": { "$ref": "#/$defs/identifier" },
+            "url": { "$ref": "#/$defs/identifier" }
+          },
+          "additionalProperties": false
+        },
         "input_chunk_ids": {
           "type": "array",
           "minItems": 1,

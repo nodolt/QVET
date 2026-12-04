@@ -13,7 +13,9 @@ from qvet_autonomy.api.store import EnterpriseStore
 from qvet_autonomy.contracts import MAX_CORRIDOR_ARTIFACT_BYTES
 from qvet_autonomy.contracts._base import JsonValue, canonical_json
 from qvet_autonomy.localization.geo import enu_to_wgs84
+from qvet_autonomy.replay.channel_registry import normalize_json_value
 from qvet_autonomy.world.store import WorldGraphStore, _tile_extents, _tile_origin
+from qvet_autonomy.world.tile_builder import RESEARCH_RADAR_SUPPORT
 
 
 class CorridorIntegrityError(RuntimeError):
@@ -148,6 +150,7 @@ def publish_corridor(
     bounds: list[JsonValue] = []
     starts, ends = [], []
     provenance: dict[str, JsonValue] = {}
+    dimensions: set[int] = set()
     for tile_id, version in refs:
         if not access.has_tile_access(spec.owner, tile_id):
             raise ValueError("publisher does not have access to the pinned tile")
@@ -173,7 +176,14 @@ def publish_corridor(
             feature
             for feature in tile.features
             if feature.coordinate_frame == "local_enu"
-            and feature.feature_type == "STATIC_RADAR_LANDMARK"
+            and (
+                feature.feature_type == "STATIC_RADAR_LANDMARK"
+                or (
+                    spec.policy == "private"
+                    and spec.source == "research"
+                    and feature.feature_type == RESEARCH_RADAR_SUPPORT
+                )
+            )
         )
         bounds.extend(
             [west, south, east, north]
@@ -184,6 +194,10 @@ def publish_corridor(
         for session in tile.input_session_ids:
             capture = access.get_capture_dataset(spec.owner, session)
             if capture is None or capture["tile_id"] != tile_id:
+                if access.is_research_capture_tile(session, tile_id):
+                    raise ValueError(
+                        "recorded research requires publisher-owned capture lineage"
+                    )
                 if spec.source == "owned":
                     raise ValueError(
                         "owned releases require publisher-owned capture lineage"
@@ -192,6 +206,13 @@ def publish_corridor(
             data = capture["data"]
             if not isinstance(data, dict):
                 raise TypeError("capture dataset provenance is invalid")
+            recorded = data.get("research_provenance")
+            if recorded is not None and (
+                spec.policy != "private" or spec.source != "research"
+            ):
+                raise ValueError(
+                    "recorded research requires a private research release"
+                )
             if spec.source == "owned" and not re.fullmatch(
                 r"sha256:[0-9a-f]{64}", str(data.get("calibration_id", ""))
             ):
@@ -224,20 +245,27 @@ def publish_corridor(
                     "data_sha256": str(capture["data_sha256"]),
                     "calibration_id": str(data["calibration_id"]),
                 }
+            if recorded is not None:
+                if session not in provenance:
+                    provenance[session] = {"data_sha256": str(capture["data_sha256"])}
+                source_entry = provenance[session]
+                if not isinstance(source_entry, dict):
+                    raise TypeError("invalid corridor provenance entry")
+                source_entry["research_provenance"] = normalize_json_value(recorded)
         for feature in static_features:
             for index, point in enumerate(feature.geometry_xyz_m):
                 latitude, longitude, altitude = enu_to_wgs84(*point, lat, lon, 0.0)
+                coordinates: list[JsonValue] = [round(longitude, 7), round(latitude, 7)]
+                if feature.feature_type != RESEARCH_RADAR_SUPPORT:
+                    coordinates.append(round(altitude, 3))
+                dimensions.add(len(coordinates))
                 features.append(
                     {
                         "type": "Feature",
                         "id": f"{tile_id}:{feature.feature_id}:{index}",
                         "geometry": {
                             "type": "Point",
-                            "coordinates": [
-                                round(longitude, 7),
-                                round(latitude, 7),
-                                round(altitude, 3),
-                            ],
+                            "coordinates": coordinates,
                         },
                         "properties": {
                             "tile_id": tile_id,
@@ -252,6 +280,9 @@ def publish_corridor(
                     raise ValueError("corridor feature limit exceeded")
     if not features or not bounds:
         raise ValueError("corridor has no publishable landmark geometry")
+    if len(dimensions) != 1:
+        raise ValueError("planar research geometry requires a separate corridor")
+    planar = dimensions == {2}
     artifact = canonical_json(
         {"type": "FeatureCollection", "features": features}
     ).encode()
@@ -268,25 +299,27 @@ def publish_corridor(
         "price_atomic": spec.price_atomic,
         "tiles": pins,
         "capture_provenance": provenance,
-        "crs": "OGC:CRS84h",
+        "crs": "OGC:CRS84" if planar else "OGC:CRS84h",
         "envelopes_wgs84": bounds,
         "observation_from_ns": str(min(starts)),
         "observation_to_ns": str(max(ends)),
         "freshness_basis": "observation_to_ns",
         "artifact_format": "application/geo+json",
-        "content": "static_radar_landmarks",
+        "content": "repeat_planar_radar_returns"
+        if planar
+        else "static_radar_landmarks",
         "feature_count": len(features),
         "coverage_basis": "feature_envelopes_not_continuous_coverage",
         "sensor_modalities": ["radar"],
         "coordinate_precision": {
             "horizontal_decimal_degrees": 7,
-            "vertical_decimal_metres": 3,
+            **({} if planar else {"vertical_decimal_metres": 3}),
         },
         "quality": {
-            "confidence": "pipeline_score",
+            "confidence": "heuristic_scan_support" if planar else "pipeline_score",
             "positional_uncertainty": "not_estimated",
         },
-        "intended_use": "landmark_discovery",
+        "intended_use": "localization_research" if planar else "landmark_discovery",
         "artifact_sha256": digest,
         "artifact_bytes": len(artifact),
     }

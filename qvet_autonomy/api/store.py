@@ -931,6 +931,15 @@ class EnterpriseStore:
             "data": json.loads(data),
         }
 
+    def is_research_capture_tile(self, session_id: str, tile_id: str) -> bool:
+        row = self._connection.execute(
+            """SELECT 1 FROM capture_processing JOIN capture_sessions USING (session_id)
+               WHERE session_id = ? AND published_tile_id = ? AND status = 'PUBLISHED'
+                 AND json_type(dataset_json, '$.research_provenance') = 'object'""",
+            (session_id, tile_id),
+        ).fetchone()
+        return row is not None
+
     def get_capture_dataset_bytes(
         self, tenant_id: str, session_id: str
     ) -> bytes | None:

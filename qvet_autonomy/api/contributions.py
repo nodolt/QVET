@@ -43,6 +43,8 @@ def quote_published_capture(
     issued_at = session.processed_at_ns
     if not isinstance(data, dict) or issued_at is None:
         raise RuntimeError("published capture evidence is incomplete")
+    if "research_provenance" in data:
+        raise CaptureIneligible("RESEARCH_CAPTURE_NOT_ELIGIBLE")
     if data["calibration_id"] == "assumed-aligned":
         raise ValueError("reward eligibility requires a registered calibration")
     start, end = data["observation_from_ns"], data["observation_to_ns"]

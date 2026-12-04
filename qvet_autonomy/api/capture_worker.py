@@ -32,6 +32,7 @@ from qvet_autonomy.contracts.mobile_pose import MobilePoseV1
 from qvet_autonomy.contracts.world_tile import WorldTileV1
 from qvet_autonomy.ingest.pipeline import decode_observation_chunk
 from qvet_autonomy.perception.static_landmarks import RigidTransform
+from qvet_autonomy.replay.records import DeviceConfigV1
 from qvet_autonomy.replay.session_reader import SessionEvent
 from qvet_autonomy.world.store import WorldGraphStore
 from qvet_autonomy.world.tile_builder import build_world_tile_from_events
@@ -260,6 +261,16 @@ class CaptureWorker:
             or configs[0]["firmware_version"] != session.firmware_version
         ):
             raise ValueError("capture configuration does not match ingestion metadata")
+        configuration = DeviceConfigV1.from_dict(configs[0])
+        if (
+            attestation is not None
+            and attestation[2] == "operational"
+            and (
+                configuration.source_dataset is not None
+                or configuration.capture_profile != "NORMAL"
+            )
+        ):
+            raise ValueError("operational captures require normal, non-research input")
         poses = _validated_poses(events)
         _validate_radar_timing(
             events, [timestamp for timestamp, _ in poses], calibration
@@ -275,7 +286,11 @@ class CaptureWorker:
         if not tile.features:
             raise ValueError("capture did not produce localized landmarks")
         namespace = deterministic_id(
-            "qvet.worldgraph.tenant/1", session.tenant_id, length=64
+            "qvet.worldgraph.research_tenant/1"
+            if configuration.source_dataset is not None
+            else "qvet.worldgraph.tenant/1",
+            session.tenant_id,
+            length=64,
         )
         tile = replace(tile, tile_id=f"{tile.tile_id}:{namespace}")
         behavior = extract_behavior_from_events(tuple(events), chunk_ids=chunk_ids)
@@ -314,19 +329,19 @@ class CaptureWorker:
             ],
             "ego_behavior": _stringify_timestamps(behavior.to_dict()),
         }
+        if configuration.source_dataset is not None:
+            data["research_provenance"] = {
+                "dataset": configuration.source_dataset,
+                "license": configuration.source_license,
+                "attribution": configuration.source_attribution,
+                "url": configuration.source_url,
+            }
         if signed is not None:
             data["capture_manifest_sha256"] = signed.sha256
             data["calibration_sha256"] = calibration.sha256
             data["capture_authentication"] = "enrolled_ed25519"
             if attestation is not None:
                 data["capture_source"] = attestation[2]
-                if attestation[2] == "operational" and (
-                    configs[0]["source_dataset"] is not None
-                    or configs[0]["capture_profile"] != "NORMAL"
-                ):
-                    raise ValueError(
-                        "operational captures require normal, non-research input"
-                    )
         health = None
         if signed is not None and attestation is not None:
             health = analyze_health(

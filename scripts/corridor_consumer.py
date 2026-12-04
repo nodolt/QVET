@@ -68,8 +68,13 @@ def compare_releases(
 ) -> CorridorComparison:
     if not 0 < before.version < after.version:
         raise ValueError("comparison requires increasing pinned versions")
-    if _object(before.manifest).get("source") != _object(after.manifest).get("source"):
-        raise ValueError("comparison requires matching release source classes")
+    if any(
+        _object(before.manifest).get(key) != _object(after.manifest).get(key)
+        for key in ("source", "content")
+    ):
+        raise ValueError(
+            "comparison requires matching release source and content classes"
+        )
     early, recent = (
         inspect_landmarks(
             release.manifest,
@@ -119,12 +124,17 @@ def inspect_landmarks(
     ):
         raise ValueError("invalid WGS84 bounds")
     details = _object(manifest)
+    planar = (
+        details.get("policy") == "private"
+        and details.get("source") == "research"
+        and details.get("content") == "repeat_planar_radar_returns"
+    )
     if (
         details.get("schema") != "qvet.corridor_release/1"
         or details.get("release_id") != release_id
         or details.get("version") != version
-        or details.get("crs") != "OGC:CRS84h"
-        or details.get("content") != "static_radar_landmarks"
+        or details.get("crs") != ("OGC:CRS84" if planar else "OGC:CRS84h")
+        or (not planar and details.get("content") != "static_radar_landmarks")
         or details.get("artifact_format") != "application/geo+json"
         or details.get("artifact_bytes") != len(artifact)
         or details.get("artifact_sha256") != hashlib.sha256(artifact).hexdigest()
@@ -148,11 +158,11 @@ def inspect_landmarks(
             data.get("type") != "Feature"
             or geometry.get("type") != "Point"
             or not isinstance(position, list)
-            or len(position) != 3
+            or len(position) != (2 if planar else 3)
             or not all(type(component) in (int, float) for component in position)
         ):
             raise ValueError("invalid corridor landmark")
-        longitude, latitude, _ = position
+        longitude, latitude = position[:2]
         if not (-180 <= longitude <= 180 and -90 <= latitude <= 90):
             raise ValueError("invalid corridor landmark coordinates")
         longitude_matches = (
