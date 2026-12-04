@@ -367,6 +367,25 @@ Vehicle-mounted sensors constantly travel through cellular dead zones (tunnels, 
 
 ---
 
+### 7.2 Signed host capture pilot
+
+Export a bounded QVET MCAP from the supported radar and GNSS/INS capture profile. The host command consumes MCAP; it does not control a radar, drive a vehicle or configure unsupported LiDAR hardware. The capture requires one initial configuration record, contiguous sequence numbers, synchronized device and reference time, and a measured calibration pinned in the worker.
+
+```sh
+python -m qvet_autonomy.collection.field_capture prepare capture.mcap capture-package --tenant TENANT --device DEVICE --epoch EPOCH --boot BOOT --calibration-sha256 CALIBRATION_DIGEST --clock-uncertainty-ns MEASURED_NANOSECONDS
+python -m qvet_autonomy.collection.field_capture enqueue capture-package --public-key ENROLLED_PUBLIC_KEY --signature CAPTURE_SIGNATURE --db spool.sqlite --limit-bytes SPOOL_BYTES
+python -m qvet_autonomy.collection.spool --db spool.sqlite --limit-bytes SPOOL_BYTES upload-one SERVICE_ORIGIN
+```
+
+Sign the exact `capture-package/signing-message.bin` bytes with the enrolled Ed25519 key, outside this tool. Pass the base58 signature. Keep the device credential in the approved secret store, configure it as `QVET_DEVICE_API_TOKEN` for upload, and keep the signing key off the spool host if the device supports a protected signer. Reuse the same spool after an interrupted upload. Run the capture worker with the matching calibration profile and verify tenant-visible status, input lineage and dataset digest.
+
+Bench checklist:
+
+1. Obtain installation and recording approval. Mount the selected radar and GNSS/INS without interfering with the vehicle. Measure radar-to-device and device-to-vehicle transforms and verify axes on a known target.
+2. Check clock offset and drift against GNSS PPS or an independent time reference. Confirm each radar record has a valid bracketing pose. Record sequence gaps, loss counters, boot identity, calibration and firmware. Do not fill missing Doppler or LiDAR with substitute values.
+3. Budget storage headroom, then rehearse power loss and resumable upload before the supervised capture. Keep independent reference poses and any labels separate from estimator inputs. Retain permitted radar and positioning records only.
+4. Record at least two mapping passes and a distinct evaluation pass. Agree on pose error, wrong-localization rate, coverage, freshness, latency and cost with the operator before collection. Log any planned sensor interruption as a distinct condition. No field or vehicle safety approval follows from host replay.
+
 ## 8. Power and Thermal Management State Machines
 
 ### 8.1 Power State Machine

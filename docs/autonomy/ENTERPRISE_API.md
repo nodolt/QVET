@@ -117,6 +117,8 @@ The operator calibration file uses schema `qvet.capture_calibrations/1`:
 
 Each transform contains XYZ translation in metres followed by an XYZW unit quaternion. The values above describe aligned frames, not a device measurement. The export records the calibration digest. `--assume-aligned` supports local fixtures and produces datasets that are ineligible for rewards.
 
+The [host capture command](HARDWARE_SOFTWARE_INTERFACE.md#72-signed-host-capture-pilot) prepares and queues signed MCAP using the same format. Recorded third-party radar with declared research provenance and `RAW_BENCH` uses a separate tenant tile namespace. The worker publishes repeat planar support from distinct scans, not Doppler-validated static landmarks. Research captures cannot qualify for rewards or publish paid corridor releases. Private research exports use two-coordinate CRS84 geometry and pin the provenance and artifact digest.
+
 Workers decode and build outside a write transaction. The enterprise lease fences the short publication step. If a process stops after WorldGraph commits but before the enterprise transaction commits, replay verifies the candidate digest and binds the dataset to the first tile version containing that capture. Applying the same capture does not create a second tile version.
 
 ## Geographic coverage
