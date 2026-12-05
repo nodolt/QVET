@@ -52,6 +52,23 @@ Keep recovery in the current durable purchase ledger. Revisit upstream adoption 
 
 Run `python -m scripts.boreas_repeat_visit` to reproduce the original pose-only versus trimmed reciprocal-nearest rigid registration comparison. [Boreas original Velodyne release](https://registry.opendata.aws/boreas/), University of Toronto ASRL, CC BY 4.0. The harness fetches four sweeps, two bounded CSV prefixes and two calibration matrices into memory from the official bucket. It emits object URLs, byte counts and SHA-256 for each input and publishes no raw data. The larger benchmark below extends this baseline.
 
+## Downstream corridor localization
+
+A localization consumer uses historical corridor geometry to correct a later vehicle pass. `scripts.localization_inputs` selects fixed Boreas-RT windows under the [ASRL CC BY 4.0 data license](https://github.com/utiasASRL/pyboreas/blob/master/DATA_LICENSE.md). The December 3, 2024 pass supplies the prior; December 10 and 23 are separate test drives on the same corridor. Reference poses select overlapping windows, place the previous measurements, supply one identical initial pose per test pass, and score later estimates. No later reference enters the estimator, its scan alignment or its search windows. This is a local absolute localization benchmark, not a Boreas leaderboard score.
+
+The prior retains LiDAR XYZ and planar radar XY separately, with latest observation times and distinct sweep support per voxel. Support is a heuristic, not calibrated uncertainty or verified object staticness. `scripts.worldgraph_localization` pins exact input and release hashes. KISS-ICP runs on sampled LiDAR sweeps without deskew; small_gicp corrects odometry against the historical LiDAR geometry. A separately gated planar matcher tests radar without inventing elevation or Doppler. The injected initializer adds 2 m of lateral bias and 2 degrees of yaw. The withheld-input condition removes every other pair of LiDAR map updates but keeps the same LiDAR odometry; it does not simulate a sensor outage.
+
+The historical LiDAR prior reduced recorded planar RMSE from 0.747 to 0.235 m and from 1.788 to 0.263 m, with 46 estimates per test drive. The radar matcher contributed no accepted corrections on the recorded conditions. Keep localization as offline research: these short clips on one corridor do not justify operational or navigation claims, and host latency exceeded the sampled scan period. Keep third-party data and derivatives out of the product catalog and rewards. The prior does not change the separate shadow decision for the trained reobservation model.
+
+```sh
+python -m scripts.localization_inputs .tmp/localization-inputs
+python -m scripts.worldgraph_localization build .tmp/localization-prior .tmp/localization-inputs --input-sha256 INPUTS_JSON_SHA256
+python -m scripts.worldgraph_localization query .tmp/localization-prior --prior-sha256 RELEASE_JSON_SHA256 --center 0 0 --radius 20 --modality lidar --limit 50
+python -m scripts.worldgraph_localization evaluate .tmp/localization-prior .tmp/localization-inputs .tmp/localization-results --input-sha256 INPUTS_JSON_SHA256 --prior-sha256 RELEASE_JSON_SHA256
+```
+
+Use the optional research dependencies and SHA-256 of `inputs.json` and `release.json`. The input acquisition caps the inventory at 1.2 GB. Evaluation emits per-frame poses and errors in `poses.jsonl` and per-drive error, coverage and compute metrics in `metrics.json`. The next evaluation should hold out a second corridor and use a rights-cleared QVET device pass with independent pose measurements.
+
 ## Recorded perception replay
 
 See [multimodal research and device trust](MULTIMODAL_AND_DEVICE_TRUST.md) for the Boreas-RT radar/LiDAR research release, independent reader, host inference and separate registry.
