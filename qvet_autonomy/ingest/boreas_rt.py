@@ -20,6 +20,7 @@ class PolarReturns:
     time_ns: NDArray[np.int64]
     power_u8: NDArray[np.uint8]
     chirp_up: NDArray[np.bool_]
+    scan_end_ns: int
     radial_velocity_mps: None = field(default=None, init=False)
 
 
@@ -85,4 +86,5 @@ def decode_polar_rows(
         time_us[beams] * 1000,
         power,
         chirp[beams] == 255,
+        int(time_us.max()) * 1000,
     )

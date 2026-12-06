@@ -46,6 +46,7 @@ class SynchronyTests(unittest.TestCase):
         self.assertEqual(scan.time_ns.tolist(), [t_us * 1000, (t_us + 1) * 1000])
         self.assertEqual(scan.chirp_up.tolist(), [False, True])
         self.assertIsNone(scan.radial_velocity_mps)
+        self.assertEqual(scan.scan_end_ns, (t_us + 1) * 1000)
         self.assertAlmostEqual(float(scan.xyz_m[0, 0]), 239 * 0.0438 - 0.31)
         data[0, 10] = 2
         with self.assertRaises(ValueError):
