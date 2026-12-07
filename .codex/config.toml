@@ -1,0 +1,4 @@
+[mcp_servers.solana-docs]
+url = "https://mcp.solana.com/mcp"
+enabled_tools = ["list_sections", "get_documentation", "Solana_Documentation_Search"]
+default_tools_approval_mode = "prompt"
