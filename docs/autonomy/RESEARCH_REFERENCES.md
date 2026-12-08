@@ -83,6 +83,16 @@ Upstream [RadLoc 2.0.0](https://github.com/sparolab/RadLoc/tree/a4aa91ba2759e342
 
 Use the optional research environment and expose the reviewed RadLoc Python package from the pinned revision on `PYTHONPATH`. Run `python -m scripts.radar_advantage --help` for `evaluate` (requires pinned inputs, prior and causal pose archive) and `query` (requires the emitted index digest). The query returns ranked east/north offsets in the prior's ENU frame, relative to the index origin. `metrics.json` records coverage, outage windows and latency; `attempts.json` records the individual correction errors. Keep test data and outputs under ignored `.tmp`.
 
+### Capture economics and inertial fallback
+
+Use `python -m scripts.field_refresh --help` for byte-matched capture selection. The selected scan window builds the same versioned repeat-supported prior used elsewhere. The [collection results](INTELLIGENCE.md#recorded-corridor-refresh) do not support adopting marginal ranking or thinning production capture. The independent reader uses DuckDB 1.4.3 against digest-pinned Parquet in a named local ENU reference frame, not GeoParquet or a catalog release. [SCENIMINI](https://www.dlr.de/en/ts/research-transfer/research-services/scenimini) and [esmini](https://github.com/esmini/esmini) require road and actor semantics absent from these clips. No scenario replay was executed.
+
+Use `python -m scripts.radar_inertial --help` with the same pinned recording and LiDAR-odometry archive plus the raw Boreas-RT `imu/dmu_imu.csv` and `calib/T_applanix_{dmu,lidar}.txt` files for the held-out drives. The replay records auxiliary hashes. The 200 Hz standalone DMU41 does not enter the reference solution; no Applanix IMU, encoder, or infilling enters the estimator. A shared causal LiDAR history initializes both IMU variants. They use the supplied sensor calibration without fitting an extra bias to the test drives. The estimate rotates specific force and compensates gravity and sensor offsets. It refuses windows that cross IMU gaps above 40 ms. Radar supplies planar velocity innovations only after scan arrival; it does not estimate heading or reset position.
+
+For the shared three-second windows, IMU-only displacement RMSE was 1.63 and 1.00 m. IMU plus radar reduced it to 0.55 and 0.67 m, or 0.74 and 0.71 m with an added 750 ms. Five matched windows per visit remain after rejecting one IMU-gap window on the second visit. The report also includes one- and five-second conditions, velocity and heading error, and rejections. Two visits to this corridor do not establish generalization, nominal navigation safety or performance on a pod. Keep the fusion path in offline research.
+
+The [Doer RIO](https://github.com/christopherdoer/rio) GPL implementation and the [HKUST RIO](https://github.com/HKUST-Aerial-Robotics/RIO) MIT implementation use automotive per-target radar Doppler unlike the scanning radar in these inputs. They are references, not executed or imported. No new ROS or GTSAM dependency was adopted: a velocity update tests the available measurement without inventing target Doppler.
+
 ### LiDAR and object tracking
 
 See [multimodal research and device trust](MULTIMODAL_AND_DEVICE_TRUST.md) for the Boreas-RT radar/LiDAR research release, independent reader, host inference and separate registry.
