@@ -28,6 +28,27 @@ The planner improved coverage and bytes but increased spend by 8.5%. It failed t
 
 The first learning candidate is a device health classifier against the current rule baseline, once labeled fault history exists. Measure missed faults, false holds, time to detect, CPU, memory and data cost across devices and runs. Evaluate quantization only after a model clears those gates; retain the deterministic fallback. This policy baseline uses deterministic rules without trained weights or external inference runtimes.
 
+### Recorded corridor refresh
+
+The buyer task is to recover repeat-supported geometry and inspect how recently it was seen. The offline replay compares full capture, uniform sampling, and the existing marginal ranking at 40%, 55%, and 69% byte caps. The December 3 Boreas-RT pass supplies the map; the December 10 and 23 passes score it independently on the same corridor. Reference poses place the points offline. The replay counts LiDAR geometry recovered within 0.5 m and accepts a 10 m route segment only when at least half of its repeat-supported landmarks match. Non-observation does not imply physical change.
+
+At the 69% cap, uniform used 130.85 MB against 192.61 MB for full capture. It retained 96.1% and 95.9% of full geometric recall. Demand ranking retained 92.0% and 94.0% and lost 10 m of accepted coverage on the first revisit. Uniform beat demand ranking at every cap. Keep demand selection in shadow. The standalone DuckDB freshness check exposed a separate constraint: the uniform export retained only 37,194 of 48,137 landmarks observed in the last six seconds. Keep full capture until a buyer specifies acceptable age, coverage, and gaps.
+
+The byte counts include measured LZ4 payload, pose, time, digest and calibration bytes, plus an assumed 300 bytes per request exchange. They do not come from a cellular capture. The 21.62-second LiDAR clip extrapolates to 32.1 GB/h at full capture and 21.8 GB/h at the uniform cap. These numbers size the recorded reference rig only, not the sparse radar pod. In a separate host test, a 223,280-byte recorded radar MCAP occupied 2,169,155 encoded request bytes in the signed spool. An injected lost acknowledgment added 251,058 retry bytes. Reopening the queue delivered all 13 chunks and cleared the backlog. The host test does not measure modem bytes or power-loss durability.
+
+An illustrative break-even model uses the weaker revisit's 33.94 m of accepted coverage for both full and uniform. Price is acquisition cost amortized over successful clips plus contributor compensation on accepted distance. The common charge per successful refresh is `(cellular + input storage + release egress + compute + pod amortization) / (1 - reject rate) + accepted km × contributor rate`.
+
+| Editable assumption                                    |              Low |             Base |           High |
+| ------------------------------------------------------ | ---------------: | ---------------: | -------------: |
+| Cellular $/GB; storage $/GB-month × months             |   0.50; 0.02 × 1 |      2; 0.03 × 3 |    5; 0.06 × 6 |
+| Release egress $/GB; compute $/attempt                 |       0.04; 0.01 |       0.09; 0.03 |     0.15; 0.10 |
+| Pod $ / service hours; replacement reserve             | 350 / 2,000; 15% | 550 / 1,200; 25% | 800 / 700; 40% |
+| Pod minutes/attempt; reject rate; reward $/accepted km |      1; 5%; 0.25 |     2; 15%; 1.00 |   5; 30%; 3.00 |
+| Break-even $ per full / uniform refresh                |    0.128 / 0.094 |    0.565 / 0.414 |  1.910 / 1.437 |
+| Break-even $ per full / uniform accepted km            |      3.77 / 2.78 |    16.66 / 12.18 |  56.28 / 42.35 |
+
+The model excludes fixed overhead, tax and margin. It prices the observed clip and assumed rates, not a commercial SLA or willingness to pay. The geometry and tabular export remain attributed, research-only and ineligible for settlement.
+
 The [recorded perception replay](RESEARCH_REFERENCES.md#recorded-perception-replay) trains two separate LiDAR models in an optional host environment. Its `schemas/autonomy/qvet.perception_research.v1.json` layer is shadow-only and cannot enter collection policy, field control, release checkout, or reward qualification.
 
 ## Reproduction
