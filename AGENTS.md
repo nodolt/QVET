@@ -94,3 +94,5 @@ external dependency, dataset, algorithm, or architecture boundary for Autonomy.
 For interface changes, also run `pnpm qa:visual` against the production build and inspect 1440, 1280, 1024, 768, 430, 390, 360, and 320 pixel widths. Confirm keyboard navigation, focus visibility, reduced motion, image fallbacks, no horizontal overflow, and a clean browser console.
 
 Do not commit or push unless the repository owner explicitly requests it.
+
+For Solana work, follow [QVET's Solana boundaries](.agents/skills/qvet-solana-boundaries/SKILL.md). Use live official documentation and keep proprietary material out of remote analysis tools unless the owner approves disclosure.
