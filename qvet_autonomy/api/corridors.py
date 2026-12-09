@@ -61,6 +61,15 @@ class CorridorStore:
             );
             CREATE UNIQUE INDEX IF NOT EXISTS corridor_paid_signature
                 ON corridor_purchases(signature) WHERE finalized_slot IS NOT NULL;
+            CREATE TABLE IF NOT EXISTS corridor_sponsored_attempts (
+                purchase_id TEXT PRIMARY KEY REFERENCES corridor_purchases(purchase_id),
+                genesis TEXT NOT NULL, fee_payer TEXT NOT NULL,
+                transaction_b64 TEXT NOT NULL CHECK (length(transaction_b64) <= 1644),
+                last_valid_height INTEGER NOT NULL CHECK (last_valid_height > 0),
+                reserved_fee INTEGER NOT NULL CHECK (reserved_fee BETWEEN 1 AND 100000)
+            );
+            CREATE INDEX IF NOT EXISTS corridor_sponsor_budget
+                ON corridor_sponsored_attempts(genesis, fee_payer);
             CREATE TABLE IF NOT EXISTS corridor_purchase_checks (
                 purchase_id TEXT PRIMARY KEY REFERENCES corridor_purchases(purchase_id),
                 state TEXT NOT NULL CHECK (state IN ('PENDING', 'CONFIRMED', 'FINALIZED', 'REJECTED', 'REVIEW')),

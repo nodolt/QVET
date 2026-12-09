@@ -117,6 +117,7 @@ class MissionRequest(_StrictRequest):
 
 class CorridorPurchaseRequest(_StrictRequest):
     payer: str = Field(min_length=32, max_length=44)
+    sponsored: bool = False
 
 
 class CollectionCandidateRequest(_StrictRequest):
@@ -395,7 +396,10 @@ def create_app(
                     version,
                     payload.payer,
                     int(time.time()),
+                    sponsored=payload.sponsored,
                 )
+        except CheckoutPending as error:
+            raise ApiError(503, "PAYMENT_UNAVAILABLE", str(error)) from error
         except CheckoutInvalid as error:
             raise ApiError(422, "PAYMENT_INVALID", str(error)) from error
         if challenge is None:
