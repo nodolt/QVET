@@ -192,7 +192,11 @@ Run `python -m qvet_autonomy.api reconcile-corridor-purchases --limit 10` with t
 
 For `REVIEW`, retain the purchase and pinned signature, compare the transaction and token balances using an independent RPC read on the same genesis, and resolve the original intent before any new debit. The authenticated buyer still polls the original URL against the same signature. Restore missing or corrupt saved artifacts from a trusted backup; do not delete the finalized entitlement to retry delivery.
 
-The route uses [x402 V2 Exact SVM](https://github.com/x402-foundation/x402/blob/main/specs/schemes/exact/scheme_exact_svm.md) headers and memo terms with a buyer-paid local legacy transaction. The upstream Python x402 2.30.0 client rejected the local genesis identifier, and its reference transaction topology differs from this checkout. Neither a sponsored facilitator nor a public-chain purchase is part of the supported route.
+The route uses [x402 V2 Exact SVM](https://github.com/x402-foundation/x402/blob/main/specs/schemes/exact/scheme_exact_svm.md) headers and memo terms. The upstream Python x402 2.30.0 client rejected the isolated genesis identifier. QVET's buyer-paid and sponsored local transactions are not claims of upstream facilitator or public-chain compatibility.
+
+For the local hosted-signer test, the service injects a distinct `FeeSponsor` into `LocalCheckout` and the authenticated buyer requests `"sponsored": true` alongside its public `payer` address. The offer pins the buyer, fee payer, recent blockhash and last valid height. The buyer signs the exact legacy message with the sponsor in the fee-payer slot and leaves the sponsor signature empty. The message contains only the checked transfer and the offer memo. The service validates both, checks the fee, and atomically records the exact signed wire transaction, block height and reserved lamports in the existing purchase database before relay.
+
+The fee budget is cumulative for that local genesis, sponsor and database. Do not treat it as a distributed or renewable spending allowance. A retry uses the stored signature and bytes while eligible; expiry stops relay without freeing the fee reservation or replacing the payment. A finalized execution error, conflicting evidence, or unsigned/unresolved attempt does not grant delivery. The reconciliation worker verifies finality and exact token deltas without a signer. Completed delivery reuses the original receipt; the receipt distinguishes the buyer from the actual fee payer.
 
 ## Verification
 
@@ -203,4 +207,4 @@ The route uses [x402 V2 Exact SVM](https://github.com/x402-foundation/x402/blob/
 .\.venv\Scripts\mypy.exe --strict --follow-imports=silent qvet_autonomy\api
 ```
 
-TLS, network access control, and rate limiting belong at the deployment ingress. Contributor settlement submission stays with the marketplace client; contributor reconciliation reads chain state and never holds a signer. The isolated corridor route relays only the transaction already signed by its buyer.
+TLS, network access control, and rate limiting belong at the deployment ingress. Contributor settlement submission stays with the marketplace client; contributor reconciliation reads chain state and never holds a signer. The isolated corridor route requires the buyer's signature before either forwarding buyer-paid bytes or authorizing the narrow sponsor slot. The local sponsor must never hold treasury or settlement authority.
