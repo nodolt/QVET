@@ -10,10 +10,23 @@ import time
 from pathlib import Path
 
 from fastapi.testclient import TestClient
+from solders.hash import Hash
+from solders.instruction import AccountMeta, Instruction
+from solders.keypair import Keypair
+from solders.message import Message
 from solders.pubkey import Pubkey
+from solders.signature import Signature
+from solders.transaction import Transaction
 
 from qvet_autonomy.api.app import ApiSettings, create_app
-from qvet_autonomy.api.corridor_checkout import LocalCheckout, encode_header
+from qvet_autonomy.api.corridor_checkout import (
+    MEMO,
+    TOKEN,
+    FeeSponsor,
+    LocalCheckout,
+    associated_token,
+    encode_header,
+)
 from qvet_autonomy.api.corridors import CorridorSpec, CorridorStore, publish_corridor
 from qvet_autonomy.api.store import EnterpriseStore
 from qvet_autonomy.workflow.reconciliation import HttpSolanaRpcTransport
@@ -94,7 +107,7 @@ def offer(
             raise RuntimeError("buyer received the release before paying")
         response = client.post(
             _release_path(version) + "/purchase",
-            json={"payer": payer},
+            json={"payer": payer, "sponsored": checkout.sponsor is not None},
             headers=headers,
         )
         if response.status_code != 402:
@@ -145,6 +158,11 @@ def pay(
             raise RuntimeError(
                 f"payment submission failed: {response.status_code} {response.text}"
             )
+        initial_status = (
+            response.json().get("detail")
+            if response.status_code == 202
+            else "delivered"
+        )
     deadline = time.monotonic() + 55
     while True:
         with CorridorStore(settings.enterprise_database_path) as store:
@@ -152,8 +170,19 @@ def pay(
             if store.read(BUYER, RELEASE_ID, version) is not None:
                 break
         if time.monotonic() >= deadline or result["rejected"] or result["review"]:
-            raise RuntimeError(f"payment worker did not verify finality: {result}")
+            raise RuntimeError(
+                f"payment worker did not verify finality: {result}; initial submission: {initial_status}"
+            )
         time.sleep(1)
+        if checkout.sponsor is not None:
+            with TestClient(create_app(settings, checkout=checkout)) as retry_client:
+                retry = retry_client.get(
+                    resource, headers={**headers, "PAYMENT-SIGNATURE": payment}
+                )
+                if retry.status_code not in (200, 202):
+                    raise RuntimeError(
+                        f"sponsored retry failed: {retry.status_code} {retry.text}"
+                    )
     with TestClient(create_app(settings, checkout=checkout)) as client:
         response = client.get(resource, headers=headers)
         if response.status_code != 200:
@@ -240,7 +269,7 @@ def pay(
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("phase", choices=("offer", "pay"))
+    parser.add_argument("phase", choices=("keys", "offer", "pay"))
     parser.add_argument("state_directory", type=Path)
     parser.add_argument("genesis")
     parser.add_argument("mint", type=Pubkey.from_string)
@@ -248,8 +277,21 @@ def main() -> None:
     parser.add_argument("value")
     parser.add_argument("--payer")
     parser.add_argument("--version", type=int, choices=(1, 2), required=True)
+    parser.add_argument("--sponsored", action="store_true")
     args = parser.parse_args()
     root = args.state_directory
+    sponsor_file, buyer_file = (root / "test-fee-payer", root / "test-sponsored-buyer")
+    if args.phase == "keys":
+        keys = (Keypair(), Keypair())
+        for path, key in zip((sponsor_file, buyer_file), keys, strict=True):
+            with path.open("xb") as stream:
+                stream.write(bytes(key))
+        print(
+            json.dumps(
+                {"feePayer": str(keys[0].pubkey()), "buyer": str(keys[1].pubkey())}
+            )
+        )
+        return
     settings = ApiSettings(
         enterprise_database_path=root / "enterprise.sqlite3",
         workflow_database_path=root / "workflow.sqlite3",
@@ -262,13 +304,53 @@ def main() -> None:
         args.mint,
         args.merchant,
         ORIGIN,
+        sponsor=FeeSponsor(
+            Keypair.from_bytes(sponsor_file.read_bytes()), 10_000, 10_000
+        )
+        if args.sponsored
+        else None,
     )
     if args.phase == "offer":
         if args.payer is None:
             parser.error("offer requires --payer")
         result = offer(root, settings, checkout, args.value, args.payer, args.version)
     else:
-        result = pay(root, settings, checkout, args.value, args.version)
+        transaction = args.value
+        if args.sponsored:
+            buyer = Keypair.from_bytes(buyer_file.read_bytes())
+            state = json.loads(
+                (root / f"corridor-checkout-{args.version}.json").read_text()
+            )
+            terms = state["challenge"]["accepts"][0]
+            extra = terms["extra"]
+            transfer = Instruction(
+                TOKEN,
+                b"\x0c" + int(terms["amount"]).to_bytes(8, "little") + b"\x06",
+                [
+                    AccountMeta(
+                        associated_token(buyer.pubkey(), args.mint), False, True
+                    ),
+                    AccountMeta(args.mint, False, False),
+                    AccountMeta(
+                        associated_token(args.merchant, args.mint), False, True
+                    ),
+                    AccountMeta(buyer.pubkey(), True, False),
+                ],
+            )
+            message = Message.new_with_blockhash(
+                [transfer, Instruction(MEMO, extra["memo"].encode(), [])],
+                Pubkey.from_string(extra["feePayer"]),
+                Hash.from_string(extra["blockhash"]),
+            )
+            partial = Transaction.populate(
+                message,
+                [
+                    Signature.default(),
+                    buyer.sign_message(bytes(message)),
+                ],
+            )
+            transaction = base64.b64encode(bytes(partial)).decode()
+        result = pay(root, settings, checkout, transaction, args.version)
     print(json.dumps(result))
 
 

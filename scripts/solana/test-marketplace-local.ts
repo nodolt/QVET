@@ -924,7 +924,7 @@ async function runMarketplaceFlow(
       mint: mint.address,
       destination: buyerTokenAccount,
       authority: sponsor,
-      amountAtomic: CORRIDOR_PRICE_ATOMIC * BigInt(2),
+      amountAtomic: CORRIDOR_PRICE_ATOMIC,
     }),
   ]);
   const checkout = {
@@ -941,10 +941,7 @@ async function runMarketplaceFlow(
     captureSessionId: capture_session_id,
     version: 1,
   });
-  assert.equal(
-    await tokenBalance(rpc, buyerTokenAccount),
-    CORRIDOR_PRICE_ATOMIC,
-  );
+  assert.equal(await tokenBalance(rpc, buyerTokenAccount), BigInt(0));
 
   const refreshAtomic = BigInt(refresh.amount_atomic);
   const refreshFee = (refreshAtomic * BigInt(FEE_BPS)) / BigInt(10_000);
@@ -989,11 +986,78 @@ async function runMarketplaceFlow(
     await tokenBalance(rpc, contributorTokenAccount),
     expectedContributorAtomic + refreshAtomic - refreshFee,
   );
-  const newSale = await runCorridorSale({
-    ...checkout,
-    captureSessionId: refresh_session_id,
-    version: 2,
+  const genesis = await rpc.getGenesisHash().send();
+  const args = [stateDirectory, genesis, mint.address, treasuryOwner.address];
+  const salesScript = "scripts.solana.test_corridor_checkout_local";
+  const keys = runPython(salesScript, [
+    "keys",
+    ...args,
+    "local",
+    "--version",
+    "2",
+  ]);
+  assert(typeof keys.buyer === "string" && typeof keys.feePayer === "string");
+  const sponsoredBuyer = address(keys.buyer);
+  const feePayer = address(keys.feePayer);
+  await airdrop(rpc, feePayer, BigInt(1_000_000));
+  const [sponsoredToken] = await findCampaignVaultPda({
+    campaign: sponsoredBuyer,
+    mint: mint.address,
   });
+  await sendInstructions(rpc, sponsor, [
+    createAssociatedTokenAccountInstruction({
+      payer: sponsor,
+      tokenAccount: sponsoredToken,
+      owner: sponsoredBuyer,
+      mint: mint.address,
+    }),
+    mintToInstruction({
+      mint: mint.address,
+      destination: sponsoredToken,
+      authority: sponsor,
+      amountAtomic: CORRIDOR_PRICE_ATOMIC,
+    }),
+  ]);
+  const sponsorBefore = (
+    await rpc.getBalance(feePayer, { commitment: "confirmed" }).send()
+  ).value;
+  assert.equal(sponsorBefore, BigInt(1_000_000));
+  assert.equal((await rpc.getBalance(sponsoredBuyer).send()).value, BigInt(0));
+  runPython(salesScript, [
+    "offer",
+    ...args,
+    refresh_session_id,
+    "--version",
+    "2",
+    "--payer",
+    sponsoredBuyer,
+    "--sponsored",
+  ]);
+  const newSale = runPython(salesScript, [
+    "pay",
+    ...args,
+    "local",
+    "--version",
+    "2",
+    "--sponsored",
+  ]);
+  assert(typeof newSale.signature === "string");
+  assertIsSignature(newSale.signature);
+  assert.equal(await tokenBalance(rpc, sponsoredToken), BigInt(0));
+  assert.equal((await rpc.getBalance(sponsoredBuyer).send()).value, BigInt(0));
+  const sponsorAfter = (
+    await rpc.getBalance(feePayer, { commitment: "finalized" }).send()
+  ).value;
+  const sponsoredTx = await rpc
+    .getTransaction(newSale.signature, {
+      commitment: "finalized",
+      encoding: "base64",
+      maxSupportedTransactionVersion: 0,
+    })
+    .send();
+  assert.ok(sponsoredTx?.meta);
+  assert.equal(sponsorBefore - sponsorAfter, sponsoredTx.meta.fee);
+  assert.equal(sponsoredTx.meta.fee, BigInt(10_000));
   assert.notEqual(sale.signature, newSale.signature);
   assert.equal(await tokenBalance(rpc, buyerTokenAccount), BigInt(0));
   assert.equal(
@@ -1062,6 +1126,15 @@ async function runMarketplaceFlow(
     refresh_corridor_sale_signature: newSale.signature,
     refresh_corridor_artifact_sha256: newSale.artifact_sha256,
     refresh_corridor_fresh_landmark_points: newSale.fresh_landmark_points,
+    refresh_corridor_sponsor_fee_lamports: sponsoredTx.meta.fee.toString(),
+    refresh_corridor_compute_units: Number(
+      sponsoredTx.meta.computeUnitsConsumed,
+    ),
+    refresh_corridor_wire_bytes: Buffer.from(
+      sponsoredTx.transaction[0],
+      "base64",
+    ).length,
+    refresh_corridor_zero_sol_buyer: "true",
   };
 }
 

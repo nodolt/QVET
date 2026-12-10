@@ -193,7 +193,8 @@ def reconcile(args: argparse.Namespace) -> dict[str, object]:
                 maximum_backoff_ns=250_000_000,
             ),
         )
-        deadline = time.monotonic() + 15.0
+        # A confirmed transaction still needs a rooted slot on the isolated validator.
+        deadline = time.monotonic() + 45.0
         while time.monotonic() < deadline:
             result = reconciler.reconcile_batch(now_ns=time.time_ns())
             for key in totals:
