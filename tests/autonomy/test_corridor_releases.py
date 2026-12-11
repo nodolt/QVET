@@ -15,6 +15,7 @@ from fastapi.testclient import TestClient
 from qvet_autonomy.api.app import create_app
 from qvet_autonomy.api.corridors import CorridorSpec, CorridorStore, publish_corridor
 from qvet_autonomy.api.store import EnterpriseStore
+from qvet_autonomy.world.ray_change import RayChangeReport
 from qvet_autonomy.world.store import WorldGraphStore
 from scripts.corridor_consumer import (
     PinnedRelease,
@@ -203,6 +204,26 @@ class CorridorReleaseTests(unittest.TestCase):
                     ),
                     encoding="utf-8",
                 )
+                shadow = (
+                    RayChangeReport(
+                        source="fixture",
+                        release_id="route-a",
+                        versions=(1, 2),
+                        artifacts=(
+                            hashlib.sha256(artifact.content).hexdigest(),
+                            hashlib.sha256(second_bytes).hexdigest(),
+                        ),
+                        cell=cell,
+                        as_of_ns=1_000_000_201,
+                        decision="insufficient_observation",
+                        before=(),
+                        after=(),
+                    )
+                    .model_dump_json()
+                    .encode()
+                )
+                shadow_path = Path(directory) / "ray-proof.json"
+                shadow_path.write_bytes(shadow)
 
                 class LocalTransport:
                     def open(self, request: Request, *, timeout: int) -> io.BytesIO:
@@ -243,10 +264,30 @@ class CorridorReleaseTests(unittest.TestCase):
                     ),
                 ):
                     main()
-                change = json.loads(output.getvalue())
+                    with patch.object(
+                        sys,
+                        "argv",
+                        [
+                            *sys.argv,
+                            "--ray-proof",
+                            str(shadow_path),
+                            "--ray-proof-sha256",
+                            hashlib.sha256(shadow).hexdigest(),
+                        ],
+                    ):
+                        main()
+                change, attached = map(json.loads, output.getvalue().splitlines())
                 self.assertEqual(change["versions"], [1, 2])
                 self.assertEqual(
                     change["events"][0]["outcome"], "insufficient_observation"
+                )
+                self.assertEqual(attached["report"], change)
+                self.assertEqual(
+                    attached["shadow_ray_evidence"]["decision"],
+                    "insufficient_observation",
+                )
+                self.assertIs(
+                    attached["shadow_ray_evidence"]["reward_authorized"], False
                 )
                 with self.assertRaisesRegex(ValueError, "does not match"):
                     compare_releases(

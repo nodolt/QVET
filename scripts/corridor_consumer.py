@@ -212,6 +212,14 @@ class _NoRedirects(HTTPRedirectHandler):
         return None
 
 
+def evidence_bytes(path: Path) -> bytes:
+    with path.open("rb") as stream:
+        data = stream.read(1024 * 1024 + 1)
+    if len(data) > 1024 * 1024:
+        raise ValueError("local evidence exceeds its size limit")
+    return data
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("origin")
@@ -235,6 +243,10 @@ def main() -> None:
         "--verification-terms",
         type=Path,
         help="emit advisory resurvey drafts using supplied terms",
+    )
+    parser.add_argument("--ray-proof", type=Path, help="local shadow ray proof JSON")
+    parser.add_argument(
+        "--ray-proof-sha256", help="trusted digest of the local shadow proof"
     )
     args = parser.parse_args()
     origin = urlsplit(args.origin)
@@ -272,6 +284,12 @@ def main() -> None:
         parser.error(
             "a change report needs pinned versions, and corrections need a prior report with its trusted digest"
         )
+    if bool(args.ray_proof) != bool(args.ray_proof_sha256) or (
+        args.ray_proof and args.compare_version is None
+    ):
+        parser.error(
+            "a ray proof requires its trusted digest and pinned release versions"
+        )
     url = f"{args.origin.rstrip('/')}/api/autonomy/v1/corridors/{args.release_id}"
     opener = build_opener(_NoRedirects())
 
@@ -304,8 +322,43 @@ def main() -> None:
             max_age_ns=args.max_age_seconds * 1_000_000_000,
             minimum_confidence_bps=args.min_confidence_bps,
         )
-        if args.survey_packet:
+        shadow: dict[str, object] = {}
+        if args.ray_proof:
             import h3  # type: ignore[import-untyped]
+
+            from qvet_autonomy.world.ray_change import verify_bound_report
+
+            proof = verify_bound_report(
+                evidence_bytes(args.ray_proof),
+                sha256=args.ray_proof_sha256,
+                release_id=args.release_id,
+                versions=(earlier, current.version),
+                artifacts=(
+                    hashlib.sha256(baseline.artifact).hexdigest(),
+                    hashlib.sha256(current.artifact).hexdigest(),
+                ),
+                as_of_ns=args.as_of_ns,
+            )
+            if not h3.is_valid_cell(proof.cell):
+                raise ValueError("shadow ray proof has an invalid cell")
+            lat, lon = h3.cell_to_latlng(proof.cell)
+            west, south, east, north = args.bbox
+            if (
+                not south <= lat <= north
+                or not (
+                    west <= lon <= east if west <= east else lon >= west or lon <= east
+                )
+                or any(
+                    _object(item.manifest).get("source") != proof.source
+                    for item in (baseline, current)
+                )
+            ):
+                raise ValueError(
+                    "shadow ray proof does not match the selected source or bounds"
+                )
+            shadow["shadow_ray_evidence"] = proof.model_dump(mode="json")
+        if args.survey_packet:
+            import h3
 
             from qvet_autonomy.world.corridor_change import (
                 ChangeReport,
@@ -314,13 +367,6 @@ def main() -> None:
                 evaluate_change,
                 plan_verification,
             )
-
-            def evidence_bytes(path: Path) -> bytes:
-                with path.open("rb") as stream:
-                    data = stream.read(1024 * 1024 + 1)
-                if len(data) > 1024 * 1024:
-                    raise ValueError("survey or prior decision exceeds its size limit")
-                return data
 
             packet = SurveyPacket.model_validate_json(
                 evidence_bytes(args.survey_packet)
@@ -391,9 +437,12 @@ def main() -> None:
                         {
                             "report": report.model_dump(mode="json"),
                             "draft_missions": [draft.to_dict() for draft in drafts],
+                            **shadow,
                         }
                     )
                 )
+            elif shadow:
+                print(json.dumps({"report": report.model_dump(mode="json"), **shadow}))
             else:
                 print(report.model_dump_json())
             return
@@ -408,6 +457,7 @@ def main() -> None:
                     "before_version": earlier,
                     "after_version": args.version,
                     **result,
+                    **shadow,
                 }
             )
         )
