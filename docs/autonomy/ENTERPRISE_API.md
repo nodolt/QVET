@@ -159,6 +159,44 @@ Quoting does not sign or submit a transaction. The local-validator check uploads
 
 The workflow database commits new campaign ownership and financial terms together. Legacy operator assignments remain readable and migrate to authoritative ownership on an identical owner retry. A campaign already present without an owner is not claimable through the API; assign it through the operator CLI.
 
+## Advisory corridor change evidence
+
+`python -m scripts.corridor_consumer` accepts `--compare-version` and
+`--survey-packet FILE` after setting `QVET_CORRIDOR_API_TOKEN`. Use the same
+bounding box, `--as-of-ns`, and `--max-age-seconds` for the comparison. Both
+versions and exact artifact SHA-256 digests must match the authenticated releases.
+Each packet names a release, two sorted versions, two artifact digests, one
+evidence source (`fixture` or `research`), selected same-resolution H3 cells,
+and their pre-registered surveys. A survey supplies an evidence digest,
+pseudonymous operator, device and independence group, observation time, local ENU
+frame, compatible calibration commitment, visibility flag, registration error
+and signed horizontal displacement in centimetres. Use a null displacement for
+unobserved geometry. Register to the same baseline and match the same feature
+before supplying pairs of surveys. Packet labels and visibility are assertions
+by the authorized offline evidence producer, not physical proofs.
+
+Positive, directionally consistent displacement yields `supported_change`.
+Matched geometry inside the stability margin yields `observed_unchanged`.
+Missing returns, occlusion, stale observations, incompatible calibration,
+correlated observations or conflicting geometry yield
+`insufficient_observation`; missing returns never imply removal. These are
+heuristic advisory outcomes, not calibrated probabilities or navigation advice.
+The report exposes evidence commitments and a reason, not operator or device
+identities. Pass an earlier report with `--prior-change FILE --prior-sha256 HEX`
+using a digest retained through a trusted channel. A new contrary supported
+decision links the prior event through `supersedes`; it does not overwrite it or
+prove the old observation was false at its original timestamp.
+
+`--verification-terms FILE` takes a campaign ID, remaining atomic-unit budget,
+deadline and per-cell estimates `[cost_atomic, resolution_bps, ready_at_ns]`.
+It ranks unresolved cells by assumed information value per atomic unit and emits
+bounded `MappingMissionV1` drafts. The draft discloses the target and collection
+terms, not the prior change hypothesis. It does not open a mission, reserve
+escrow, admit a contributor, or issue a reward. The existing workflow remains
+authoritative for those actions. Suitable independently labeled field data,
+buyer tolerances and evidence-producer admission are required before promoting
+this offline workflow.
+
 ## Pinned corridor releases
 
 An operator publishes a release from one to 32 exact WorldGraph tile versions. The owner needs an entitlement to every tile. The release stores a canonical manifest and its GeoJSON artifact in the enterprise database. Repeating the same publication returns the original version. Changing inputs, terms, or content requires a higher version under the same owner.

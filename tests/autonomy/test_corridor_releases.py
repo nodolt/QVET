@@ -1,10 +1,15 @@
 import hashlib
+import io
+import json
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
+from urllib.request import Request
 
+import h3  # type: ignore[import-untyped]
 from fastapi.testclient import TestClient
 
 from qvet_autonomy.api.app import create_app
@@ -16,6 +21,7 @@ from scripts.corridor_consumer import (
     compare_releases,
     count_landmarks,
     inspect_landmarks,
+    main,
 )
 from tests.autonomy.test_enterprise_api import _auth, _settings
 from tests.autonomy.test_world_store import _tile
@@ -178,6 +184,69 @@ class CorridorReleaseTests(unittest.TestCase):
                 )
                 self.assertEqual(
                     (comparison.fresh_delta, comparison.stale_delta), (1, -1)
+                )
+                cell = h3.latlng_to_cell(41.7151, 44.8271, 9)
+                packet = Path(directory) / "survey.json"
+                packet.write_text(
+                    json.dumps(
+                        {
+                            "release_id": "route-a",
+                            "versions": [1, 2],
+                            "artifacts": [
+                                hashlib.sha256(artifact.content).hexdigest(),
+                                hashlib.sha256(second_bytes).hexdigest(),
+                            ],
+                            "cells": [cell],
+                            "source": "fixture",
+                            "surveys": [],
+                        }
+                    ),
+                    encoding="utf-8",
+                )
+
+                class LocalTransport:
+                    def open(self, request: Request, *, timeout: int) -> io.BytesIO:
+                        response = client.get(
+                            request.selector, headers=dict(request.header_items())
+                        )
+                        return io.BytesIO(response.raise_for_status().content)
+
+                output = io.StringIO()
+                with (
+                    patch(
+                        "scripts.corridor_consumer.build_opener",
+                        return_value=LocalTransport(),
+                    ),
+                    patch.dict("os.environ", {"QVET_CORRIDOR_API_TOKEN": owner.token}),
+                    patch("sys.stdout", output),
+                    patch.object(
+                        sys,
+                        "argv",
+                        [
+                            "corridor_consumer",
+                            "http://127.0.0.1",
+                            "route-a",
+                            "2",
+                            "44",
+                            "41",
+                            "45",
+                            "42",
+                            "--compare-version",
+                            "1",
+                            "--as-of-ns",
+                            "1000000201",
+                            "--max-age-seconds",
+                            "1",
+                            "--survey-packet",
+                            str(packet),
+                        ],
+                    ),
+                ):
+                    main()
+                change = json.loads(output.getvalue())
+                self.assertEqual(change["versions"], [1, 2])
+                self.assertEqual(
+                    change["events"][0]["outcome"], "insufficient_observation"
                 )
                 with self.assertRaisesRegex(ValueError, "does not match"):
                     compare_releases(

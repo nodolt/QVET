@@ -10,6 +10,7 @@ import re
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass
 from decimal import Decimal
+from pathlib import Path
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
@@ -221,6 +222,20 @@ def main() -> None:
     parser.add_argument("--max-age-seconds", type=int)
     parser.add_argument("--min-confidence-bps", type=int, default=0)
     parser.add_argument("--compare-version", type=int, help="earlier pinned version")
+    parser.add_argument(
+        "--survey-packet", type=Path, help="local advisory survey evidence JSON"
+    )
+    parser.add_argument(
+        "--prior-change", type=Path, help="previous pinned change report JSON"
+    )
+    parser.add_argument(
+        "--prior-sha256", help="trusted SHA-256 of the exact previous report"
+    )
+    parser.add_argument(
+        "--verification-terms",
+        type=Path,
+        help="emit advisory resurvey drafts using supplied terms",
+    )
     args = parser.parse_args()
     origin = urlsplit(args.origin)
     if (
@@ -249,6 +264,14 @@ def main() -> None:
         parser.error(
             "comparison requires an earlier version and one common freshness window"
         )
+    if (
+        (args.survey_packet and args.compare_version is None)
+        or (bool(args.prior_change) != bool(args.prior_sha256))
+        or ((args.prior_change or args.verification_terms) and not args.survey_packet)
+    ):
+        parser.error(
+            "a change report needs pinned versions, and corrections need a prior report with its trusted digest"
+        )
     url = f"{args.origin.rstrip('/')}/api/autonomy/v1/corridors/{args.release_id}"
     opener = build_opener(_NoRedirects())
 
@@ -269,17 +292,111 @@ def main() -> None:
     )
     if args.compare_version is not None:
         earlier = args.compare_version
+        baseline = PinnedRelease(
+            earlier, json.loads(fetch(earlier, "")), fetch(earlier, "/artifact")
+        )
         comparison = compare_releases(
             args.release_id,
-            PinnedRelease(
-                earlier, json.loads(fetch(earlier, "")), fetch(earlier, "/artifact")
-            ),
+            baseline,
             current,
             args.bbox,
             as_of_ns=args.as_of_ns,
             max_age_ns=args.max_age_seconds * 1_000_000_000,
             minimum_confidence_bps=args.min_confidence_bps,
         )
+        if args.survey_packet:
+            import h3  # type: ignore[import-untyped]
+
+            from qvet_autonomy.world.corridor_change import (
+                ChangeReport,
+                SurveyPacket,
+                VerificationTerms,
+                evaluate_change,
+                plan_verification,
+            )
+
+            def evidence_bytes(path: Path) -> bytes:
+                with path.open("rb") as stream:
+                    data = stream.read(1024 * 1024 + 1)
+                if len(data) > 1024 * 1024:
+                    raise ValueError("survey or prior decision exceeds its size limit")
+                return data
+
+            packet = SurveyPacket.model_validate_json(
+                evidence_bytes(args.survey_packet)
+            )
+            if (
+                packet.release_id != args.release_id
+                or packet.versions != (earlier, current.version)
+                or packet.artifacts
+                != (
+                    hashlib.sha256(baseline.artifact).hexdigest(),
+                    hashlib.sha256(current.artifact).hexdigest(),
+                )
+                or any(
+                    _object(item.manifest).get("source") != packet.source
+                    for item in (baseline, current)
+                )
+            ):
+                raise ValueError("survey packet does not match the retrieved releases")
+            west, south, east, north = args.bbox
+            for cell in packet.cells:
+                if not h3.is_valid_cell(cell):
+                    raise ValueError("invalid selected survey cell")
+                lat, lon = h3.cell_to_latlng(cell)
+                if not south <= lat <= north or not (
+                    west <= lon <= east if west <= east else lon >= west or lon <= east
+                ):
+                    raise ValueError(
+                        "survey cell center lies outside the selected bounds"
+                    )
+            prior = None
+            if args.prior_change:
+                raw_prior = evidence_bytes(args.prior_change)
+                if hashlib.sha256(raw_prior).hexdigest() != args.prior_sha256:
+                    raise ValueError("prior change report digest mismatch")
+                prior = ChangeReport.model_validate_json(raw_prior)
+                if not earlier < prior.versions[1] < current.version:
+                    raise ValueError(
+                        "prior change report must reference an earlier release"
+                    )
+                prior_artifact = fetch(prior.versions[1], "/artifact")
+                if hashlib.sha256(prior_artifact).hexdigest() != prior.artifacts[1]:
+                    raise ValueError("prior change report artifact mismatch")
+            report = evaluate_change(
+                release_id=packet.release_id,
+                versions=packet.versions,
+                artifacts=packet.artifacts,
+                cells=packet.cells,
+                as_of_ns=args.as_of_ns,
+                max_age_ns=args.max_age_seconds * 1_000_000_000,
+                source=packet.source,
+                surveys=packet.surveys,
+                prior=prior,
+            )
+            if args.verification_terms:
+                terms = VerificationTerms.model_validate_json(
+                    evidence_bytes(args.verification_terms)
+                )
+                drafts = plan_verification(
+                    report,
+                    terms.campaign_id,
+                    terms.estimates,
+                    available_atomic=terms.available_atomic,
+                    now_ns=report.as_of_ns,
+                    deadline_ns=terms.deadline_ns,
+                )
+                print(
+                    json.dumps(
+                        {
+                            "report": report.model_dump(mode="json"),
+                            "draft_missions": [draft.to_dict() for draft in drafts],
+                        }
+                    )
+                )
+            else:
+                print(report.model_dump_json())
+            return
         result = asdict(comparison)
         for name in ("before", "after"):
             oldest = result[name]["oldest_seen_ns"]
