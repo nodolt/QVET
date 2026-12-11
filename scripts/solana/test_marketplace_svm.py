@@ -162,19 +162,58 @@ def run(artifacts: Path, cases: int) -> dict[str, object]:
         persist(campaign, market, campaign_data.ljust(174, b"\0"))
         campaigns[label] = (campaign, vault)
 
-    revoked = False
+    paused = revoked = False
+    rotated_key = key()
+    active_key = device_key
+    epoch = 1
+    transitions: dict[str, int] = {}
     successes = failures = earned = fees = 0
     debit = {label: 0 for label in campaigns}
     coverage: dict[str, int] = {}
     for index in range(cases):
+        if index == cases // 4 and index < cases // 2:
+            rotate = Instruction(
+                registry_program,
+                discriminator("global", "rotate_device")
+                + struct.pack("<I", 1)
+                + CONFIG,
+                [
+                    ro(registry),
+                    AccountMeta(issuer.pubkey(), True, False),
+                    rw(device),
+                    AccountMeta(device_key.pubkey(), True, False),
+                    AccountMeta(rotated_key.pubkey(), True, False),
+                ],
+            )
+            assert execute(rotate, authority, issuer, device_key, rotated_key)
+            epoch, active_key = 2, rotated_key
+            transitions["device_rotated"] = 1
         if index == cases // 2:
             revoke = Instruction(
                 registry_program,
-                discriminator("global", "revoke_device") + struct.pack("<I", 1),
+                discriminator("global", "revoke_device") + struct.pack("<I", epoch),
                 [ro(registry), AccountMeta(issuer.pubkey(), True, False), rw(device)],
             )
             assert execute(revoke, authority, issuer)
             revoked = True
+            transitions["device_revoked"] = 1
+        if index % 13 == 1:
+            pause = Instruction(
+                market,
+                discriminator("global", "set_marketplace_paused") + bytes([not paused]),
+                [rw(account), AccountMeta(issuer.pubkey(), True, False)],
+            )
+            vm.expire_blockhash()
+            assert execute(pause, authority, issuer)
+            paused = not paused
+            action = "paused" if paused else "resumed"
+            transitions[action] = transitions.get(action, 0) + 1
+        expired = index >= cases * 7 // 8 and cases >= 8
+        if expired and vm.get_clock().unix_timestamp <= deadline:
+            clock = vm.get_clock()
+            clock.unix_timestamp = deadline + 1
+            vm.set_clock(clock)
+            transitions["expired"] = 1
         label = rng.choice(list(campaigns))
         fault = rng.choice(
             (
@@ -225,16 +264,19 @@ def run(artifacts: Path, cases: int) -> dict[str, object]:
         ]
         if protected:
             data += (
-                struct.pack("<I", 2 if fault == "stale_epoch" else 1)
+                struct.pack("<I", epoch + 1 if fault == "stale_epoch" else epoch)
                 + CONFIG
-                + bytes(device_key.pubkey())
+                + bytes(active_key.pubkey())
                 + ADMISSION
             )
             metas.append(ro(device))
         ix = Instruction(market, data, metas)
         expected = (
-            fault == "valid" or (fault == "stale_epoch" and not protected)
-        ) and not (protected and revoked)
+            (fault == "valid" or (fault == "stale_epoch" and not protected))
+            and not (protected and revoked)
+            and not paused
+            and not expired
+        )
         assert execute(ix, signer) == expected, (SEED, index, label, fault, revoked)
         if expected:
             successes += 1
@@ -253,6 +295,32 @@ def run(artifacts: Path, cases: int) -> dict[str, object]:
         state = vm.get_account(campaign)
         assert state is not None
         assert int.from_bytes(state.data[112:120], "little") == amount(vault)
+    if transitions.get("expired"):
+        refund_account = associated_token(issuer.pubkey(), mint)
+        token_account(refund_account, issuer.pubkey(), 0)
+        refunded = 0
+        for label, (campaign, vault) in campaigns.items():
+            reclaim = Instruction(
+                market,
+                discriminator("global", "cancel_or_reclaim_campaign"),
+                [
+                    ro(account),
+                    rw(campaign),
+                    rw(vault),
+                    ro(mint),
+                    rw(refund_account),
+                    AccountMeta(issuer.pubkey(), True, True),
+                    ro(TOKEN),
+                ],
+            )
+            vm.expire_blockhash()
+            assert execute(reclaim, issuer)
+            refunded += INITIAL - debit[label]
+            assert amount(vault) == 0 and amount(refund_account) == refunded
+            vm.expire_blockhash()
+            assert not execute(reclaim, issuer)
+        assert earned + fees + refunded == INITIAL * len(campaigns)
+        transitions["reclaimed"] = len(campaigns)
     return {
         "engine": "solders LiteSVM",
         "seed": SEED,
@@ -261,6 +329,7 @@ def run(artifacts: Path, cases: int) -> dict[str, object]:
         "rejected": failures,
         "replays_rejected": successes,
         "cases": coverage,
+        "lifecycle": transitions,
         "elapsed_s": perf_counter() - start,
         "program_sha256": binaries,
     }

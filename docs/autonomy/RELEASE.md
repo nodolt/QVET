@@ -46,6 +46,22 @@ pnpm test:marketplace:local --device-proof --evidence-dir .tmp/release-device
 python -m scripts.solana.test_marketplace_svm "$HOME/.cache/qvet-sbf-output" --cases 1000
 ```
 
-The legacy run includes a buyer-paid purchase and a distinct sponsored buyer with zero SOL. The protected run verifies registry lifecycle and device-bound settlement. LiteSVM seeds the marketplace config, campaign and token accounts, executes device registration/revocation and payout instructions, and checks balances and replay. It does not test validator RPC finality, program upgrade custody, or public checkout.
+The legacy run includes a buyer-paid purchase and a distinct sponsored buyer with zero SOL. The sponsored checkout sends to Agave, withholds the successful RPC response from the submitting API, and terminates that process before reconciliation. Two concurrent requests retry the saved offer. The run checks that the signed wire bytes, signature, fee payer and block height limit stay unchanged, the buyer is debited once, the sponsor pays one fee, the same artifact is delivered, and another tenant receives no access. The protected run verifies registry lifecycle and device-bound settlement. Its exported files contain commitments, not source dataset bytes. LiteSVM seeds the marketplace config, campaign and token accounts, executes device registration/revocation and payout instructions, and checks balances and replay. It does not test validator RPC finality, program upgrade custody, or public checkout.
+
+For contributor dispatch, a browser journal fences submissions per Devnet
+claim across same-origin tabs. A transaction that QVET signs locally records
+its signature before sending. With a wallet that signs and sends internally,
+QVET first records that a signature may be unavailable. If the wallet returns
+no signature, inspect wallet history; do not clear the attempt or request a
+replacement based on an RPC timeout or a missing account. This journal is
+browser-local, not a server accounting record. Clearing browser data or
+changing devices loses that recovery state. Devnet status does not settle the
+simulated demo ledger. Production accounting still requires the finalized
+reconciler.
+
+The local checkout restore scenario verifies two backup cutoffs: authenticated
+intent survives in the first and finalized chain evidence restores entitlement
+without another debit; when intent is missing, read-only reconciliation grants
+no access. That case needs operator review, not an automatic replacement charge.
 
 Roadside traffic control modules (`qvet_demo/`) remain separate from the Autonomy evidence archive. Field actuation requires its own release gate, including independent verification of the fallback when sensor frames stop.

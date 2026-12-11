@@ -6,6 +6,7 @@ import argparse
 import hashlib
 import json
 import re
+import stat
 import subprocess
 import tempfile
 import zipfile
@@ -63,6 +64,8 @@ def _object(raw: object) -> dict[str, object]:
 
 
 def verify(path: Path) -> dict[str, object]:
+    if path.stat().st_size > MAX_UNPACKED_BYTES + 1024 * 1024:
+        raise ValueError("Unexpected release archive inventory or size")
     with zipfile.ZipFile(path) as archive:
         entries = archive.infolist()
         expected = DATA_FILES | {MANIFEST}
@@ -70,6 +73,10 @@ def verify(path: Path) -> dict[str, object]:
             len(entries) != len(expected)
             or {entry.filename for entry in entries} != expected
             or sum(entry.file_size for entry in entries) > MAX_UNPACKED_BYTES
+            or any(
+                stat.S_IFMT(entry.external_attr >> 16) not in (0, stat.S_IFREG)
+                for entry in entries
+            )
         ):
             raise ValueError("Unexpected release archive inventory or size")
         data = {name: archive.read(name) for name in expected}
@@ -169,11 +176,15 @@ def _source_fingerprint() -> str:
             "qvet_autonomy",
             "schemas",
             "solana/programs/qvet_marketplace",
+            "solana/programs/qvet_device_registry",
             "solana/idl/qvet_marketplace.json",
+            "solana/idl/qvet_device_registry.json",
+            "solana/Cargo.lock",
             "lib/solana/marketplace",
             "scripts/solana",
             "scripts/autonomy_release.py",
             "scripts/verify_autonomy_demo.py",
+            "scripts/verify_capture_value.py",
             "requirements-autonomy.txt",
             "requirements-autonomy-rust.txt",
             "pnpm-lock.yaml",

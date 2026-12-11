@@ -11,9 +11,11 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
+import { createServer as createHttpServer } from "node:http";
 import { createServer } from "node:net";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
@@ -58,6 +60,7 @@ import {
   dispatchMarketplaceSettlement,
   prepareDeviceMarketplaceSettlement,
   prepareMarketplaceSettlement,
+  type PreparedMarketplaceSettlement,
 } from "../../lib/solana/marketplace/live-client.ts";
 import { decodeCampaign } from "../../lib/solana/marketplace/campaign-account.ts";
 
@@ -178,7 +181,6 @@ async function main(): Promise<void> {
           mkdirSync(output);
           for (const name of [
             "signed-capture-evidence.json",
-            "restricted-capture-dataset.json",
             "local-validator-evidence.json",
           ]) {
             copyFileSync(
@@ -819,7 +821,13 @@ async function runMarketplaceFlow(
   };
   const reservation = runDurableReconciliation(settlementLineage);
   assert.equal(reservation.status, "RESERVED");
-  const settlement = await dispatchMarketplaceSettlement(prepared, RPC_URL);
+  const settlement = await submitWithJournal(
+    rpc,
+    prepared,
+    stateDirectory,
+    "payout",
+    true,
+  );
 
   assert.equal(
     await tokenBalance(rpc, contributorTokenAccount),
@@ -844,7 +852,7 @@ async function runMarketplaceFlow(
   );
 
   await assert.rejects(
-    dispatchMarketplaceSettlement(prepared, RPC_URL),
+    submitWithJournal(rpc, prepared, stateDirectory, "duplicate"),
     /settlement simulation failed/iu,
   );
   assert.equal(
@@ -958,9 +966,10 @@ async function runMarketplaceFlow(
     claim: refreshed.claimPda,
   };
   assert.equal(runDurableReconciliation(refreshLineage).status, "RESERVED");
-  const refreshSettlement = await dispatchMarketplaceSettlement(
+  const refreshSettlement = await submitWithJournal(
+    rpc,
     refreshed,
-    RPC_URL,
+    stateDirectory,
   );
   const refreshedReceipt = runDurableReconciliation({
     ...refreshLineage,
@@ -1021,7 +1030,10 @@ async function runMarketplaceFlow(
   const sponsorBefore = (
     await rpc.getBalance(feePayer, { commitment: "confirmed" }).send()
   ).value;
+  const buyerBefore = await tokenBalance(rpc, sponsoredToken);
+  const merchantBefore = await tokenBalance(rpc, treasuryTokenAccount);
   assert.equal(sponsorBefore, BigInt(1_000_000));
+  assert.equal(buyerBefore, CORRIDOR_PRICE_ATOMIC);
   assert.equal((await rpc.getBalance(sponsoredBuyer).send()).value, BigInt(0));
   runPython(salesScript, [
     "offer",
@@ -1043,7 +1055,20 @@ async function runMarketplaceFlow(
   ]);
   assert(typeof newSale.signature === "string");
   assertIsSignature(newSale.signature);
-  assert.equal(await tokenBalance(rpc, sponsoredToken), BigInt(0));
+  assert.equal(
+    newSale.recovery,
+    "accepted-response-lost-process-killed-two-retries",
+  );
+  assert.equal(newSale.recovery_signature, newSale.signature);
+  assert.equal(newSale.recovery_fee_payer, feePayer);
+  assert.match(
+    requiredText(newSale, "recovery_last_valid_height"),
+    /^[1-9]\d*$/,
+  );
+  const buyerAfter = await tokenBalance(rpc, sponsoredToken);
+  const merchantAfter = await tokenBalance(rpc, treasuryTokenAccount);
+  assert.equal(buyerAfter, BigInt(0));
+  assert.equal(merchantAfter - merchantBefore, CORRIDOR_PRICE_ATOMIC);
   assert.equal((await rpc.getBalance(sponsoredBuyer).send()).value, BigInt(0));
   const sponsorAfter = (
     await rpc.getBalance(feePayer, { commitment: "finalized" }).send()
@@ -1056,6 +1081,12 @@ async function runMarketplaceFlow(
     })
     .send();
   assert.ok(sponsoredTx?.meta);
+  assert.equal(
+    createHash("sha256")
+      .update(Buffer.from(sponsoredTx.transaction[0], "base64"))
+      .digest("hex"),
+    newSale.recovery_wire_sha256,
+  );
   assert.equal(sponsorBefore - sponsorAfter, sponsoredTx.meta.fee);
   assert.equal(sponsoredTx.meta.fee, BigInt(10_000));
   assert.notEqual(sale.signature, newSale.signature);
@@ -1077,6 +1108,15 @@ async function runMarketplaceFlow(
     })
     .send();
   assert.ok(legacyTx?.meta);
+  const campaignAccount = (
+    await rpc
+      .getAccountInfo(campaign, { commitment: "finalized", encoding: "base64" })
+      .send()
+  ).value;
+  assert.ok(
+    campaignAccount &&
+      campaignAccount.owner === QVET_MARKETPLACE_PROGRAM_ADDRESS,
+  );
 
   return {
     execution_mode: "local-validator",
@@ -1095,6 +1135,7 @@ async function runMarketplaceFlow(
     contributor_tenant,
     campaign_id: CAMPAIGN_ID,
     campaign_address: campaign,
+    campaign_account_base64: campaignAccount.data[0],
     treasury_fee_bps: FEE_BPS.toString(),
     recipient: contributor.address,
     reward_quote_id,
@@ -1111,6 +1152,7 @@ async function runMarketplaceFlow(
     paused_reclaim_atomic: RECLAIM_BUDGET_ATOMIC.toString(),
     reconciliation_status: "FINALIZED",
     recovered_after_submission: "true",
+    contributor_recovery: "validator-accepted-response-lost-journal-reopened",
     corridor_sale_signature: sale.signature,
     corridor_artifact_sha256: sale.artifact_sha256,
     corridor_stale_landmark_points: sale.stale_landmark_points,
@@ -1135,6 +1177,19 @@ async function runMarketplaceFlow(
       "base64",
     ).length,
     refresh_corridor_zero_sol_buyer: "true",
+    sponsored_checkout_recovery: newSale.recovery,
+    sponsored_checkout_recovery_signature: newSale.recovery_signature,
+    sponsored_checkout_recovery_fee_payer: newSale.recovery_fee_payer,
+    sponsored_checkout_recovery_last_valid_height:
+      newSale.recovery_last_valid_height,
+    sponsored_checkout_recovery_wire_sha256: newSale.recovery_wire_sha256,
+    sponsored_checkout_restore: newSale.recovery_restore,
+    sponsored_checkout_buyer_before_atomic: buyerBefore.toString(),
+    sponsored_checkout_buyer_after_atomic: buyerAfter.toString(),
+    sponsored_checkout_merchant_before_atomic: merchantBefore.toString(),
+    sponsored_checkout_merchant_after_atomic: merchantAfter.toString(),
+    sponsored_checkout_sponsor_before_lamports: sponsorBefore.toString(),
+    sponsored_checkout_sponsor_after_lamports: sponsorAfter.toString(),
   };
 }
 
@@ -1246,6 +1301,7 @@ async function runDeviceBoundFlow(input: {
   treasuryTokenAccount: Address;
 }): Promise<Record<string, unknown>> {
   const {
+    stateDirectory,
     rpc,
     sponsor,
     upgradeAuthority,
@@ -1424,7 +1480,7 @@ async function runDeviceBoundFlow(input: {
     await tokenBalance(rpc, market.campaignVault),
     CAMPAIGN_BUDGET_ATOMIC,
   );
-  const settlement = await dispatchMarketplaceSettlement(prepared, RPC_URL);
+  const settlement = await submitWithJournal(rpc, prepared, stateDirectory);
   await assert.rejects(
     sendInstructions(rpc, settlementAuthority, [prepared.instruction]),
     /already in use/u,
@@ -1911,6 +1967,119 @@ async function sendInstructions(
   assertIsSignature(signatureText);
   await waitForConfirmation(rpc, signatureText);
   return signatureText;
+}
+
+async function submitWithJournal(
+  rpc: LocalRpc,
+  prepared: PreparedMarketplaceSettlement,
+  directory: string,
+  suffix = "payout",
+  loseResponse = false,
+): Promise<{ signature: string; slot: bigint }> {
+  const genesis = await rpc.getGenesisHash().send();
+  const pathToAttempt = path.join(
+    directory,
+    `${prepared.claimPda}-${suffix}.txt`,
+  );
+  const check = (url = RPC_URL) =>
+    dispatchMarketplaceSettlement(
+      prepared,
+      {
+        read: () =>
+          existsSync(pathToAttempt)
+            ? readFileSync(pathToAttempt, "utf8")
+            : null,
+        write: (signature) =>
+          writeFileSync(pathToAttempt, signature, { flag: "wx", flush: true }),
+      },
+      url,
+      genesis,
+    );
+  const first = loseResponse
+    ? await discardAcceptedReply(check)
+    : await check();
+  assert.ok(first.signature, "payout did not record its signature");
+  for (let attempt = 0; attempt < 60; attempt += 1) {
+    const current = await check();
+    assert.equal(current.signature, first.signature);
+    if (current.state === "finalized")
+      return { signature: first.signature, slot: current.slot };
+    assert.notEqual(
+      current.state,
+      "failed",
+      "local payout finalized with an error",
+    );
+    await delay(500);
+  }
+  throw new Error("local payout did not finalize before the recovery deadline");
+}
+
+async function discardAcceptedReply(
+  submit: (url: string) => ReturnType<typeof dispatchMarketplaceSettlement>,
+): ReturnType<typeof dispatchMarketplaceSettlement> {
+  let accepted: string | undefined;
+  let relayFailure: unknown;
+  const proxy = createHttpServer(async (request, response) => {
+    try {
+      const chunks: Buffer[] = [];
+      let length = 0;
+      for await (const chunk of request) {
+        assert.ok(Buffer.isBuffer(chunk));
+        length += chunk.length;
+        assert.ok(
+          length <= 16_384,
+          "local test relay request exceeded the limit",
+        );
+        chunks.push(chunk);
+      }
+      const body = Buffer.concat(chunks).toString("utf8");
+      const upstream = await fetch(RPC_URL, {
+        method: "POST",
+        body,
+        headers: { "Content-Type": "application/json" },
+        signal: AbortSignal.timeout(5_000),
+      });
+      const payload = await upstream.text();
+      const message: unknown = JSON.parse(body);
+      if (isRecord(message) && message.method === "sendTransaction") {
+        const result: unknown = JSON.parse(payload);
+        assert.ok(
+          upstream.ok && isRecord(result) && typeof result.result === "string",
+        );
+        assert.equal(
+          accepted,
+          undefined,
+          "relay saw a second payment submission",
+        );
+        accepted = result.result;
+        response.destroy();
+        return;
+      }
+      response.writeHead(upstream.status, {
+        "Content-Type": "application/json",
+      });
+      response.end(payload);
+    } catch (error: unknown) {
+      relayFailure = error;
+      response.destroy();
+    }
+  });
+  try {
+    await new Promise<void>((resolve, reject) => {
+      proxy.once("error", reject);
+      proxy.listen(0, "127.0.0.1", resolve);
+    });
+    const address = proxy.address();
+    assert.ok(address && typeof address !== "string");
+    const result = await submit(`http://127.0.0.1:${address.port}`);
+    if (relayFailure) throw relayFailure;
+    assert.ok(accepted, "validator did not accept the interrupted payout");
+    assert.equal(result.signature, accepted);
+    return result;
+  } finally {
+    proxy.closeAllConnections();
+    proxy.close();
+  }
 }
 
 async function waitForConfirmation(
