@@ -324,12 +324,44 @@ export function DemoMissionRail({
     if (!prepared) return;
     setBusy(true);
     try {
-      const confirmed = await dispatchMarketplaceSettlement(prepared);
-      setSignature(confirmed.signature);
-      setStatus(
-        `Devnet settlement confirmed in slot ${confirmed.slot.toString()}.`,
+      const key = `qvet:devnet-settlement:v1:${prepared.claimPda}`;
+      if (!navigator.locks) {
+        throw new Error(
+          "This browser does not support safe settlement locking.",
+        );
+      }
+      const result = await navigator.locks.request(key, () =>
+        dispatchMarketplaceSettlement(prepared, {
+          read: () => window.localStorage.getItem(key),
+          write: (value) => window.localStorage.setItem(key, value),
+        }),
       );
-      onSettled();
+      setSignature(result.signature);
+      switch (result.state) {
+        case "finalized":
+          setStatus(
+            `Devnet transaction finalized in slot ${result.slot}. This does not settle the demo ledger.`,
+          );
+          break;
+        case "failed":
+          setStatus(
+            "The Devnet transaction finalized with an error. Review the original attempt before retrying.",
+          );
+          break;
+        case "confirmed":
+        case "submitted":
+          setStatus(
+            "Awaiting Devnet finality. Check the same saved attempt without signing again.",
+          );
+          break;
+        case "unknown":
+          setStatus(
+            result.signature
+              ? "Transaction status is unknown. Check the saved attempt again later."
+              : "The wallet did not return a signature. Review wallet history before attempting settlement again.",
+          );
+          break;
+      }
     } catch (error: unknown) {
       setStatus(
         error instanceof Error ? error.message : "Devnet settlement failed",
@@ -716,15 +748,14 @@ export function DemoMissionRail({
             disabled={busy}
             onClick={sendDevnet}
           >
-            {busy ? "Awaiting confirmation..." : "Confirm Solana Settlement"}
+            {busy
+              ? "Checking settlement..."
+              : "Submit or check Solana settlement"}
           </button>
         </>
       )}
-      {state === "SETTLED" && (
-        <button
-          type="button"
-          onClick={mode === "demo" ? settleCampaign : sendDevnet}
-        >
+      {state === "SETTLED" && mode === "demo" && (
+        <button type="button" onClick={settleCampaign}>
           Verify replay protection
         </button>
       )}

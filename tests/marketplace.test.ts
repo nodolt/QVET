@@ -4,6 +4,10 @@ import { describe, it } from "node:test";
 
 import { address, generateKeyPairSigner, getAddressEncoder } from "@solana/kit";
 import { decodeCampaign } from "../lib/solana/marketplace/campaign-account.ts";
+import {
+  runSettlementAttempt,
+  type SettlementJournal,
+} from "../lib/solana/marketplace/submission.ts";
 
 import {
   AUTONOMY_CHUNK_IDS,
@@ -39,6 +43,62 @@ const treasury = address("Vote111111111111111111111111111111111111111");
 const usdcMint = address("4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU");
 
 describe("QVET Autonomy marketplace", () => {
+  it("recovers a lost response using the persisted signature without signing again", async () => {
+    let saved: string | null = null;
+    const journal = (): SettlementJournal => ({
+      read: () => saved,
+      write: (value) => {
+        saved = value;
+      },
+    });
+    const sig = "1".repeat(64);
+    let submissions = 0;
+    const submit = async (remember: (signature: string | null) => void) => {
+      submissions++;
+      remember(sig);
+      throw new Error("transport closed");
+    };
+    const pending = await runSettlementAttempt(journal(), submit, async () => ({
+      state: "confirmed",
+      slot: BigInt(8),
+    }));
+    assert.equal(pending.state, "confirmed");
+    const recovered = await runSettlementAttempt(
+      journal(),
+      submit,
+      async (signature) => {
+        assert.equal(signature, sig);
+        return { state: "finalized", slot: BigInt(9) };
+      },
+    );
+    assert.equal(recovered.state, "finalized");
+    assert.equal(submissions, 1);
+  });
+
+  it("does not submit a new attempt when a wallet withheld its signature", async () => {
+    let saved: string | null = null;
+    const journal: SettlementJournal = {
+      read: () => saved,
+      write: (value) => {
+        saved = value;
+      },
+    };
+    const unknown = await runSettlementAttempt(
+      journal,
+      async (remember) => {
+        remember(null);
+        throw new Error("wallet did not return a signature");
+      },
+      async () => assert.fail("no signature to query"),
+    );
+    assert.equal(unknown.state, "unknown");
+    const resumed = await runSettlementAttempt(
+      journal,
+      async () => assert.fail("never re-send"),
+      async () => assert.fail("no signature to query"),
+    );
+    assert.equal(resumed.state, "unknown");
+  });
   it("decodes the Anchor campaign layout before the trailing string", () => {
     const bytes = Buffer.alloc(174);
     createHash("sha256")

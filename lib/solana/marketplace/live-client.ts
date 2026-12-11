@@ -7,6 +7,7 @@ import {
   getAddressEncoder,
   getBase58Decoder,
   getBase64EncodedWireTransaction,
+  getSignatureFromTransaction,
   isTransactionSendingSigner,
   pipe,
   setTransactionMessageFeePayerSigner,
@@ -33,6 +34,11 @@ import {
   SYSTEM_PROGRAM_ADDRESS,
   TOKEN_PROGRAM_ADDRESS,
 } from "./constants.ts";
+import {
+  runSettlementAttempt,
+  type SettlementJournal,
+  type SettlementSubmission,
+} from "./submission.ts";
 
 const textEncoder = new TextEncoder();
 const U64_MAX = (BigInt(1) << BigInt(64)) - BigInt(1);
@@ -57,10 +63,7 @@ export interface PreparedMarketplaceSettlement {
   readonly summary: readonly string[];
 }
 
-export interface ConfirmedMarketplaceSettlement {
-  readonly signature: string;
-  readonly slot: bigint;
-}
+export type { SettlementSubmission } from "./submission.ts";
 
 export interface DeviceSettlementEvidence {
   readonly device: Address;
@@ -193,74 +196,87 @@ export async function prepareMarketplaceSettlement(
 
 export async function dispatchMarketplaceSettlement(
   prepared: PreparedMarketplaceSettlement,
+  journal: SettlementJournal,
   rpcUrl: string = SOLANA_DEVNET_RPC_URL,
-): Promise<ConfirmedMarketplaceSettlement> {
+  expectedGenesis = "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG",
+): Promise<SettlementSubmission> {
   const rpc = createSolanaRpc(rpcUrl);
-  const latestBlockhashResponse = await rpc
-    .getLatestBlockhash({ commitment: "confirmed" })
-    .send();
-  const message = pipe(
-    createTransactionMessage({ version: 0 }),
-    (current) => setTransactionMessageFeePayerSigner(prepared.signer, current),
-    (current) =>
-      setTransactionMessageLifetimeUsingBlockhash(
-        latestBlockhashResponse.value,
-        current,
-      ),
-    (current) =>
-      appendTransactionMessageInstruction(prepared.instruction, current),
+  if (
+    (await rpc
+      .getGenesisHash()
+      .send({ abortSignal: AbortSignal.timeout(10_000) })) !== expectedGenesis
+  ) {
+    throw new Error("Settlement RPC does not match the expected genesis");
+  }
+
+  return runSettlementAttempt(
+    journal,
+    async (remember) => {
+      const { value, context } = await rpc
+        .getLatestBlockhash({ commitment: "confirmed" })
+        .send({ abortSignal: AbortSignal.timeout(10_000) });
+      const message = pipe(
+        createTransactionMessage({ version: 0 }),
+        (current) =>
+          setTransactionMessageFeePayerSigner(prepared.signer, current),
+        (current) =>
+          setTransactionMessageLifetimeUsingBlockhash(value, current),
+        (current) =>
+          appendTransactionMessageInstruction(prepared.instruction, current),
+      );
+      if (isTransactionSendingSigner(prepared.signer)) {
+        remember(null);
+        const signatureBytes = await signAndSendTransactionMessageWithSigners(
+          message,
+          { minContextSlot: context.slot },
+        );
+        remember(getBase58Decoder().decode(signatureBytes));
+        return;
+      }
+
+      const signed = await signTransactionMessageWithSigners(message);
+      const encoded = getBase64EncodedWireTransaction(signed);
+      const simulation = await rpc
+        .simulateTransaction(encoded, {
+          commitment: "confirmed",
+          encoding: "base64",
+          sigVerify: true,
+        })
+        .send({ abortSignal: AbortSignal.timeout(10_000) });
+      if (simulation.value.err !== null) {
+        throw new Error(
+          `Devnet settlement simulation failed: ${formatRpcError(simulation.value.err)}`,
+        );
+      }
+      const signature = getSignatureFromTransaction(signed);
+      remember(signature);
+      await rpc
+        .sendTransaction(encoded, {
+          encoding: "base64",
+          preflightCommitment: "confirmed",
+          minContextSlot: context.slot,
+          maxRetries: BigInt(0),
+        })
+        .send({ abortSignal: AbortSignal.timeout(10_000) });
+    },
+    async (signature) => {
+      assertIsSignature(signature);
+      const statuses = await rpc
+        .getSignatureStatuses([signature], { searchTransactionHistory: true })
+        .send({ abortSignal: AbortSignal.timeout(10_000) });
+      const status = statuses.value[0];
+      if (status?.confirmationStatus === "finalized") {
+        return {
+          state: status.err === null ? "finalized" : "failed",
+          slot: status.slot,
+        };
+      }
+      if (status?.confirmationStatus === "confirmed") {
+        return { state: "confirmed", slot: status.slot };
+      }
+      return { state: status ? "submitted" : "unknown" };
+    },
   );
-  let signatureText: string;
-  if (isTransactionSendingSigner(prepared.signer)) {
-    const signatureBytes = await signAndSendTransactionMessageWithSigners(
-      message,
-      { minContextSlot: latestBlockhashResponse.context.slot },
-    );
-    signatureText = getBase58Decoder().decode(signatureBytes);
-  } else {
-    const signed = await signTransactionMessageWithSigners(message);
-    const encoded = getBase64EncodedWireTransaction(signed);
-    const simulation = await rpc
-      .simulateTransaction(encoded, {
-        commitment: "confirmed",
-        encoding: "base64",
-        sigVerify: true,
-      })
-      .send();
-    if (simulation.value.err !== null) {
-      throw new Error(
-        `Devnet settlement simulation failed: ${formatRpcError(simulation.value.err)}`,
-      );
-    }
-    signatureText = await rpc
-      .sendTransaction(encoded, {
-        encoding: "base64",
-        preflightCommitment: "confirmed",
-        minContextSlot: latestBlockhashResponse.context.slot,
-      })
-      .send();
-  }
-  assertIsSignature(signatureText);
-  const signature = signatureText;
-  for (let attempt = 0; attempt < 30; attempt += 1) {
-    const statuses = await rpc
-      .getSignatureStatuses([signature], { searchTransactionHistory: true })
-      .send();
-    const status = statuses.value[0];
-    if (status?.err !== null && status?.err !== undefined) {
-      throw new Error(
-        `Devnet settlement failed: ${formatRpcError(status.err)}`,
-      );
-    }
-    if (
-      status?.confirmationStatus === "confirmed" ||
-      status?.confirmationStatus === "finalized"
-    ) {
-      return { signature, slot: status.slot };
-    }
-    await new Promise<void>((resolve) => setTimeout(resolve, 1_000));
-  }
-  throw new Error("Devnet settlement confirmation timed out after 30 seconds");
 }
 
 function formatRpcError(error: unknown): string {

@@ -1389,7 +1389,7 @@ test.describe("autonomy unified demo", () => {
     expect(workerResponses).toHaveLength(1);
     expect(workerResponses[0]?.status).toBe(200);
     expect(workerResponses[0]?.url).toMatch(
-      /\/_next\/static\/media\/maplibre-gl-worker[^/]*\.mjs(?:\?|$)/,
+      /\/_next\/static\/(?:immutable\/)?media\/maplibre-gl-worker[^/]*\.mjs(?:\?|$)/,
     );
 
     await page
