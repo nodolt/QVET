@@ -37,4 +37,15 @@ Compare the JSON objects with `solana/idl/qvet_marketplace.json`. Release builds
 
 Before a Devnet release, review the clean source revision and IDL; reproduce and checksum the SBF binary; confirm the cluster genesis, program address, upgrade and admin custody, settlement successor, mint, treasury, and on-chain cost. Rehearse pause, rotation, and expired sponsor recovery with the same program build. After an authorized deployment, link the independently verified executable and finalized receipt for the released revision. Account existence alone does not prove binary provenance. Local validator runs use an ephemeral six-decimal SPL mint rather than live USDC.
 
+Anchor defaults to localnet. Run the legacy and protected checks separately; they use the same loopback port. On Linux the protected check builds both autonomy SBF files in `$HOME/.cache/qvet-sbf-output`. Windows builds them in WSL; supply the matching artifact directory to the LiteSVM runner.
+
+```sh
+python -m scripts.autonomy_context --check
+pnpm test:marketplace:local --evidence-dir .tmp/release-legacy
+pnpm test:marketplace:local --device-proof --evidence-dir .tmp/release-device
+python -m scripts.solana.test_marketplace_svm "$HOME/.cache/qvet-sbf-output" --cases 1000
+```
+
+The legacy run includes a buyer-paid purchase and a distinct sponsored buyer with zero SOL. The protected run verifies registry lifecycle and device-bound settlement. LiteSVM seeds the marketplace config, campaign and token accounts, executes device registration/revocation and payout instructions, and checks balances and replay. It does not test validator RPC finality, program upgrade custody, or public checkout.
+
 Roadside traffic control modules (`qvet_demo/`) remain separate from the Autonomy evidence archive. Field actuation requires its own release gate, including independent verification of the fallback when sensor frames stop.

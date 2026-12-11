@@ -36,6 +36,10 @@ jobs:
   local-validator:
     runs-on: ubuntu-24.04
     timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        proof: [legacy, protected]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -57,9 +61,18 @@ jobs:
           tar -xjf "$RUNNER_TEMP/agave.tar.bz2" -C "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/solana-release/bin" >> "$GITHUB_PATH"
       - run: mkdir -p .tmp && pnpm test:marketplace:local --evidence-dir .tmp/ci-evidence
+        if: matrix.proof == 'legacy'
         env:
           QVET_SBF_BOOTSTRAP: "1"
+      - run: mkdir -p .tmp && pnpm test:marketplace:local --device-proof --evidence-dir .tmp/ci-device-evidence
+        if: matrix.proof == 'protected'
+        env:
+          QVET_SBF_BOOTSTRAP: "1"
+      - run: python -m scripts.solana.test_marketplace_svm "$HOME/.cache/qvet-sbf-output" --cases 1000
+        if: matrix.proof == 'protected'
       - run: python -m scripts.verify_capture_value .tmp/ci-evidence
+        if: matrix.proof == 'legacy'
       - run: |
           python -m scripts.autonomy_release build .tmp/ci-evidence.zip --version 1.6.0 --evidence-dir .tmp/ci-evidence --candidate
           python -m scripts.autonomy_release verify .tmp/ci-evidence.zip
+        if: matrix.proof == 'legacy'
