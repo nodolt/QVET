@@ -3,7 +3,11 @@ from __future__ import annotations
 import unittest
 from typing import Literal, TypedDict
 
-from qvet_autonomy.world.corridor_change import evaluate_change, plan_verification
+from qvet_autonomy.world.corridor_change import (
+    ChangeReport,
+    evaluate_change,
+    plan_verification,
+)
 
 
 class Inputs(TypedDict):
@@ -17,16 +21,20 @@ class Inputs(TypedDict):
     surveys: list[dict[str, object]]
 
 
-def inputs() -> Inputs:
+def inputs(
+    *surveys: dict[str, object],
+    version: int = 2,
+    as_of_ns: int = 1_000,
+) -> Inputs:
     return {
         "release_id": "survey",
-        "versions": (1, 2),
-        "artifacts": ("1" * 64, "2" * 64),
+        "versions": (1, version),
+        "artifacts": ("1" * 64, str(version) * 64),
         "cells": ["8928308280fffff", "8928308280bffff"],
-        "as_of_ns": 1_000,
+        "as_of_ns": as_of_ns,
         "max_age_ns": 100,
         "source": "fixture",
-        "surveys": [],
+        "surveys": list(surveys),
     }
 
 
@@ -49,15 +57,13 @@ def survey(index: int, shift: int | None, **overrides: object) -> dict[str, obje
 
 class CorridorChangeTests(unittest.TestCase):
     def test_repeated_displacement_and_absence_are_different(self) -> None:
-        options = inputs()
-        options["surveys"] = [survey(1, 100), survey(2, 105)]
+        options = inputs(survey(1, 100), survey(2, 105))
         result = evaluate_change(**options)
         by_cell = {item.cell: item for item in result.events}
         self.assertEqual(by_cell["8928308280fffff"].outcome, "supported_change")
         self.assertEqual(by_cell["8928308280bffff"].outcome, "insufficient_observation")
-        self.assertEqual(
-            result, evaluate_change(**{**options, "surveys": options["surveys"][::-1]})
-        )
+        options["surveys"].reverse()
+        self.assertEqual(result, evaluate_change(**options))
 
     def test_abstains_on_missing_visibility_correlated_or_conflicting_evidence(
         self,
@@ -73,47 +79,33 @@ class CorridorChangeTests(unittest.TestCase):
             [survey(1, 100), survey(2, 100, frame="body")],
         ):
             with self.subTest(observations=observations):
-                result = evaluate_change(**{**inputs(), "surveys": observations})
+                result = evaluate_change(**inputs(*observations))
                 self.assertEqual(
                     {item.outcome for item in result.events},
                     {"insufficient_observation"},
                 )
 
     def test_correction_keeps_previous_record_and_requires_new_evidence(self) -> None:
-        previous = evaluate_change(
-            **{**inputs(), "surveys": [survey(1, 100), survey(2, 105)]}
+        previous = evaluate_change(**inputs(survey(1, 100), survey(2, 105)))
+        options = inputs(
+            survey(3, 4, observed_at_ns=1_030),
+            survey(4, 5, observed_at_ns=1_035),
+            version=3,
+            as_of_ns=1_050,
         )
-        options = {
-            **inputs(),
-            "versions": (1, 3),
-            "artifacts": ("1" * 64, "3" * 64),
-            "as_of_ns": 1_050,
-        }
-        current = evaluate_change(
-            **{
-                **options,
-                "surveys": [
-                    survey(3, 4, observed_at_ns=1_030),
-                    survey(4, 5, observed_at_ns=1_035),
-                ],
-            },
-            prior=previous,
-        )
+        current = evaluate_change(**options, prior=previous)
         event = next(item for item in current.events if item.cell == "8928308280fffff")
         self.assertEqual(event.outcome, "corrected_prior_result")
         self.assertEqual(event.conclusion, "observed_unchanged")
         prior_event = next(item for item in previous.events if item.cell == event.cell)
         self.assertEqual(event.supersedes, prior_event.event_id)
         self.assertEqual(prior_event.outcome, "supported_change")
+        options["artifacts"] = ("9" * 64, "3" * 64)
         with self.assertRaises(ValueError):
-            evaluate_change(
-                **{**options, "artifacts": ("9" * 64, "3" * 64)}, prior=previous
-            )
+            evaluate_change(**options, prior=previous)
 
     def test_draft_is_blind_bounded_and_targets_only_unresolved_cells(self) -> None:
-        report = evaluate_change(
-            **{**inputs(), "surveys": [survey(1, 100), survey(2, 105)]}
-        )
+        report = evaluate_change(**inputs(survey(1, 100), survey(2, 105)))
         missions = plan_verification(
             report,
             "funded-campaign",
@@ -128,3 +120,42 @@ class CorridorChangeTests(unittest.TestCase):
         self.assertEqual(payload["max_bounty_atomic"], 3_000)
         self.assertEqual(payload["status"], "DRAFT")
         self.assertNotIn("expected_change", payload)
+
+    def test_revisit_with_stale_and_occluded_evidence_does_not_replace_prior(
+        self,
+    ) -> None:
+        cell = "8928308280fffff"
+        prior = evaluate_change(**inputs(survey(1, 100), survey(2, 105)))
+        published = prior.model_dump_json()
+        later = evaluate_change(
+            **inputs(
+                survey(3, 1, observed_at_ns=1_299),
+                survey(4, 2, observed_at_ns=1_360, observable=False),
+                survey(5, 3, observed_at_ns=1_370, frame="body"),
+                version=3,
+                as_of_ns=1_400,
+            ),
+            prior=prior,
+        )
+        delivered = ChangeReport.model_validate_json(later.model_dump_json())
+        unresolved = next(item for item in delivered.events if item.cell == cell)
+        self.assertEqual(delivered.versions, (1, 3))
+        self.assertEqual(unresolved.outcome, "insufficient_observation")
+        self.assertIsNone(unresolved.supersedes)
+        self.assertEqual(prior.model_dump_json(), published)
+        self.assertEqual(
+            next(item for item in prior.events if item.cell == cell).outcome,
+            "supported_change",
+        )
+        drafts = plan_verification(
+            delivered,
+            "funded-campaign",
+            {cell: (3_000, 8_000, 1_600)},
+            available_atomic=3_000,
+            now_ns=1_500,
+            deadline_ns=2_000,
+        )
+        self.assertEqual(len(drafts), 1)
+        self.assertEqual(drafts[0].status, "DRAFT")
+        self.assertEqual(drafts[0].budget_atomic, 3_000)
+        self.assertNotIn("expected_change", drafts[0].to_dict())

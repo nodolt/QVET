@@ -294,6 +294,53 @@ class SettlementReconcilerTests(unittest.TestCase):
         self.assertEqual(snapshot.campaign.reserved_atomic, 0)
         self.assertEqual(snapshot.campaign.settled_atomic, 0)
 
+    def test_finalized_status_without_transaction_holds_reservation_after_restart(
+        self,
+    ) -> None:
+        responses = _finalized_responses()
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "workflow.sqlite3"
+            store = _seed_store(path)
+            try:
+                lagging = SequenceRpc([responses[0], None])
+                first = _reconciler(store, lagging).reconcile_batch(
+                    now_ns=CONFIRMED_AT_NS + 1
+                )
+                snapshot = store.snapshot("campaign-001")
+            finally:
+                store.close()
+            attempt = snapshot.settlement_attempts[0]
+            self.assertEqual(lagging.calls, ["getSignatureStatuses", "getTransaction"])
+            self.assertEqual((first.finalized, first.failed, first.pending), (0, 0, 1))
+            self.assertEqual(attempt.status, "SUBMITTED")
+            self.assertEqual(attempt.transaction_signature, SIGNATURE)
+            self.assertEqual(attempt.last_reconcile_error, "TRANSACTION_NOT_AVAILABLE")
+            self.assertEqual(snapshot.campaign.reserved_atomic, 2_500_000)
+            self.assertEqual(snapshot.campaign.settled_atomic, 0)
+            self.assertEqual(snapshot.settlements, ())
+            due = attempt.next_reconcile_at_ns
+            assert due is not None
+
+            reopened = AutonomyWorkflowStore(path)
+            try:
+                self.assertEqual(reopened.snapshot("campaign-001"), snapshot)
+                rpc = SequenceRpc(responses)
+                worker = _reconciler(reopened, rpc, worker_id="worker-b")
+                self.assertEqual(worker.reconcile_batch(now_ns=due).finalized, 1)
+                self.assertEqual(worker.reconcile_batch(now_ns=due + 1).scanned, 0)
+                final = reopened.snapshot("campaign-001")
+            finally:
+                reopened.close()
+        self.assertEqual(
+            rpc.calls, ["getSignatureStatuses", "getTransaction", "getMultipleAccounts"]
+        )
+        self.assertEqual(final.campaign.reserved_atomic, 0)
+        self.assertEqual(final.campaign.settled_atomic, 2_500_000)
+        self.assertEqual(len(final.settlements), 1)
+        self.assertEqual(final.settlements[0].transaction_signature, SIGNATURE)
+        self.assertEqual(final.settlements[0].slot, 123)
+        self.assertEqual(final.settlement_attempts[0].claim_address, CLAIM)
+
     def test_conflicting_finalized_payout_never_updates_accounting(self) -> None:
         responses = _finalized_responses(contributor_post=2_449_999)
         with tempfile.TemporaryDirectory() as directory:
