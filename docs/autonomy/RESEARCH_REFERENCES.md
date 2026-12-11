@@ -65,6 +65,16 @@ Use `python -m scripts.autonomy_context --check` for deterministic repository ch
 
 The full Codama outputs failed strict compilation against locked Kit 8.4.0: generated `Address | HasAddress` arguments do not satisfy the address codec in account, instruction and PDA paths. Both generated surfaces compiled with Kit 8.6.0 in isolation. Keep the current client until the upgrade passes the wallet, program-state and cross-language parity checks in the main workspace. Do not cast away the incompatibility.
 
+An isolated rerun generated both clients from the checked-in IDLs and matched
+the existing decoder against finalized Agave campaign account bytes, including
+the remaining atomic balance. Instruction parity still covers legacy and
+device-protected settlement and device revocation. Keep broader account, error
+and wallet parity as adoption gates. The LiteSVM lane now covers payout
+sequences around pause, device rotation, revocation, expiry and sponsor
+reclaim. Bootstrapping and settlement-authority rotation stay in the Agave
+lane. Revisit Trident when it supplies meaningful additional coverage of
+randomized campaign creation and governance sequences.
+
 ## Recorded repeat-visit result
 
 Run `python -m scripts.boreas_repeat_visit` to reproduce the original pose-only versus trimmed reciprocal-nearest rigid registration comparison. [Boreas original Velodyne release](https://registry.opendata.aws/boreas/), University of Toronto ASRL, CC BY 4.0. The harness fetches four sweeps, two bounded CSV prefixes and two calibration matrices into memory from the official bucket. It emits object URLs, byte counts and SHA-256 for each input and publishes no raw data. The larger benchmark below extends this baseline.
@@ -87,6 +97,30 @@ python -m scripts.worldgraph_localization evaluate .tmp/localization-prior .tmp/
 Use the optional research dependencies and SHA-256 of `inputs.json` and `release.json`. The input acquisition caps the inventory at 1.2 GB. Evaluation emits per-frame poses and errors in `poses.jsonl` and per-drive error, coverage and compute metrics in `metrics.json`. The next evaluation should hold out a second corridor and use a rights-cleared QVET device pass with independent pose measurements.
 
 ## Recorded perception replay
+
+### Blind verification economics
+
+**Experiment, not a field decision gate.** Run
+`python -m scripts.evaluate_corridor_change --parquet .tmp/change-feed.parquet`
+in the existing PyArrow/DuckDB research environment. Seed 45601 evaluates 50
+synthetic episodes of 19 cells. Fixed, uniform and targeted policies each
+spend 400,000 atomic test units across the episodes. The fixed, uniform and
+targeted policies resolved 186, 196 and 266 of 400 attempted cells respectively.
+Mean simulated time per resolution was 1,004, 1,011 and 1,015 seconds. The
+counts of missed changes were 272, 276 and 250, including unvisited cells.
+None raised a false alert in these fixtures. DuckDB reads the Parquet decision
+rows independently. The simulator gives the planner useful visibility
+predictions by construction; the result shows behavior under that assumption,
+not an observed advantage over uniform sampling in the field.
+
+The first decision rule uses only matched geometry, repeat support and
+independence labels. [OctoMap](https://octomap.github.io/) is a reference for
+distinguishing observed free space from unknown space. The current feature
+export lacks validated sensor rays, so it cannot support free-space or removal
+inference. Reopen ray-based occupancy and active collection after a buyer sets
+an acceptance window and independent, rights-cleared visits support calibration,
+visibility and false-alarm measurements. The previous byte-thinning decision
+stays unchanged.
 
 ### Radar correction and ego-velocity
 
