@@ -5,10 +5,12 @@
       "id": "device-edge",
       "state_owner": "Device spool and signed capture admission",
       "sources": [
+        "qvet_autonomy/collection/field_capture.py",
         "qvet_autonomy/collection/spool.py",
         "qvet_autonomy/collection/signed_update.py",
         "qvet_autonomy/api/device_proof.py",
-        "qvet_autonomy/api/capture_worker.py"
+        "qvet_autonomy/api/capture_worker.py",
+        "qvet_autonomy/ingest/capture_geometry.py"
       ],
       "docs": [
         "docs/autonomy/HARDWARE_SOFTWARE_INTERFACE.md",
@@ -77,6 +79,11 @@
         {
           "id": "repeat-visit-lineage",
           "rule": "A correction references the previous event and requires independently supported new evidence; previously published bytes stay unchanged.",
+          "profile": "sensor-evidence"
+        },
+        {
+          "id": "pose-supported-capture-signing",
+          "rule": "The host does not create a signing package for a radar sample without a synchronized GNSS pose or interpolation bracket.",
           "profile": "sensor-evidence"
         }
       ]

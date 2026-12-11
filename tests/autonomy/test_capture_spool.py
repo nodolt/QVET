@@ -23,6 +23,25 @@ from .test_enterprise_api import _auth, _chunk, _settings
 
 
 class CaptureSpoolTests(unittest.TestCase):
+    def test_host_rejects_radar_after_last_trusted_pose_before_signing(self) -> None:
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            path = root / "capture.mcap"
+            # The last radar sample is at 150 ms; the last GNSS fix is at 100 ms.
+            generate_deterministic_fixture(path, duration_s=0.15)
+            with self.assertRaisesRegex(ValueError, "no synchronized GNSS bracket"):
+                prepare_capture(
+                    path,
+                    root / "package",
+                    tenant="fleet",
+                    device="pod",
+                    epoch=1,
+                    boot="boot-one",
+                    calibration_sha256="1" * 64,
+                    clock_uncertainty_ns=5_000_000,
+                )
+            self.assertFalse((root / "package").exists())
+
     def test_host_capture_external_signature_and_epoch_bound_queue(self) -> None:
         key = Keypair()
         with tempfile.TemporaryDirectory() as work:

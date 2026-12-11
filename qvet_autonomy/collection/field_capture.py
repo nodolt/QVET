@@ -14,6 +14,7 @@ from qvet_autonomy.api.device_proof import (
 )
 from qvet_autonomy.collection.spool import CaptureSpool, _read
 from qvet_autonomy.contracts.observation_chunk import ObservationChunkV1
+from qvet_autonomy.ingest.capture_geometry import validate_capture_geometry
 from qvet_autonomy.ingest.pipeline import events_to_observation_chunks
 from qvet_autonomy.replay.records import DeviceConfigV1
 from qvet_autonomy.replay.session_reader import SessionReader
@@ -49,6 +50,7 @@ def prepare_capture(
             "capture requires one configuration and bounded contiguous radar and pose records"
         )
     config = DeviceConfigV1.from_dict(events[0].payload)
+    validate_capture_geometry(events)
     chunks = events_to_observation_chunks(
         events,
         session_id=config.session_id,

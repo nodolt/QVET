@@ -99,6 +99,7 @@ PROFILES = {
             "tests.autonomy.test_corridor_change.CorridorChangeTests.test_correction_keeps_previous_record_and_requires_new_evidence",
             "tests.autonomy.test_corridor_releases.CorridorReleaseTests.test_private_release_pins_bytes_across_reopen_and_new_tile_version",
             "tests.test_radar_driver.RadarDriverTests.test_physical_binary_fixture_preserves_exact_ti_and_can_vectors",
+            "tests.autonomy.test_capture_spool.CaptureSpoolTests.test_host_rejects_radar_after_last_trusted_pose_before_signing",
         ),
         120,
         "Synthetic fault sequence; serialized consumer evidence; no field or reward claim.",

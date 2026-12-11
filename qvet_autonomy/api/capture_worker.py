@@ -5,12 +5,10 @@ from __future__ import annotations
 import json
 import sqlite3
 import time
-from bisect import bisect_left
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from hashlib import sha256
-from itertools import pairwise
 from pathlib import Path
 
 from qvet_autonomy.api.device_proof import chunk_commitment
@@ -30,6 +28,7 @@ from qvet_autonomy.contracts._base import (
 )
 from qvet_autonomy.contracts.mobile_pose import MobilePoseV1
 from qvet_autonomy.contracts.world_tile import WorldTileV1
+from qvet_autonomy.ingest.capture_geometry import validate_capture_geometry
 from qvet_autonomy.ingest.pipeline import decode_observation_chunk
 from qvet_autonomy.perception.static_landmarks import RigidTransform
 from qvet_autonomy.replay.records import DeviceConfigV1
@@ -40,8 +39,6 @@ from qvet_autonomy.world.tile_builder import build_world_tile_from_events
 _MAX_CHUNKS = 256
 _MAX_CAPTURE_BYTES = 32 * 1024 * 1024
 _MAX_EVENTS = 8192
-_MAX_POSE_GAP_NS = 250_000_000
-_MAX_RADAR_RANGE_M = 500
 
 
 @dataclass(frozen=True, slots=True)
@@ -271,9 +268,8 @@ class CaptureWorker:
             )
         ):
             raise ValueError("operational captures require normal, non-research input")
-        poses = _validated_poses(events)
-        _validate_radar_timing(
-            events, [timestamp for timestamp, _ in poses], calibration
+        poses = validate_capture_geometry(
+            events, radar_sensor_id=calibration.radar_sensor_id
         )
         chunk_ids = tuple(input_chunks)
         tile = build_world_tile_from_events(
@@ -351,78 +347,6 @@ class CaptureWorker:
                 key_epoch=signed.manifest.key_epoch,
             )
         return tile, canonical_json(data), health
-
-
-def _validated_poses(events: list[SessionEvent]) -> list[tuple[int, MobilePoseV1]]:
-    poses = [
-        (event.log_time_ns, MobilePoseV1.from_dict(event.payload))
-        for event in events
-        if event.topic == "/qvet/gnss"
-    ]
-    if (
-        len(poses) < 2
-        or any(right[0] <= left[0] for left, right in pairwise(poses))
-        or any(
-            pose.utc_ns != timestamp
-            or not pose.utc_confidence
-            or pose.utc_uncertainty_ns is None
-            or pose.utc_uncertainty_ns > _MAX_POSE_GAP_NS
-            or pose.position_confidence <= 0
-            for timestamp, pose in poses
-        )
-    ):
-        raise ValueError("capture requires ordered, synchronized GNSS positions")
-    return poses
-
-
-def _validate_radar_timing(
-    events: list[SessionEvent], times: list[int], calibration: CaptureCalibration
-) -> None:
-    radar_count = 0
-    observed_sensor = calibration.radar_sensor_id
-    previous_sensor_time = -1
-    for event in events:
-        if event.topic != "/qvet/radar":
-            continue
-        radar_count += 1
-        observation = event.payload["observation"]
-        frame = event.payload["radar_frame"]
-        if not isinstance(observation, dict) or not isinstance(frame, dict):
-            raise TypeError("invalid radar payload")
-        if observed_sensor is None and isinstance(frame["sensor_id"], str):
-            observed_sensor = frame["sensor_id"]
-        sensor_time = frame["sensor_time_ns"]
-        if (
-            observation["time_ns"] != event.log_time_ns
-            or observation["sensor_id"] != observed_sensor
-            or frame["sensor_id"] != observed_sensor
-            or type(sensor_time) is not int
-            or sensor_time <= previous_sensor_time
-        ):
-            raise ValueError(
-                "radar payload does not match the calibrated sensor clock or identity"
-            )
-        previous_sensor_time = sensor_time
-        points = frame["points"]
-        if not isinstance(points, list) or any(
-            not isinstance(point, dict)
-            or any(
-                not isinstance(value, (int, float)) or abs(value) > _MAX_RADAR_RANGE_M
-                for value in (point["x_m"], point["y_m"], point["z_m"])
-            )
-            for point in points
-        ):
-            raise ValueError("radar points exceed the supported coordinate bounds")
-        index = bisect_left(times, event.log_time_ns)
-        if index < len(times) and times[index] == event.log_time_ns:
-            continue
-        if (
-            not 0 < index < len(times)
-            or times[index] - times[index - 1] > _MAX_POSE_GAP_NS
-        ):
-            raise ValueError("radar measurement has no synchronized GNSS bracket")
-    if not radar_count:
-        raise ValueError("capture requires radar observations")
 
 
 def _pose_record(timestamp: int, pose: MobilePoseV1) -> dict[str, JsonValue]:
