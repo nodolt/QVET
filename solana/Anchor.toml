@@ -16,7 +16,7 @@ qvet_marketplace = "E6ehHatZJdKX1HiyEpSDxqcRYpPW8ixH7zCauw4QVmBR"
 qvet_protocol = "7tpuVFvxNC5axdj2SQMF1jXoFbJxS2bAXpoMau3h2usF"
 
 [provider]
-cluster = "devnet"
+cluster = "localnet"
 wallet = "~/.config/solana/id.json"
 
 [scripts]

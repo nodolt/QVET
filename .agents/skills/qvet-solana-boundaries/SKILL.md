@@ -17,6 +17,8 @@ description: Maintain QVET Solana program, settlement, attestation, and off-chai
 
 Report live-network checks separately from deterministic or mock verification.
 
+Run `python -m scripts.autonomy_context --check` before changes to a Solana boundary. It checks local program addresses, instruction discriminators, pinned versions and both Agave verification modes. At the start of material Solana work, or if the last review is older than 30 days, run `python -m scripts.autonomy_context --review-solana` and review the relevant public releases, compatibility and advisories. The review never upgrades dependencies. Select an evidence-backed item from the [opportunity register](../../../docs/autonomy/RESEARCH_REFERENCES.md#engineering-opportunities) and record the result or precise reopening condition.
+
 ## Current Solana references
 
 - Start with the [official agent guide](https://solana.com/developers/docs/intro/coding-with-agents) and [documentation index](https://solana.com/llms.txt). Cursor uses `.cursor/mcp.json`; keep only the documentation tools active in Cursor. Codex uses the allowlisted `.codex/config.toml` after project trust. Neither setup requires changing user settings.

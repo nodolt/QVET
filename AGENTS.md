@@ -8,6 +8,7 @@ Read this file before editing. Keep changes focused, typed, testable, and consis
 - `qvet_autonomy/`: mobile radar capture, deterministic replay, WorldGraph, behavior, freshness, missions, rewards, and export adapters.
 - `qvet_demo/`: municipal traffic perception, simulation, coordination, safety, controller, and hardware interfaces.
 - `solana/programs/qvet_marketplace/`: autonomy USDC campaign escrow and contributor settlement.
+- `solana/programs/qvet_device_registry/`: autonomy device registration, key epochs, rotation, revocation, and protected payout eligibility.
 - `solana/programs/qvet_protocol/`: municipal traffic attestations.
 - `schemas/`: canonical contracts shared across runtime boundaries.
 
