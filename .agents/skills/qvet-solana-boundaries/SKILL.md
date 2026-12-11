@@ -5,6 +5,10 @@ description: Maintain QVET Solana program, settlement, attestation, and off-chai
 
 # QVET Solana boundaries
 
+For an ambiguous settlement, read `python -m scripts.autonomy_context --subsystem settlement --text`.
+Run `python -m scripts.autonomy_context --verify-profile settlement-recovery`
+before choosing the separate legacy or protected local-validator lane.
+
 1. Read `AGENTS.md`, the target program, its IDL, typed client, canonical serialization code, and related tests.
 2. Identify whether the change belongs to autonomy marketplace settlement or municipal traffic attestation. Do not mix their accounts, instructions, or clients.
 3. Keep radar captures, MCAP sessions, WorldGraph tiles, and time-critical traffic control off-chain.

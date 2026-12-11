@@ -6,20 +6,23 @@ import argparse
 import hashlib
 import json
 import re
+import sys
 import tomllib
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+from urllib.error import HTTPError
 from urllib.parse import unquote, urlsplit
 from urllib.request import Request, urlopen
 
 from jsonschema import Draft202012Validator
 
-from qvet_autonomy.api.app import ApiSettings, create_app
-from qvet_autonomy.api.device_proof import CaptureManifest, SignedCapture
-from qvet_autonomy.collection.health import HEALTH_POLICY
-from qvet_autonomy.collection.planner import COLLECTION_POLICY
-from qvet_autonomy.rewards.capture_value import POLICY
+from scripts.maintenance_context import (
+    ContextError,
+    canonical,
+    load_context,
+    verify_profile,
+)
 
 _GUIDES = (
     "AGENTS.md",
@@ -30,6 +33,7 @@ _GUIDES = (
     "docs/autonomy/ENTERPRISE_API.md",
     "docs/autonomy/RELEASE.md",
     "docs/autonomy/INTELLIGENCE.md",
+    "docs/autonomy/AGENT_TOOLING.md",
 )
 _LINK = re.compile(r"\[[^\]\n]+\]\(([^)\s]+)\)")
 _MODULE = re.compile(
@@ -64,44 +68,49 @@ class Component:
     owner: str
 
 
-_COMPONENTS = (
-    Component(
-        HEALTH_POLICY,
-        "deterministic_rule",
-        "active_advisory",
-        "qvet_autonomy/collection/health.py",
-        "schemas/autonomy/qvet.device_health.v1.json",
-        "summarize operational signals from signed capture windows",
-        "hold on missing or invalid evidence",
-        "signed synthetic capture and fault-injection regressions",
-        "tests.autonomy.test_adaptive_collection",
-        "capture worker",
-    ),
-    Component(
-        COLLECTION_POLICY,
-        "deterministic_ranking",
-        "shadow",
-        "qvet_autonomy/collection/planner.py",
-        "schemas/autonomy/qvet.mission.v1.json",
-        "rank uploads by expected incremental coverage per byte",
-        "FIFO retained; no automatic enforcement",
-        "held-out synthetic replay; spending gate failed",
-        "scripts.evaluate_collection",
-        "enterprise operations",
-    ),
-    Component(
-        POLICY,
-        "deterministic_rule",
-        "active_reward_qualification",
-        "qvet_autonomy/rewards/capture_value.py",
-        "schemas/autonomy/qvet.reward_quote.v1.json",
-        "price accepted coverage in atomic units",
-        "reject ineligible captures; settlement remains separate",
-        "signed synthetic capture and isolated-validator balance checks",
-        "tests.autonomy.test_capture_rewards",
-        "marketplace workflow",
-    ),
-)
+def _components() -> tuple[Component, ...]:
+    from qvet_autonomy.collection.health import HEALTH_POLICY
+    from qvet_autonomy.collection.planner import COLLECTION_POLICY
+    from qvet_autonomy.rewards.capture_value import POLICY
+
+    return (
+        Component(
+            HEALTH_POLICY,
+            "deterministic_rule",
+            "active_advisory",
+            "qvet_autonomy/collection/health.py",
+            "schemas/autonomy/qvet.device_health.v1.json",
+            "summarize operational signals from signed capture windows",
+            "hold on missing or invalid evidence",
+            "signed synthetic capture and fault-injection regressions",
+            "tests.autonomy.test_adaptive_collection",
+            "capture worker",
+        ),
+        Component(
+            COLLECTION_POLICY,
+            "deterministic_ranking",
+            "shadow",
+            "qvet_autonomy/collection/planner.py",
+            "schemas/autonomy/qvet.mission.v1.json",
+            "rank uploads by expected incremental coverage per byte",
+            "FIFO retained; no automatic enforcement",
+            "held-out synthetic replay; spending gate failed",
+            "scripts.evaluate_collection",
+            "enterprise operations",
+        ),
+        Component(
+            POLICY,
+            "deterministic_rule",
+            "active_reward_qualification",
+            "qvet_autonomy/rewards/capture_value.py",
+            "schemas/autonomy/qvet.reward_quote.v1.json",
+            "price accepted coverage in atomic units",
+            "reject ineligible captures; settlement remains separate",
+            "signed synthetic capture and isolated-validator balance checks",
+            "tests.autonomy.test_capture_rewards",
+            "marketplace workflow",
+        ),
+    )
 
 
 def _module_exists(root: Path, module: str) -> bool:
@@ -140,9 +149,12 @@ def check_docs(root: Path, guides: tuple[Path, ...]) -> list[str]:
 
 
 def check_contracts(root: Path) -> list[str]:
+    from qvet_autonomy.api.device_proof import CaptureManifest, SignedCapture
+
+    components = _components()
     errors: list[str] = []
     for relative in sorted(
-        {item.input_contract for item in _COMPONENTS}
+        {item.input_contract for item in components}
         | {"schemas/autonomy/qvet.capture_manifest.v1.json", _RESEARCH_SCHEMA}
     ):
         path = root / relative
@@ -164,7 +176,7 @@ def check_contracts(root: Path) -> list[str]:
                     errors.append(
                         "signed capture schema fields drifted from the API model"
                     )
-    for entry in _COMPONENTS:
+    for entry in components:
         if not (root / entry.entry_point).is_file() or not _module_exists(
             root, entry.verify_module
         ):
@@ -246,7 +258,29 @@ def _solana_workspace(root: Path) -> tuple[dict[str, object], list[str]]:
     kit = re.findall(
         r'^  ["\x27]@solana/kit@([\d.]+)["\x27]:$', read("pnpm-lock.yaml"), re.MULTILINE
     )
-    scripts = json.loads(read("package.json"))["scripts"]
+    package = json.loads(read("package.json"))
+    scripts = package["scripts"]
+    node_engines = package.get("engines", {}).get("node", "")
+    ci_nodes = set(re.findall(r'node-version:\s*["\x27]?(\d+\.\d+\.\d+)["\x27]?', ci))
+    if len(ci_nodes) != 1 or any(
+        node_engines != version.split(".")[0] + ".x" for version in ci_nodes
+    ):
+        errors.append("CI Node version differs from package.json supported major")
+    pnpm = package.get("packageManager", "")
+    if (
+        not re.fullmatch(r"pnpm@\d+\.\d+\.\d+", pnpm)
+        or "pnpm install --frozen-lockfile" not in ci
+    ):
+        errors.append("CI must use a pinned pnpm and frozen installation")
+    skill_path = root / ".agents/skills/qvet-solana-boundaries/SKILL.md"
+    skill = (
+        re.search(
+            r"/solana-dev-skill/tree/([0-9a-f]{40})/",
+            skill_path.read_text(encoding="utf-8"),
+        )
+        if skill_path.is_file()
+        else None
+    )
     if (
         agave is None
         or len(kit) != 1
@@ -261,6 +295,10 @@ def _solana_workspace(root: Path) -> tuple[dict[str, object], list[str]]:
         "anchor": anchor_config,
         "agave": agave[1] if agave else None,
         "kit": kit[0] if len(kit) == 1 else None,
+        "node": next(iter(ci_nodes)) if len(ci_nodes) == 1 else None,
+        "node_engines": node_engines,
+        "pnpm": pnpm,
+        "agent_skill": skill[1] if skill else None,
         "idl_sha256": idls,
         "validator_args": [step.strip() for step in validator_steps],
     }, errors
@@ -274,7 +312,11 @@ def review_upstream(root: Path) -> dict[str, object]:
     sources: dict[str, object] = {}
     installed = _solana_workspace(root)[0]
     proposals: list[dict[str, object]] = []
-    for name, url in _UPSTREAM.items():
+    urls = dict(_UPSTREAM)
+    node_engines = installed.get("node_engines")
+    if isinstance(node_engines, str) and re.fullmatch(r"\d+\.x", node_engines):
+        urls["node"] = f"https://nodejs.org/dist/latest-v{node_engines}/SHASUMS256.txt"
+    for name, url in urls.items():
         try:
             request = Request(url, headers={"User-Agent": "QVET-standards-review"})
             with urlopen(request, timeout=4) as response:
@@ -286,10 +328,16 @@ def review_upstream(root: Path) -> dict[str, object]:
             elif name == "kit_advisories":
                 value = [item["ghsa_id"] for item in json.loads(raw)]
             else:
-                release = json.loads(raw)
-                value = release.get(
-                    "tag_name", release.get("version", release.get("sha"))
-                )
+                if name == "node":
+                    node_artifact = re.search(
+                        rb"node-v(\d+\.\d+\.\d+)-linux-x64\.tar\.xz", raw
+                    )
+                    value = node_artifact[1].decode() if node_artifact else None
+                else:
+                    release = json.loads(raw)
+                    value = release.get(
+                        "tag_name", release.get("version", release.get("sha"))
+                    )
                 if not isinstance(value, str) or not value:
                     raise ValueError("missing upstream revision")
                 current = installed.get(name)
@@ -307,7 +355,9 @@ def review_upstream(root: Path) -> dict[str, object]:
             sources[name] = {
                 "url": url,
                 "status": "unknown",
-                "error": type(error).__name__,
+                "error": f"HTTP {error.code}"
+                if isinstance(error, HTTPError)
+                else type(error).__name__,
             }
     return {
         "observed_at": datetime.now(UTC).isoformat(timespec="seconds"),
@@ -320,6 +370,8 @@ def review_upstream(root: Path) -> dict[str, object]:
 
 
 def describe(root: Path) -> dict[str, object]:
+    from qvet_autonomy.api.app import ApiSettings, create_app
+
     rows = [
         {
             **asdict(item),
@@ -329,7 +381,7 @@ def describe(root: Path) -> dict[str, object]:
                 (root / item.entry_point).read_bytes()
             ).hexdigest(),
         }
-        for item in _COMPONENTS
+        for item in _components()
     ]
     app = create_app(ApiSettings.from_environment())
     return {
@@ -366,18 +418,60 @@ def main() -> None:
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--check", action="store_true")
     mode.add_argument("--review-solana", action="store_true")
+    mode.add_argument("--subsystems", action="store_true", help="List subsystems")
+    mode.add_argument("--subsystem", metavar="ID", help="Read one task packet")
+    mode.add_argument("--read-resource", metavar="URI", help="Read one named resource")
+    mode.add_argument(
+        "--verify-profile", metavar="ID", help="Run bounded local fixture checks"
+    )
+    parser.add_argument(
+        "--text", action="store_true", help="Render a task packet for a person"
+    )
     args = parser.parse_args()
+    if args.text and args.subsystem is None:
+        parser.error("--text requires --subsystem")
     root = Path(__file__).resolve().parent.parent
     if args.check:
         guides = tuple(root / item for item in _GUIDES) + tuple(
             sorted((root / ".agents/skills").glob("qvet-*/SKILL.md"))
         )
         errors = check_docs(root, guides) + check_contracts(root) + check_solana(root)
+        try:
+            load_context(root)
+        except ContextError as error:
+            errors.append(str(error))
         if errors:
             parser.exit(1, "\n".join(errors) + "\n")
         print("Autonomy context and contract references verified.")
     elif args.review_solana:
         print(json.dumps(review_upstream(root), sort_keys=True, indent=2))
+    elif (
+        args.subsystems
+        or args.subsystem is not None
+        or args.read_resource is not None
+        or args.verify_profile is not None
+    ):
+        try:
+            context = load_context(root)
+        except ContextError as error:
+            parser.exit(1, f"{error}\n")
+        try:
+            if args.verify_profile is not None:
+                report, status = verify_profile(root, args.verify_profile)
+                sys.stdout.buffer.write(canonical(report).encode())
+                parser.exit(status)
+            uri = "qvet://subsystems"
+            if args.subsystem is not None:
+                uri = f"{uri}/{args.subsystem}/contract"
+            elif args.read_resource is not None:
+                uri = args.read_resource
+            packet = context.read(uri)
+            if args.text:
+                print(json.dumps(json.loads(packet), indent=2))
+            else:
+                sys.stdout.buffer.write(packet.encode())
+        except ContextError as error:
+            parser.exit(2, f"{error}\n")
     else:
         print(json.dumps(describe(root), sort_keys=True, indent=2))
 

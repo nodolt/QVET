@@ -75,6 +75,12 @@ reclaim. Bootstrapping and settlement-authority rotation stay in the Agave
 lane. Revisit Trident when it supplies meaningful additional coverage of
 randomized campaign creation and governance sequences.
 
+For runtime and client compatibility, the Solana workspace owner runs
+`python -m scripts.autonomy_context --review-solana` before changing toolchain
+pins. Review Node patch releases independently from a Kit upgrade. Reopen Kit
+8.6 with strict wallet, decoder and IDL parity checks before adopting generated
+clients. An unavailable advisory endpoint is an unknown result, not a clean scan.
+
 ## Recorded repeat-visit result
 
 Run `python -m scripts.boreas_repeat_visit` to reproduce the original pose-only versus trimmed reciprocal-nearest rigid registration comparison. [Boreas original Velodyne release](https://registry.opendata.aws/boreas/), University of Toronto ASRL, CC BY 4.0. The harness fetches four sweeps, two bounded CSV prefixes and two calibration matrices into memory from the official bucket. It emits object URLs, byte counts and SHA-256 for each input and publishes no raw data. The larger benchmark below extends this baseline.

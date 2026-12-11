@@ -92,6 +92,17 @@ deterministic simulation, physical hardware, and live-chain evidence distinct.
 Use `.agents/skills/qvet-technology-research/SKILL.md` when evaluating an
 external dependency, dataset, algorithm, or architecture boundary for Autonomy.
 
+Use [sensor replay](.agents/skills/qvet-sensor-replay/SKILL.md) for timing,
+calibration and perception changes. Use [trust-boundary review](.agents/skills/qvet-trust-boundary-review/SKILL.md)
+for changes to tenant access, signed evidence, recovery or tool permissions.
+See the [agent tooling guide](docs/autonomy/AGENT_TOOLING.md) before adopting
+third-party skills or MCP servers.
+
+For subsystem maintenance, run `python -m scripts.autonomy_context --subsystems`
+then `python -m scripts.autonomy_context --subsystem settlement` or
+`python -m scripts.autonomy_context --subsystem sensor-replay`. Start with the
+packet's fixture verification profile. Keep live and hardware gates separate.
+
 For interface changes, also run `pnpm qa:visual` against the production build and inspect 1440, 1280, 1024, 768, 430, 390, 360, and 320 pixel widths. Confirm keyboard navigation, focus visibility, reduced motion, image fallbacks, no horizontal overflow, and a clean browser console.
 
 Do not commit or push unless the repository owner explicitly requests it.

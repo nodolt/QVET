@@ -46,13 +46,16 @@ class AutonomyContextTests(unittest.TestCase):
             )
             ci = root / ".github/workflows/autonomy.yml"
             ci.write_text(
-                ci.read_text(encoding="utf-8").replace("--device-proof", "--skipped"),
+                ci.read_text(encoding="utf-8")
+                .replace("--device-proof", "--skipped")
+                .replace("22.23.3", "24.0.0"),
                 encoding="utf-8",
             )
             errors = "\n".join(check_solana(root))
             self.assertIn("localnet", errors)
             self.assertIn("qvet_device_registry", errors)
             self.assertIn("protected", errors)
+            self.assertIn("CI Node version", errors)
 
     def test_stale_documented_paths_and_entrypoints_fail_check(self) -> None:
         if importlib.util.find_spec("scripts.autonomy_context") is None:

@@ -26,6 +26,8 @@ jobs:
       - run: python -m pip install -r requirements-autonomy-rust.txt
       - run: python -m scripts.verify_autonomy_demo
       - run: python -m scripts.autonomy_context --check
+      - run: python -m scripts.autonomy_context --verify-profile settlement-recovery
+      - run: python -m scripts.autonomy_context --verify-profile sensor-evidence
       - run: python -m scripts.evaluate_collection
       - run: python -m unittest discover -s tests/autonomy -t .
       - run: pnpm format:check && pnpm lint && pnpm typecheck && pnpm test:solana

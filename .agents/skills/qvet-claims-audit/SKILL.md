@@ -16,3 +16,5 @@ For each changed public claim:
 7. Scan the final UI, metadata, alt text, structured data, and tests for inconsistent wording.
 
 Report unresolved evidence gaps instead of filling them with plausible copy.
+
+For a prose-only copy edit, remove vague or repetitive wording without changing units, citations, caveats, required disclosures, or quoted text. Review suspicious invisible characters in context, especially in multilingual copy. Never normalize code, identifiers, signed payloads, data fixtures, checksums, licenses, or provenance metadata as part of a copy edit.
