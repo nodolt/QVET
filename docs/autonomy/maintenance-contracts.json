@@ -1,0 +1,287 @@
+{
+  "schema": "qvet.maintenance_registry/1",
+  "subsystems": [
+    {
+      "id": "device-edge",
+      "state_owner": "Device spool and signed capture admission",
+      "sources": [
+        "qvet_autonomy/collection/spool.py",
+        "qvet_autonomy/collection/signed_update.py",
+        "qvet_autonomy/api/device_proof.py",
+        "qvet_autonomy/api/capture_worker.py"
+      ],
+      "docs": [
+        "docs/autonomy/HARDWARE_SOFTWARE_INTERFACE.md",
+        "docs/autonomy/MULTIMODAL_AND_DEVICE_TRUST.md"
+      ],
+      "skills": [
+        ".agents/skills/qvet-backend-verification/SKILL.md",
+        ".agents/skills/qvet-sensor-replay/SKILL.md"
+      ],
+      "depends_on": ["solana"],
+      "schemas": [
+        "schemas/autonomy/qvet.capture_manifest.v1.json",
+        "schemas/autonomy/qvet.device_config.v1.json",
+        "schemas/autonomy/qvet.device_health.v1.json"
+      ],
+      "profiles": []
+    },
+    {
+      "id": "sensor-replay",
+      "state_owner": "Capture replay, perception adapters and immutable change evidence",
+      "sources": [
+        "qvet_autonomy/replay/session_reader.py",
+        "qvet_autonomy/ingest/boreas_rt.py",
+        "qvet_autonomy/perception/synchrony.py",
+        "qvet_autonomy/localization/corridor.py",
+        "qvet_autonomy/world/corridor_change.py",
+        "qvet_autonomy/api/corridors.py",
+        "scripts/corridor_consumer.py"
+      ],
+      "docs": [
+        "docs/autonomy/DATA_CONTRACTS.md",
+        "docs/autonomy/FUSION_AND_CONTRIBUTION.md",
+        "docs/autonomy/INTELLIGENCE.md"
+      ],
+      "skills": [
+        ".agents/skills/qvet-sensor-replay/SKILL.md",
+        ".agents/skills/qvet-claims-audit/SKILL.md"
+      ],
+      "depends_on": ["device-edge", "worldgraph"],
+      "schemas": [
+        "schemas/autonomy/qvet.radar_observation.v1.json",
+        "schemas/autonomy/qvet.mobile_pose.v1.json",
+        "schemas/autonomy/qvet.imu_sample.v1.json"
+      ],
+      "profiles": ["sensor-evidence"],
+      "inputs": "Timestamp nanoseconds; local ENU displacement and registration error in centimetres for change evidence. Replay contracts define sensor frame, calibration and modality-specific units.",
+      "boundaries": "Separate recorded research inputs, injected fixture faults and field claims. Use whitelisted metadata only; no capture paths, raw trajectories or device identifiers.",
+      "escalation": "Stop on calibration, timestamp, frame or evidence-lineage drift. Preserve prior evidence and route to the WorldGraph owner before changing consumer semantics.",
+      "upstream": [
+        "https://mcap.dev/spec",
+        "https://github.com/utiasASRL/pyboreas/blob/master/DATA_RT_REFERENCE.md"
+      ],
+      "fixtures": [
+        {
+          "path": "tests/fixtures/radar_packets_raw.bin",
+          "sha256": "b99059fdbe47279b48d80576c9e41b396e5cddfb74dccfdc98c482b24686963e",
+          "evidence": "Generated protocol vectors; not a field recording or sensor accuracy result."
+        }
+      ],
+      "invariants": [
+        {
+          "id": "visibility-is-not-removal",
+          "rule": "Stale, occluded or incompatible observations do not overturn an existing conclusion; verification drafts remain unfunded and blind.",
+          "profile": "sensor-evidence"
+        },
+        {
+          "id": "repeat-visit-lineage",
+          "rule": "A correction references the previous event and requires independently supported new evidence; previously published bytes stay unchanged.",
+          "profile": "sensor-evidence"
+        }
+      ]
+    },
+    {
+      "id": "research-ml",
+      "state_owner": "Versioned research evaluation and promoted model artifacts",
+      "sources": [
+        "qvet_autonomy/world/research_layer.py",
+        "scripts/physical_ai_replay.py",
+        "qvet_autonomy/collection/signed_update.py"
+      ],
+      "docs": [
+        "docs/autonomy/RESEARCH_REFERENCES.md",
+        "docs/autonomy/FUSION_AND_CONTRIBUTION.md"
+      ],
+      "skills": [
+        ".agents/skills/qvet-technology-research/SKILL.md",
+        ".agents/skills/qvet-sensor-replay/SKILL.md"
+      ],
+      "depends_on": ["sensor-replay"],
+      "schemas": ["schemas/autonomy/qvet.perception_research.v1.json"],
+      "profiles": []
+    },
+    {
+      "id": "worldgraph",
+      "state_owner": "WorldGraph tile versions, immutable corridor releases and change reports",
+      "sources": [
+        "qvet_autonomy/world/store.py",
+        "qvet_autonomy/world/tile_builder.py",
+        "qvet_autonomy/world/corridor_change.py"
+      ],
+      "docs": [
+        "docs/autonomy/INTELLIGENCE.md",
+        "docs/autonomy/LINEAGE_AND_PROVENANCE.md"
+      ],
+      "skills": [
+        ".agents/skills/qvet-backend-verification/SKILL.md",
+        ".agents/skills/qvet-sensor-replay/SKILL.md"
+      ],
+      "depends_on": ["device-edge"],
+      "schemas": [
+        "schemas/autonomy/qvet.world_tile.v1.json",
+        "schemas/autonomy/qvet.capture_dataset.v1.json"
+      ],
+      "profiles": ["sensor-evidence"]
+    },
+    {
+      "id": "enterprise-api",
+      "state_owner": "Tenant access, release retrieval and purchase entitlements",
+      "sources": [
+        "qvet_autonomy/api/app.py",
+        "qvet_autonomy/api/store.py",
+        "qvet_autonomy/api/corridors.py",
+        "qvet_autonomy/api/corridor_checkout.py"
+      ],
+      "docs": [
+        "docs/autonomy/ENTERPRISE_API.md",
+        "docs/autonomy/LINEAGE_AND_PROVENANCE.md"
+      ],
+      "skills": [
+        ".agents/skills/qvet-backend-verification/SKILL.md",
+        ".agents/skills/qvet-trust-boundary-review/SKILL.md"
+      ],
+      "depends_on": ["worldgraph", "settlement"],
+      "schemas": [],
+      "profiles": []
+    },
+    {
+      "id": "missions-rewards",
+      "state_owner": "Campaign eligibility, capture value and integer reward quotes",
+      "sources": [
+        "qvet_autonomy/missions/manager.py",
+        "qvet_autonomy/rewards/capture_value.py",
+        "qvet_autonomy/rewards/quoter.py"
+      ],
+      "docs": [
+        "docs/autonomy/DATA_CONTRACTS.md",
+        "docs/autonomy/FUSION_AND_CONTRIBUTION.md"
+      ],
+      "skills": [
+        ".agents/skills/qvet-backend-verification/SKILL.md",
+        ".agents/skills/qvet-solana-boundaries/SKILL.md"
+      ],
+      "depends_on": ["worldgraph"],
+      "schemas": [
+        "schemas/autonomy/qvet.mission.v1.json",
+        "schemas/autonomy/qvet.reward_quote.v1.json"
+      ],
+      "profiles": []
+    },
+    {
+      "id": "solana",
+      "state_owner": "Marketplace, device registry and generated client contracts",
+      "sources": [
+        "solana/programs/qvet_marketplace/src/lib.rs",
+        "solana/programs/qvet_device_registry/src/lib.rs",
+        "lib/solana/marketplace/live-client.ts"
+      ],
+      "docs": [
+        "docs/autonomy/SOLANA_PAYMENTS.md",
+        "docs/autonomy/FUSION_AND_CONTRIBUTION.md"
+      ],
+      "skills": [".agents/skills/qvet-solana-boundaries/SKILL.md"],
+      "depends_on": [],
+      "schemas": [],
+      "profiles": []
+    },
+    {
+      "id": "settlement",
+      "state_owner": "Durable reservations, finalized receipts and checkout fulfillment",
+      "sources": [
+        "qvet_autonomy/workflow/store.py",
+        "qvet_autonomy/workflow/reconciliation.py",
+        "qvet_autonomy/api/corridor_checkout.py",
+        "lib/solana/marketplace/submission.ts",
+        "scripts/solana/test_marketplace_svm.py",
+        "scripts/solana/test-marketplace-local.ts"
+      ],
+      "docs": [
+        "docs/autonomy/SOLANA_PAYMENTS.md",
+        "docs/autonomy/ENTERPRISE_API.md"
+      ],
+      "skills": [
+        ".agents/skills/qvet-solana-boundaries/SKILL.md",
+        ".agents/skills/qvet-trust-boundary-review/SKILL.md"
+      ],
+      "depends_on": ["missions-rewards", "solana"],
+      "schemas": [
+        "schemas/autonomy/qvet.settlement_receipt.v1.json",
+        "schemas/autonomy/qvet.reward_quote.v1.json"
+      ],
+      "profiles": ["settlement-recovery"],
+      "inputs": "USDC amounts are integer atomic units. Keep signature, finalized slot, block time in seconds and local journal time in nanoseconds distinct.",
+      "boundaries": "Signers submit through an authorized workflow. The reconciler reads finalized RPC evidence; context exposes no journal, signer or funded operations.",
+      "escalation": "Leave unresolved settlement reserved. Stop on a mismatch between the intended transaction and finalized instruction, accounts or token balances.",
+      "upstream": [
+        "https://solana.com/docs/rpc/http/getsignaturestatuses",
+        "https://solana.com/docs/rpc/http/gettransaction",
+        "https://solana.com/developers/docs/tools/litesvm"
+      ],
+      "invariants": [
+        {
+          "id": "finalized-status-is-not-proof",
+          "rule": "Keep a signed attempt pending when history is incomplete; release its reservation only after verified finalized execution or definitive failure.",
+          "profile": "settlement-recovery"
+        },
+        {
+          "id": "apply-once",
+          "rule": "A verified payout matches instruction, claim and integer token deltas and is journaled once across restart.",
+          "profile": "settlement-recovery"
+        }
+      ]
+    },
+    {
+      "id": "demo-release",
+      "state_owner": "Offline proof bundle and product demo distribution",
+      "sources": [
+        "app/autonomy/demo/page.tsx",
+        "qvet_autonomy/demo/bundle.py",
+        "scripts/autonomy_release.py"
+      ],
+      "docs": ["docs/autonomy/RELEASE.md"],
+      "skills": [
+        ".agents/skills/qvet-visual-qa/SKILL.md",
+        ".agents/skills/qvet-claims-audit/SKILL.md"
+      ],
+      "depends_on": ["enterprise-api", "settlement"],
+      "schemas": [],
+      "profiles": []
+    },
+    {
+      "id": "security-operations",
+      "state_owner": "Trust boundaries, CI verification and review of tooling changes",
+      "sources": [
+        ".github/workflows/autonomy.yml",
+        "scripts/autonomy_context.py",
+        "scripts/maintenance_context.py"
+      ],
+      "docs": [
+        "docs/autonomy/AGENT_TOOLING.md",
+        "docs/autonomy/ARCHITECTURE.md"
+      ],
+      "skills": [
+        ".agents/skills/qvet-trust-boundary-review/SKILL.md",
+        ".agents/skills/qvet-technology-research/SKILL.md"
+      ],
+      "depends_on": ["device-edge", "enterprise-api"],
+      "schemas": [],
+      "profiles": []
+    },
+    {
+      "id": "traffic",
+      "state_owner": "Municipal traffic safety; read-only reference for Autonomy work",
+      "sources": [
+        "qvet_demo/integration/safety/envelope.py",
+        "qvet_demo/integration/safety/watchdog.py",
+        "solana/programs/qvet_protocol/src/lib.rs"
+      ],
+      "docs": ["README.md"],
+      "skills": [".agents/skills/qvet-backend-verification/SKILL.md"],
+      "depends_on": [],
+      "schemas": [],
+      "profiles": [],
+      "boundaries": "Inventory only. No controller access, actuation or changes to the municipal protocol under the Autonomy scope."
+    }
+  ]
+}
