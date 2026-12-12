@@ -11,10 +11,46 @@ from qvet_autonomy.replay.session_reader import SessionEvent
 
 _MAX_POSE_GAP_NS = 250_000_000
 _MAX_RADAR_RANGE_M = 500
+_MAX_LIDAR_RETURNS = 32_768
+_MAX_LIDAR_CLOCK_NS = 25_000_000
+
+
+def pose_bracket(times: Sequence[int], timestamp: int) -> tuple[int, ...]:
+    index = bisect_left(times, timestamp)
+    if index < len(times) and times[index] == timestamp:
+        return (index,)
+    if 0 < index < len(times) and times[index] - times[index - 1] <= _MAX_POSE_GAP_NS:
+        return (index - 1, index)
+    return ()
+
+
+def lidar_returns(event: SessionEvent) -> list[tuple[int, tuple[float, float, float]]]:
+    points = event.payload["points"]
+    if not isinstance(points, list):
+        raise TypeError("invalid LiDAR returns")
+    returns = []
+    for point in points:
+        if not isinstance(point, dict):
+            raise TypeError("invalid LiDAR return")
+        offset, coordinates = point["offset_ns"], point["xyz_mm"]
+        if (
+            type(offset) is not int
+            or not isinstance(coordinates, list)
+            or len(coordinates) != 3
+        ):
+            raise ValueError("invalid LiDAR return geometry")
+        x, y, z = coordinates
+        if type(x) is not int or type(y) is not int or type(z) is not int:
+            raise ValueError("LiDAR coordinates require integer millimetres")
+        returns.append((event.log_time_ns + offset, (x / 1000, y / 1000, z / 1000)))
+    return returns
 
 
 def validate_capture_geometry(
-    events: Sequence[SessionEvent], *, radar_sensor_id: str | None = None
+    events: Sequence[SessionEvent],
+    *,
+    radar_sensor_id: str | None = None,
+    lidar_sensor_id: str | None = None,
 ) -> list[tuple[int, MobilePoseV1]]:
     """Return ordered GNSS poses if all radar samples have trusted pose support."""
     poses = [
@@ -70,14 +106,78 @@ def validate_capture_geometry(
             for point in points
         ):
             raise ValueError("radar points exceed the supported coordinate bounds")
-        index = bisect_left(times, event.log_time_ns)
-        if index < len(times) and times[index] == event.log_time_ns:
-            continue
-        if (
-            not 0 < index < len(times)
-            or times[index] - times[index - 1] > _MAX_POSE_GAP_NS
-        ):
+        if not pose_bracket(times, event.log_time_ns):
             raise ValueError("radar measurement has no synchronized GNSS bracket")
     if previous_sensor_time < 0:
         raise ValueError("capture requires radar observations")
+    lidar = [event for event in events if event.topic == "/qvet/lidar"]
+    if lidar_sensor_id is not None and not lidar:
+        raise ValueError("configured LiDAR is missing from the capture")
+    if lidar:
+        research = any(
+            event.topic == "/qvet/device_config"
+            and event.payload.get("capture_profile") == "RAW_BENCH"
+            and event.payload.get("source_dataset") is not None
+            for event in events
+        )
+        _validate_lidar(lidar, times, lidar_sensor_id, allow_unknown_clock=research)
+        _validate_imu(events, times)
     return poses
+
+
+def _validate_lidar(
+    events: Sequence[SessionEvent],
+    times: Sequence[int],
+    sensor_id: str | None,
+    *,
+    allow_unknown_clock: bool,
+) -> None:
+    expected = sensor_id or events[0].payload["sensor_id"]
+    previous_seq = previous_time = -1
+    returns = 0
+    for event in events:
+        sequence = event.payload["frame_seq"]
+        uncertainty = event.payload["clock_uncertainty_ns"]
+        known_clock = (
+            type(uncertainty) is int and 0 <= uncertainty <= _MAX_LIDAR_CLOCK_NS
+        )
+        if (
+            type(sequence) is not int
+            or sequence <= previous_seq
+            or event.log_time_ns <= previous_time
+            or event.payload["utc_ns"] != event.log_time_ns
+            or event.payload["sensor_id"] != expected
+            or not (known_clock or (allow_unknown_clock and uncertainty is None))
+        ):
+            raise ValueError(
+                "LiDAR frame has incompatible time, sequence or sensor identity"
+            )
+        points = lidar_returns(event)
+        returns += len(points)
+        if returns > _MAX_LIDAR_RETURNS or any(
+            not pose_bracket(times, timestamp) for timestamp, _ in points
+        ):
+            raise ValueError(
+                "LiDAR returns exceed limits or lack a synchronized GNSS bracket"
+            )
+        previous_seq, previous_time = sequence, event.log_time_ns
+
+
+def _validate_imu(events: Sequence[SessionEvent], times: Sequence[int]) -> None:
+    previous_seq = previous_clock = previous_utc = -1
+    for event in events:
+        if event.topic != "/qvet/imu":
+            continue
+        sequence = event.payload["seq"]
+        clock = event.payload["device_monotonic_ns"]
+        if (
+            type(sequence) is not int
+            or type(clock) is not int
+            or sequence <= previous_seq
+            or clock <= previous_clock
+            or event.log_time_ns <= previous_utc
+            or event.payload["utc_ns"] != event.log_time_ns
+            or not times[0] <= event.log_time_ns <= times[-1]
+        ):
+            raise ValueError("raw IMU samples lack a synchronized, monotonic clock")
+        previous_seq, previous_clock, previous_utc = sequence, clock, event.log_time_ns

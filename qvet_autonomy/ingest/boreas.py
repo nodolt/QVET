@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import csv
 import hashlib
+import io
 import math
 import struct
 import zlib
@@ -17,9 +18,11 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
+from qvet_autonomy.contracts._base import JsonValue
 from qvet_autonomy.contracts.mobile_observation import MobileObservationV1
 from qvet_autonomy.contracts.mobile_pose import MobilePoseV1
 from qvet_autonomy.perception.radar_adapter import RadarFrameSI, RadarPointSI
+from qvet_autonomy.replay.channel_registry import normalize_json_value
 from qvet_autonomy.replay.records import (
     DeviceConfigV1,
     ImuSampleV1,
@@ -28,6 +31,7 @@ from qvet_autonomy.replay.records import (
 from qvet_autonomy.replay.session_writer import SessionWriter
 
 BOREAS_DATASET = "Boreas Autonomous Driving Dataset"
+BOREAS_RT_DATASET = "Boreas-RT Autonomous Driving Dataset (independent DMU41)"
 BOREAS_ATTRIBUTION = "Boreas Autonomous Driving Dataset"
 BOREAS_LICENSE = "CC BY 4.0"
 BOREAS_SOURCE_URL = "https://www.boreas.utias.utoronto.ca/"
@@ -36,6 +40,7 @@ NAVTECH_UPGRADE_TIMESTAMP_US = 1_632_182_400_000_000
 NAVTECH_OLD_RESOLUTION_M = 0.0596
 NAVTECH_NEW_RESOLUTION_M = 0.04381
 RADAR_SENSOR_ID = "BOREAS-NAVTECH-RADAR"
+LIDAR_SENSOR_ID = "BOREAS-VELODYNE-LIDAR"
 
 
 @dataclass(frozen=True, slots=True)
@@ -143,6 +148,9 @@ def ingest_boreas_session(
     *,
     power_threshold: float = 0.35,
     max_detections_per_frame: int = 4_096,
+    lidar_paths: tuple[Path, ...] = (),
+    rt_imu_csv: Path | None = None,
+    rt_range_offset_m: float | None = None,
 ) -> BoreasIngestResult:
     """Convert one Boreas sequence directory into a canonical QVET MCAP session."""
 
@@ -154,6 +162,24 @@ def ingest_boreas_session(
     )
     if not radar_paths:
         raise ValueError("Boreas input must contain radar PNG or point CSV frames")
+    if (rt_imu_csv is None) != (rt_range_offset_m is None):
+        raise ValueError(
+            "Boreas-RT needs both independent IMU and calibrated radar range offset"
+        )
+    rt_bytes = None
+    if rt_imu_csv is not None:
+        if (
+            len(radar_paths) > 16
+            or not lidar_paths
+            or any(p.suffix != ".png" for p in radar_paths)
+        ):
+            raise ValueError(
+                "Boreas-RT requires bounded paired polar PNG and LiDAR input"
+            )
+        with rt_imu_csv.open("rb") as stream:
+            rt_bytes = stream.read(28_000_001)
+        if not 0 < len(rt_bytes) <= 28_000_000:
+            raise ValueError("raw DMU41 exceeds the byte limit")
     source_files = radar_paths + tuple(
         path
         for path in (
@@ -161,13 +187,43 @@ def ingest_boreas_session(
             applanix_directory / "radar_poses.csv",
             applanix_directory / "imu.csv",
         )
-        if path.exists()
+        if path.exists() and (rt_bytes is None or path.name != "imu.csv")
     )
     content_digest = _source_digest(root, source_files)
+    if rt_bytes is not None and rt_range_offset_m is not None:
+        content_digest = hashlib.sha256(
+            b"qvet.boreas.rt/1\x00"
+            + bytes.fromhex(content_digest)
+            + struct.pack("<d", rt_range_offset_m)
+            + hashlib.sha256(rt_bytes).digest()
+        ).hexdigest()
+    lidar_blobs: list[tuple[int, bytes]] = []
+    if lidar_paths:
+        if len(lidar_paths) > 16:
+            raise ValueError("Boreas research import accepts at most 16 LiDAR sweeps")
+        source = hashlib.sha256(
+            b"qvet.boreas.multisensor/1\x00" + bytes.fromhex(content_digest)
+        )
+        stamps: set[int] = set()
+        for path in sorted(lidar_paths, key=_timestamp_from_name):
+            stamp = _timestamp_from_name(path)
+            if stamp in stamps or path.suffix != ".bin" or path.is_symlink():
+                raise ValueError("invalid or duplicate Boreas LiDAR object")
+            with path.open("rb") as stream:
+                raw = stream.read(6 * 1024**2 + 1)
+            if not raw or len(raw) > 6 * 1024**2:
+                raise ValueError("Boreas LiDAR sweep exceeds the byte limit")
+            stamps.add(stamp)
+            source.update(stamp.to_bytes(8, "big"))
+            source.update(hashlib.sha256(raw).digest())
+            lidar_blobs.append((stamp, raw))
+        content_digest = source.hexdigest()
     session_id = f"boreas-{content_digest[:16]}"
     sensor_config_hash = f"sha256:{content_digest}"
     scans = tuple(
-        _read_radar_scan(
+        _read_rt_scan(path, rt_range_offset_m, max_detections_per_frame)
+        if rt_range_offset_m is not None
+        else _read_radar_scan(
             path,
             power_threshold=power_threshold,
             max_detections=max_detections_per_frame,
@@ -182,11 +238,15 @@ def ingest_boreas_session(
         from_ns=scan_from_ns,
         to_ns=scan_to_ns,
     )
-    imu_samples = _read_imu(
-        applanix_directory / "imu.csv",
-        session_id=session_id,
-        from_ns=scan_from_ns,
-        to_ns=scan_to_ns,
+    imu_samples = (
+        _read_dmu(rt_bytes, session_id, scan_from_ns, scan_to_ns)
+        if rt_bytes is not None
+        else _read_imu(
+            applanix_directory / "imu.csv",
+            session_id=session_id,
+            from_ns=scan_from_ns,
+            to_ns=scan_to_ns,
+        )
     )
     records: list[_TimedRecord] = []
     config = DeviceConfigV1(
@@ -196,9 +256,11 @@ def ingest_boreas_session(
         firmware_version="boreas-bridge/1.0.0",
         capture_profile="RAW_BENCH",
         radar_frequency_band_ghz="76-81",
-        source_dataset=BOREAS_DATASET,
+        source_dataset=BOREAS_RT_DATASET if rt_bytes is not None else BOREAS_DATASET,
         source_license=BOREAS_LICENSE,
-        source_attribution=BOREAS_ATTRIBUTION,
+        source_attribution="Boreas-RT, University of Toronto ASRL"
+        if rt_bytes is not None
+        else BOREAS_ATTRIBUTION,
         source_url=BOREAS_SOURCE_URL,
     )
     first_ns = (
@@ -254,6 +316,13 @@ def ingest_boreas_session(
                 RadarObservationRecord(observation, frame),
             )
         )
+    if lidar_blobs:
+        for index, (stamp_us, raw) in enumerate(lidar_blobs):
+            timestamp_ns = stamp_us * 1000
+            if not scan_from_ns + 150_000_000 <= timestamp_ns <= scan_to_ns:
+                raise ValueError("LiDAR sweep is outside the radar capture window")
+            frame = _lidar_frame(session_id, index, stamp_us, raw)
+            records.append(_TimedRecord(timestamp_ns, 4, "/qvet/lidar", frame))
     output = Path(output_path)
     with SessionWriter(output) as writer:
         for record in sorted(
@@ -270,6 +339,110 @@ def ingest_boreas_session(
         pose_samples=len(poses),
         imu_samples=len(imu_samples),
     )
+
+
+def _read_rt_scan(path: Path, offset: float, limit: int) -> BoreasRadarScan:
+    import numpy as np
+
+    from qvet_autonomy.ingest.boreas_rt import decode_rt_radar
+
+    with path.open("rb") as stream:
+        raw = stream.read(4 * 1024**2 + 1)
+    scan = decode_rt_radar(raw, _timestamp_from_name(path), range_offset_m=offset)
+    selected = np.sort(
+        np.argsort(-scan.power_u8.astype(np.int16), kind="stable")[:limit]
+    )
+    # Use the last beam as the scan's availability time. Chirp flags are not Doppler.
+    detections = tuple(
+        BoreasRadarDetection(
+            math.hypot(x, y),
+            math.atan2(y, x),
+            0.0,
+            None,
+            0.0,
+            20.0 * math.log10(float(power) / 255),
+            float(power) / 255,
+        )
+        for (x, y, _), power in zip(
+            scan.xyz_m[selected], scan.power_u8[selected], strict=True
+        )
+    )
+    return BoreasRadarScan(scan.scan_end_ns // 1000, detections)
+
+
+def _read_dmu(
+    raw: bytes, session: str, start: int, end: int
+) -> tuple[ImuSampleV1, ...]:
+    rows = csv.DictReader(io.StringIO(raw.decode("utf-8")))
+    if rows.fieldnames != ["time", "wx", "wy", "wz", "ax", "ay", "az"]:
+        raise ValueError("unexpected DMU41 CSV columns")
+    result: list[ImuSampleV1] = []
+    previous = -1
+    lower = start - 90_000_000
+    for row in rows:
+        stamp = int(row["time"])
+        if stamp <= previous:
+            raise ValueError("unordered or duplicate DMU41 time")
+        previous = stamp
+        if stamp < lower:
+            continue
+        if stamp > end:
+            break
+        result.append(
+            ImuSampleV1(
+                session_id=session,
+                seq=len(result),
+                device_monotonic_ns=stamp - lower,
+                utc_ns=stamp,
+                coordinate_frame="device_body",
+                acceleration_mps2=(
+                    _csv_float(row, "ax"),
+                    _csv_float(row, "ay"),
+                    _csv_float(row, "az"),
+                ),
+                acceleration_confidence=1.0,
+                angular_velocity_rps=(
+                    _csv_float(row, "wx"),
+                    _csv_float(row, "wy"),
+                    _csv_float(row, "wz"),
+                ),
+                angular_velocity_confidence=1.0,
+            )
+        )
+    if not result:
+        raise ValueError("raw DMU41 does not overlap the capture")
+    return tuple(result)
+
+
+def _lidar_frame(
+    session_id: str, index: int, stamp_us: int, raw: bytes
+) -> dict[str, JsonValue]:
+    # Radar-only imports do not need the optional recorded-data environment.
+    from qvet_autonomy.ingest.boreas_lidar import decode_sweep
+
+    sweep = decode_sweep(raw, stamp_us)
+    points: list[JsonValue] = []
+    stride = max(1, (len(sweep.xyz_m) + 1023) // 1024)
+    for point, offset in zip(
+        sweep.xyz_m[::stride], sweep.relative_seconds[::stride], strict=True
+    ):
+        if -0.15 <= offset <= 0 and all(abs(value) <= 500 for value in point):
+            points.append(
+                {
+                    "offset_ns": round(float(offset) * 1e9),
+                    "xyz_mm": [round(float(value) * 1000) for value in point],
+                }
+            )
+    return {
+        "schema": "qvet.lidar_frame/1",
+        "session_id": session_id,
+        "sensor_id": LIDAR_SENSOR_ID,
+        "frame_seq": index,
+        "utc_ns": sweep.timestamp_ns,
+        "clock_uncertainty_ns": None,
+        "coordinate_frame": "lidar_sensor",
+        "points": points,
+    }
 
 
 def _read_radar_scan(
@@ -607,6 +780,10 @@ def _write_record(writer: SessionWriter, record: _TimedRecord) -> None:
         writer.write_imu(record.payload, log_time_ns=record.timestamp_ns)
     elif isinstance(record.payload, RadarObservationRecord):
         writer.write_radar(record.payload, log_time_ns=record.timestamp_ns)
+    elif record.topic == "/qvet/lidar" and isinstance(
+        frame := normalize_json_value(record.payload), dict
+    ):
+        writer.write_lidar(frame)
     else:
         raise TypeError(
             f"unsupported Boreas record type: {type(record.payload).__name__}"

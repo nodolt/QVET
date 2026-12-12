@@ -65,12 +65,8 @@ CHANNEL_DEFINITIONS = (
         "qvet.mobile_observation/1 / RadarFrameSI",
         "qvet.radar_observation.v1.json",
     ),
-    ChannelDefinition(
-        "/qvet/gnss", "qvet.mobile_pose/1", "qvet.mobile_pose.v1.json"
-    ),
-    ChannelDefinition(
-        "/qvet/imu", "qvet.imu_sample/1", "qvet.imu_sample.v1.json"
-    ),
+    ChannelDefinition("/qvet/gnss", "qvet.mobile_pose/1", "qvet.mobile_pose.v1.json"),
+    ChannelDefinition("/qvet/imu", "qvet.imu_sample/1", "qvet.imu_sample.v1.json"),
     ChannelDefinition(
         "/qvet/device_health",
         "qvet.device_health/1",
@@ -84,3 +80,7 @@ CHANNEL_DEFINITIONS = (
 )
 
 CHANNEL_BY_TOPIC = {definition.topic: definition for definition in CHANNEL_DEFINITIONS}
+LIDAR_CHANNEL = ChannelDefinition(
+    "/qvet/lidar", "qvet.lidar_frame/1", "qvet.lidar_frame.v1.json"
+)
+CHANNEL_BY_TOPIC[LIDAR_CHANNEL.topic] = LIDAR_CHANNEL
