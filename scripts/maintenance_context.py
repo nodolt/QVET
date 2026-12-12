@@ -82,6 +82,7 @@ PROFILES = {
         (
             "tests.autonomy.test_settlement_reconciler.SettlementReconcilerTests.test_finalized_status_without_transaction_holds_reservation_after_restart",
             "tests.autonomy.test_settlement_reconciler.SettlementReconcilerTests.test_conflicting_finalized_payout_never_updates_accounting",
+            "tests.autonomy.test_capture_rewards.CaptureRewardTests.test_one_signed_capture_cannot_reserve_two_customer_campaigns",
         ),
         120,
         "Temporary SQLite; fixture RPC responses; no wallet or chain writes.",
@@ -100,6 +101,7 @@ PROFILES = {
             "tests.autonomy.test_corridor_releases.CorridorReleaseTests.test_private_release_pins_bytes_across_reopen_and_new_tile_version",
             "tests.test_radar_driver.RadarDriverTests.test_physical_binary_fixture_preserves_exact_ti_and_can_vectors",
             "tests.autonomy.test_capture_spool.CaptureSpoolTests.test_host_rejects_radar_after_last_trusted_pose_before_signing",
+            "tests.autonomy.test_multisensor_capture.MultisensorCaptureTests.test_selected_lidar_profile_refuses_missing_unposed_or_mismatched_data",
         ),
         120,
         "Synthetic fault sequence; serialized consumer evidence; no field or reward claim.",

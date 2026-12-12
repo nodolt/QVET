@@ -17,6 +17,16 @@ python -m scripts.train_reobservation .tmp/fusion-replay .tmp/reobservation-stud
 
 The release, tracks and models are research only. None enter capture qualification, reward eligibility or a paid catalog.
 
+### Signed multisensor replay
+
+`scripts.replay_signed_multisensor` normalizes a bounded Boreas clip through the canonical MCAP writer, capture package, disposable Ed25519 signer and durable spool. An interrupted response after a committed upload is recovered by reopening the spool. The same worker publishes tenant-scoped immutable bytes with `qvet.planar_support/1`: radar, LiDAR, jointly supported planar cells and cells that overlap spatially but not temporally. It motion-compensates each LiDAR return against the bracketed GNSS/INS pose, without assigning height or range rate to planar research radar. No count implies free space, independent object identities or physical truth. Raw IMU is carried and validated when present; this replay does not estimate pose from raw IMU.
+
+The original Boreas replay used one recorded route under [CC BY 4.0](https://registry.opendata.aws/boreas/), pinned source bytes and four LiDAR sweeps. It recorded 304 radar cells, 546 LiDAR cells, 44 timestamp-matched joint cells and 69 spatial matches without time agreement. The replay contained zero raw IMU samples. The hostile tenant read and paid-release and reward attempts were denied. Field qualification requires two rights-cleared routes with independent reference, not another admission run on this clip.
+
+```sh
+python -m scripts.replay_signed_multisensor BOREAS_SEQUENCE NEW_OUTPUT --lidar SWEEP1 SWEEP2 SWEEP3 SWEEP4
+```
+
 ## Protected settlement
 
 - A sponsor chooses `create_device_campaign` at account creation. Its appended campaign status preserves the original wire values, account size and seeds. It cannot downgrade to legacy settlement. Expiry reclaim works for both modes.
@@ -36,3 +46,7 @@ The harness loads both SBF programs into one fresh loopback ledger. It verifies 
 Register each provisioned reward-eligible sensing node once. Use the registry for key lifecycle and the protected campaign for customer-funded USDC payouts. Reward independently qualified new coverage or freshness gain, not uptime, distance, bytes or holding a token. Signing and registration establish who submitted a capture; they do not establish that the observation is correct or useful.
 
 Keep capture and inference available when the chain is unreachable. Keep raw observations, precise locations, serial numbers and fleet links off-chain. Add a periodic commitment only when an independent consumer needs inclusion proofs outside the current claim receipts. Separate corporate fundraising and governance from node credentials, sponsor escrow and the authority that qualifies observations.
+
+The workflow commits a verified capture to one campaign across the local ledger, keyed by signed manifest or tenant and session. The eligibility check and quote write share a SQLite writer transaction. The original quote remains idempotent; another campaign receives `CAPTURE_ALREADY_COMMITTED` without a reservation. A network outage or a correction to released evidence is not authorization for a second payout.
+
+The isolated `--device-proof --useful-coverage` lane binds the exact synthetic blind-revisit proof to the funded campaign and mission, signed capture and dataset digest. It rejects unapproved calibration, same-key registry aliases and copied ray batches even when their return order differs. The protected admission and transaction bind the quote ID. The standalone verifier still reads historical quote-only proofs. The local buyer path uses the same capture's immutable corridor release. The analytic rays do not prove a physical change, and different device keys do not prove different owners. No operational route accepts this fixture proof or authorizes automatic resurvey payments.

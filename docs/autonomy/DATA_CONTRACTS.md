@@ -89,6 +89,8 @@ The transport should not embed customer/business concepts.
 
 ## 5. MobileObservationV1
 
+The optional `/qvet/lidar` channel uses [qvet.lidar_frame/1](../../schemas/autonomy/qvet.lidar_frame.v1.json). It carries an immutable sensor ID, increasing scan sequence, UTC scan timestamp and up to 1,024 XYZ returns in signed integer millimetres in `lidar_sensor`. Return offsets are signed integer nanoseconds in the preceding 150 ms. The worker rejects more than 32,768 returns per capture, out-of-bracket points, conflicting sensor IDs, and unauthenticated or uncalibrated LiDAR. Unknown LiDAR clock uncertainty is explicit and restricted to attributed research. A configured LiDAR that disappears is an error, not a silent downgrade. Legacy radar-only capture bytes and calibration commitments do not change.
+
 Purpose: normalized cloud-side observation after time and pose alignment.
 
 ```json
@@ -431,3 +433,7 @@ Default:
 Every angle field says degrees or radians in its name or schema documentation.
 
 Every timestamp says its clock/time domain.
+
+### Recorded short-horizon motion
+
+The optional `capture_dataset` field `research_motion` contains short-horizon signed Boreas-RT research estimates on radar scan-completion and LiDAR sweep timestamps. The recorded DMU41 sensor defines `device_body`; its calibrated transform to the vehicle reference origin is pinned in the signed calibration. Native sample timestamps retain integer nanoseconds. Radar chirp flags do not supply per-return range rate. The worker uses one published INS pose to initialize a local ENU displacement and velocity, and does not use later INS poses as estimator input. Radar and LiDAR set query epochs, not motion corrections. The mapped geometry remains INS-assisted. Missing initial pose, IMU gaps over 40 ms or the three-second horizon produce null motion; covariance remains unknown. This research field does not change paid admission or operational capture contracts.

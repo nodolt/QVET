@@ -33,6 +33,7 @@
       "state_owner": "Capture replay, perception adapters and immutable change evidence",
       "sources": [
         "qvet_autonomy/replay/session_reader.py",
+        "qvet_autonomy/perception/reobservation.py",
         "qvet_autonomy/ingest/boreas_rt.py",
         "qvet_autonomy/perception/synchrony.py",
         "qvet_autonomy/localization/corridor.py",
@@ -52,6 +53,7 @@
       "depends_on": ["device-edge", "worldgraph"],
       "schemas": [
         "schemas/autonomy/qvet.radar_observation.v1.json",
+        "schemas/autonomy/qvet.lidar_frame.v1.json",
         "schemas/autonomy/qvet.mobile_pose.v1.json",
         "schemas/autonomy/qvet.imu_sample.v1.json"
       ],
@@ -71,6 +73,11 @@
         }
       ],
       "invariants": [
+        {
+          "id": "capture-lidar-profile",
+          "rule": "A selected LiDAR profile requires the configured sensor and synchronized pose support for each admitted return; absence does not downgrade the profile.",
+          "profile": "sensor-evidence"
+        },
         {
           "id": "visibility-is-not-removal",
           "rule": "Stale, occluded or incompatible observations do not overturn an existing conclusion; verification drafts remain unfunded and blind.",
@@ -226,6 +233,11 @@
         "https://solana.com/developers/docs/tools/litesvm"
       ],
       "invariants": [
+        {
+          "id": "one-campaign-per-capture",
+          "rule": "An authenticated capture committed to one campaign cannot reserve funds in a second campaign; retry returns the original quote only with identical evidence.",
+          "profile": "settlement-recovery"
+        },
         {
           "id": "finalized-status-is-not-proof",
           "rule": "Keep a signed attempt pending when history is incomplete; release its reservation only after verified finalized execution or definitive failure.",

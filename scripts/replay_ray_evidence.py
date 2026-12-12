@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import math
 import subprocess
@@ -178,7 +177,7 @@ def coverage_proxy(observations: dict[str, list[U8]]) -> dict[str, object]:
 def replay(
     recording: Recording, rust: Path, octomap: Sequence[str], output: Path
 ) -> dict[str, object]:
-    pose_map = recording.poses(MAP, "lidar")
+    pose_map, map_pose_digest = recording.poses_verified(MAP, "lidar")
     map_keys = recording.keys(MAP, "lidar")
     first_timestamp = int(Path(map_keys[_MAP_INDICES[0]]).stem)
     recorded_origin_stamp = max(stamp for stamp in pose_map if stamp <= first_timestamp)
@@ -197,8 +196,7 @@ def replay(
     def load(drive: str, index: int, poses: dict[int, F64]) -> tuple[str, F64, float]:
         started = perf_counter()
         key = recording.keys(drive, "lidar")[index]
-        raw = recording.read(key)
-        used_sources[key] = hashlib.sha256(raw).hexdigest()
+        raw, used_sources[key] = recording.read_verified(key)
         sweep = decode_sweep(raw, int(Path(key).stem))
         evidence = project_rays(sweep, poses, frame_origin)
         return key, evidence, (perf_counter() - started) * 1_000
@@ -209,8 +207,11 @@ def replay(
     pairs = 0
     for drive in (MAP, *(visit for visit in WINDOWS if visit != MAP)):
         pose_path = f"{drive}/applanix/lidar_poses.csv"
-        used_sources[pose_path] = hashlib.sha256(recording.read(pose_path)).hexdigest()
-        poses = pose_map if drive == MAP else recording.poses(drive, "lidar")
+        if drive == MAP:
+            poses, pose_digest = pose_map, map_pose_digest
+        else:
+            poses, pose_digest = recording.poses_verified(drive, "lidar")
+        used_sources[pose_path] = pose_digest
         for key, rays, load_ms in (
             development
             if drive == MAP

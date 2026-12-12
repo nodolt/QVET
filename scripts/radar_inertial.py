@@ -13,17 +13,15 @@ from pathlib import Path
 from time import perf_counter
 
 import numpy as np
-from scipy.spatial.transform import Rotation
 
 from qvet_autonomy.ingest.boreas_rt import RESOLUTION_M
+from qvet_autonomy.perception.capture_motion import MAX_GAP_NS, advance_imu
 from qvet_autonomy.perception.doppler_velocity import estimate_sensor_velocity
 from qvet_autonomy.world.localization_prior import Points
 from scripts.localization_inputs import MAP, WINDOWS
 from scripts.radar_advantage import _scans
 from scripts.worldgraph_localization import Recording
 
-MAX_GAP_NS = 40_000_000
-GRAVITY_MPS2 = 9.80665
 RADAR_GAIN = 0.65
 MAX_INNOVATION_MPS = 3.0
 
@@ -49,10 +47,6 @@ class Estimate:
     world_from_imu: Points
     radar_updates: int
     rejected_updates: int
-
-
-def _rotation(vector: Points) -> Points:
-    return np.asarray(Rotation.from_rotvec(vector).as_matrix(), dtype=np.float64)
 
 
 def propagate(
@@ -88,17 +82,11 @@ def propagate(
     p = -(r @ lever)
     previous_ns = start_ns
     accepted = rejected = 0
-    gravity = np.array([0.0, 0.0, GRAVITY_MPS2])
     for time_ns in events:
         if time_ns - sample.timestamp_ns > MAX_GAP_NS:
             return None
         dt = (time_ns - previous_ns) / 1e9
-        # Body-fixed gyroscope; midpoint attitude rotates held specific force.
-        middle = r @ _rotation(sample.gyro_rads * (dt / 2))
-        a = middle @ sample.specific_force_mps2 - gravity
-        p = p + v * dt + a * (0.5 * dt**2)
-        v = v + a * dt
-        r = r @ _rotation(sample.gyro_rads * dt)
+        p, v, r = advance_imu(p, v, r, sample.specific_force_mps2, sample.gyro_rads, dt)
         sample = measurements.get(time_ns, sample)
         if time_ns in sensed:
             axes = r @ radar_axes

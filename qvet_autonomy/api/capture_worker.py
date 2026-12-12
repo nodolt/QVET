@@ -28,8 +28,10 @@ from qvet_autonomy.contracts._base import (
 )
 from qvet_autonomy.contracts.mobile_pose import MobilePoseV1
 from qvet_autonomy.contracts.world_tile import WorldTileV1
+from qvet_autonomy.ingest.boreas import BOREAS_RT_DATASET
 from qvet_autonomy.ingest.capture_geometry import validate_capture_geometry
 from qvet_autonomy.ingest.pipeline import decode_observation_chunk
+from qvet_autonomy.perception.reobservation import planar_support
 from qvet_autonomy.perception.static_landmarks import RigidTransform
 from qvet_autonomy.replay.records import DeviceConfigV1
 from qvet_autonomy.replay.session_reader import SessionEvent
@@ -47,10 +49,27 @@ class CaptureCalibration:
     radar_sensor_id: str | None
     radar_to_device: RigidTransform = field(default_factory=RigidTransform)
     device_to_vehicle: RigidTransform = field(default_factory=RigidTransform)
+    lidar_sensor_id: str | None = None
+    lidar_to_device: RigidTransform | None = None
+
+    def __post_init__(self) -> None:
+        if (self.lidar_sensor_id is None) != (self.lidar_to_device is None):
+            raise ValueError("LiDAR calibration requires both identity and transform")
+        if self.lidar_sensor_id is not None and not self.lidar_sensor_id:
+            raise ValueError("LiDAR sensor identifier must not be empty")
 
     @property
     def sha256(self) -> str:
-        return sha256(canonical_json(serialize_value(self)).encode("utf-8")).hexdigest()
+        material: dict[str, JsonValue] = {
+            "calibration_id": self.calibration_id,
+            "radar_sensor_id": self.radar_sensor_id,
+            "radar_to_device": serialize_value(self.radar_to_device),
+            "device_to_vehicle": serialize_value(self.device_to_vehicle),
+        }
+        if self.lidar_sensor_id is not None:
+            material["lidar_sensor_id"] = self.lidar_sensor_id
+            material["lidar_to_device"] = serialize_value(self.lidar_to_device)
+        return sha256(canonical_json(material).encode("utf-8")).hexdigest()
 
 
 def load_capture_calibrations(
@@ -71,14 +90,18 @@ def load_capture_calibrations(
         raise ValueError("invalid capture calibration manifest")
     profiles: dict[tuple[str, str, str], CaptureCalibration] = {}
     for profile in document["profiles"]:
-        if not isinstance(profile, dict) or profile.keys() != {
+        base_keys = {
             "tenant_id",
             "device_id",
             "sensor_config_hash",
             "radar_sensor_id",
             "radar_to_device",
             "device_to_vehicle",
-        }:
+        }
+        if not isinstance(profile, dict) or profile.keys() not in (
+            base_keys,
+            base_keys | {"lidar_sensor_id", "lidar_to_device"},
+        ):
             raise ValueError("invalid capture calibration profile")
         identity = tuple(
             profile[name]
@@ -104,11 +127,24 @@ def load_capture_calibrations(
             "radar": [*radar.translation_xyz_m, *radar.rotation_xyzw],
             "vehicle": [*vehicle.translation_xyz_m, *vehicle.rotation_xyzw],
         }
+        lidar_id = profile.get("lidar_sensor_id")
+        lidar = None
+        if "lidar_sensor_id" in profile:
+            if not isinstance(lidar_id, str) or not lidar_id:
+                raise ValueError("LiDAR calibration requires a sensor identifier")
+            lidar = _parse_transform(profile["lidar_to_device"])
+            material["lidar"] = [
+                lidar_id,
+                *lidar.translation_xyz_m,
+                *lidar.rotation_xyzw,
+            ]
         profiles[key] = CaptureCalibration(
             "sha256:" + sha256(canonical_json(material).encode()).hexdigest(),
             sensor,
             radar,
             vehicle,
+            lidar_id,
+            lidar,
         )
     return profiles
 
@@ -259,6 +295,18 @@ class CaptureWorker:
         ):
             raise ValueError("capture configuration does not match ingestion metadata")
         configuration = DeviceConfigV1.from_dict(configs[0])
+        has_lidar = any(event.topic == "/qvet/lidar" for event in events)
+        if has_lidar and (
+            signed is None
+            or attestation is None
+            or attestation[2] != "fixture"
+            or configuration.source_dataset is None
+            or configuration.capture_profile != "RAW_BENCH"
+            or calibration.lidar_to_device is None
+        ):
+            raise ValueError(
+                "LiDAR currently requires signed research and pinned calibration"
+            )
         if (
             attestation is not None
             and attestation[2] == "operational"
@@ -269,7 +317,9 @@ class CaptureWorker:
         ):
             raise ValueError("operational captures require normal, non-research input")
         poses = validate_capture_geometry(
-            events, radar_sensor_id=calibration.radar_sensor_id
+            events,
+            radar_sensor_id=calibration.radar_sensor_id,
+            lidar_sensor_id=calibration.lidar_sensor_id,
         )
         chunk_ids = tuple(input_chunks)
         tile = build_world_tile_from_events(
@@ -291,6 +341,8 @@ class CaptureWorker:
         tile = replace(tile, tile_id=f"{tile.tile_id}:{namespace}")
         behavior = extract_behavior_from_events(tuple(events), chunk_ids=chunk_ids)
         first_pose = poses[0][1]
+        _, _, latitude, longitude, _ = tile.tile_id.split(":")
+        origin = (float(latitude), float(longitude), 0)
         data: dict[str, JsonValue] = {
             "session_id": session.session_id,
             "sensor_config_hash": session.sensor_config_hash,
@@ -302,11 +354,7 @@ class CaptureWorker:
             "observation_from_ns": str(tile.observation_from_ns),
             "observation_to_ns": str(tile.observation_to_ns),
             "coordinate_frame": tile.coordinate_frame,
-            "origin_wgs84": [
-                float(tile.tile_id.split(":")[2]),
-                float(tile.tile_id.split(":")[3]),
-                0,
-            ],
+            "origin_wgs84": [*origin],
             "quality": {
                 "message_counts": dict(Counter(event.topic for event in events)),
                 "landmark_count": len(tile.features),
@@ -332,6 +380,25 @@ class CaptureWorker:
                 "attribution": configuration.source_attribution,
                 "url": configuration.source_url,
             }
+        if has_lidar and calibration.lidar_to_device is not None:
+            data["multisensor_support"] = planar_support(
+                events,
+                poses,
+                origin=origin,
+                radar_to_device=calibration.radar_to_device,
+                lidar_to_device=calibration.lidar_to_device,
+                device_to_vehicle=calibration.device_to_vehicle,
+            )
+            if configuration.source_dataset == BOREAS_RT_DATASET:
+                from qvet_autonomy.perception.capture_motion import (
+                    estimate_capture_motion,
+                )
+
+                data["research_motion"] = serialize_value(
+                    estimate_capture_motion(
+                        events, poses, calibration.device_to_vehicle
+                    )
+                )
         if signed is not None:
             data["capture_manifest_sha256"] = signed.sha256
             data["calibration_sha256"] = calibration.sha256

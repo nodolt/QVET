@@ -74,6 +74,11 @@ class Recording:
         return keys
 
     def read(self, key: str) -> bytes:
+        raw, _ = self.read_verified(key)
+        return raw
+
+    def read_verified(self, key: str) -> tuple[bytes, str]:
+        """Return the authenticated bytes and the digest of that same buffer."""
         identity = self.manifest["objects"][key]
         size = identity["bytes"]
         file = self.directory / key
@@ -81,15 +86,24 @@ class Recording:
             raise ValueError("invalid scan object size")
         with file.open("rb") as stream:
             raw = stream.read(size + 1)
-        if len(raw) != size or hashlib.sha256(raw).hexdigest() != identity["sha256"]:
+        if len(raw) != size:
             raise ValueError(f"scan object failed integrity check: {key}")
-        return raw
+        digest = hashlib.sha256(raw).hexdigest()
+        if digest != identity["sha256"]:
+            raise ValueError(f"scan object failed integrity check: {key}")
+        return raw, digest
 
     def poses(self, drive: str, sensor: Modality) -> dict[int, Points]:
+        poses, _ = self.poses_verified(drive, sensor)
+        return poses
+
+    def poses_verified(
+        self, drive: str, sensor: Modality
+    ) -> tuple[dict[int, Points], str]:
+        raw, digest = self.read_verified(f"{drive}/applanix/{sensor}_poses.csv")
         return {
-            pose.timestamp_us: pose.world_from_sensor
-            for pose in read_poses(self.read(f"{drive}/applanix/{sensor}_poses.csv"))
-        }
+            pose.timestamp_us: pose.world_from_sensor for pose in read_poses(raw)
+        }, digest
 
     def lidar(self, drive: str) -> Iterator[LidarSweep]:
         for key in self.keys(drive, "lidar"):

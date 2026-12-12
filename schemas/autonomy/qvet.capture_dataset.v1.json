@@ -49,6 +49,105 @@
         "capture_manifest_sha256": { "$ref": "#/$defs/digest" },
         "calibration_sha256": { "$ref": "#/$defs/digest" },
         "capture_source": { "enum": ["fixture", "operational"] },
+        "research_motion": {
+          "type": "object",
+          "required": [
+            "schema",
+            "initial_pose_ns",
+            "imu_samples",
+            "maximum_imu_gap_ns",
+            "covariance_m2",
+            "estimates"
+          ],
+          "properties": {
+            "schema": { "const": "qvet.dmu41_short_horizon/1" },
+            "initial_pose_ns": {
+              "anyOf": [{ "$ref": "#/$defs/timestamp" }, { "type": "null" }]
+            },
+            "imu_samples": { "type": "integer", "minimum": 0 },
+            "maximum_imu_gap_ns": { "const": 40000000 },
+            "covariance_m2": { "type": "null" },
+            "estimates": {
+              "type": "array",
+              "maxItems": 8192,
+              "items": {
+                "type": "object",
+                "required": [
+                  "timestamp_ns",
+                  "modalities",
+                  "status",
+                  "vehicle_displacement_enu_m",
+                  "vehicle_velocity_enu_mps"
+                ],
+                "properties": {
+                  "timestamp_ns": { "$ref": "#/$defs/timestamp" },
+                  "modalities": {
+                    "type": "array",
+                    "minItems": 1,
+                    "uniqueItems": true,
+                    "items": { "enum": ["lidar", "radar"] }
+                  },
+                  "status": {
+                    "enum": [
+                      "estimated",
+                      "imu_gap",
+                      "no_initial_pose",
+                      "horizon_exceeded"
+                    ]
+                  },
+                  "vehicle_displacement_enu_m": {
+                    "anyOf": [{ "$ref": "#/$defs/xyz" }, { "type": "null" }]
+                  },
+                  "vehicle_velocity_enu_mps": {
+                    "anyOf": [{ "$ref": "#/$defs/xyz" }, { "type": "null" }]
+                  }
+                },
+                "if": { "properties": { "status": { "const": "estimated" } } },
+                "then": {
+                  "properties": {
+                    "vehicle_displacement_enu_m": { "type": "array" },
+                    "vehicle_velocity_enu_mps": { "type": "array" }
+                  }
+                },
+                "else": {
+                  "properties": {
+                    "vehicle_displacement_enu_m": { "type": "null" },
+                    "vehicle_velocity_enu_mps": { "type": "null" }
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          },
+          "additionalProperties": false
+        },
+        "multisensor_support": {
+          "type": "object",
+          "required": [
+            "schema",
+            "cell_size_mm",
+            "maximum_pair_skew_ns",
+            "radar_positive_cells",
+            "lidar_positive_cells",
+            "joint_positive_cells",
+            "shared_cells_without_time_agreement",
+            "raw_imu_samples"
+          ],
+          "properties": {
+            "schema": { "const": "qvet.planar_support/1" },
+            "cell_size_mm": { "const": 1500 },
+            "maximum_pair_skew_ns": { "const": 125000000 },
+            "radar_positive_cells": { "type": "integer", "minimum": 0 },
+            "lidar_positive_cells": { "type": "integer", "minimum": 0 },
+            "joint_positive_cells": { "type": "integer", "minimum": 0 },
+            "shared_cells_without_time_agreement": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "raw_imu_samples": { "type": "integer", "minimum": 0 }
+          },
+          "additionalProperties": false
+        },
         "research_provenance": {
           "type": "object",
           "required": ["dataset", "license", "attribution", "url"],
@@ -154,6 +253,15 @@
         }
       },
       "dependentRequired": {
+        "research_motion": [
+          "research_provenance",
+          "capture_authentication",
+          "multisensor_support"
+        ],
+        "multisensor_support": [
+          "research_provenance",
+          "capture_authentication"
+        ],
         "capture_authentication": [
           "capture_manifest_sha256",
           "calibration_sha256",
