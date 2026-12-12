@@ -11,7 +11,11 @@ from pathlib import Path
 
 from solders.keypair import Keypair
 
-from qvet_autonomy.collection.signed_update import SignedUpdate, UpdateManifest
+from qvet_autonomy.collection.signed_update import (
+    SignedUpdate,
+    UpdateManifest,
+    UpdateStore,
+)
 
 
 class EdgePostQuantumRehearsal(unittest.TestCase):
@@ -82,6 +86,10 @@ class EdgePostQuantumRehearsal(unittest.TestCase):
             def verify_both(
                 release: SignedUpdate, payload: bytes, detached: bytes
             ) -> None:
+                if release.manifest.kind != "model":
+                    raise PermissionError(
+                        "this rehearsal authority signs model updates only"
+                    )
                 release.verify(payload, "radar", trust)
                 if len(detached) != 3309:
                     raise ValueError("missing or malformed ML-DSA-65 proof")
@@ -103,11 +111,23 @@ class EdgePostQuantumRehearsal(unittest.TestCase):
                     raise ValueError("ML-DSA-65 proof did not verify")
 
             good = sign(manifest, classical)
+            legacy = sign(manifest.model_copy(update={"release": 1}), classical)
+            store = UpdateStore(root / "releases.db", "radar")
+            self.assertEqual(store.activate(legacy, artifact, trust), 1)
             verify_both(good, artifact, pq_signature)
+            self.assertEqual(store.activate(good, artifact, trust), 2)
+            legacy.verify(artifact, "radar", trust)
             with self.assertRaises(PermissionError):
                 verify_both(sign(manifest, Keypair()), artifact, pq_signature)
             with self.assertRaisesRegex(ValueError, "missing or malformed"):
-                verify_both(good, artifact, b"")
+                proposed = sign(manifest.model_copy(update={"release": 3}), classical)
+                verify_both(proposed, artifact, b"")
+            with self.assertRaisesRegex(PermissionError, "model updates only"):
+                verify_both(
+                    sign(manifest.model_copy(update={"kind": "firmware"}), classical),
+                    artifact,
+                    pq_signature,
+                )
             with self.assertRaisesRegex(ValueError, "did not verify"):
                 verify_both(
                     good, artifact, bytes([pq_signature[0] ^ 1]) + pq_signature[1:]
@@ -117,3 +137,12 @@ class EdgePostQuantumRehearsal(unittest.TestCase):
                 verify_both(sign(changed, classical), artifact, pq_signature)
             with self.assertRaisesRegex(ValueError, "signed commitment"):
                 verify_both(good, artifact.replace(b"QVET", b"EDIT"), pq_signature)
+            with self.assertRaisesRegex(ValueError, "does not advance"):
+                store.activate(legacy, artifact, trust)
+            self.assertEqual(
+                UpdateStore(root / "releases.db", "radar").load("model", trust),
+                (good, artifact),
+            )
+            trust.clear()
+            with self.assertRaises(PermissionError):
+                verify_both(good, artifact, pq_signature)

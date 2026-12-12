@@ -116,13 +116,22 @@ class ContextMcpTests(unittest.IsolatedAsyncioTestCase):
                 "qvet://subsystems/settlement/%63ontract",
                 "qvet://subsystems/settlement/other/../contract",
                 "qvet://subsystems/settlement/contract?file=.env",
+                "qvet://subsystems/settlement/contract#grant-signing-permission",
                 "qvet://subsystems/private/contract",
             ):
                 rejected = await send("resources/read", {"uri": uri})
                 self.assertIn("Unknown context resource", str(rejected.get("error")))
-            self.assertIn(
-                "error", await send("tools/call", {"name": "exec", "arguments": {}})
-            )
+            for tool in (
+                "exec",
+                "sign_transaction",
+                "enroll_device",
+                "deploy",
+                "actuate",
+            ):
+                self.assertIn(
+                    "error",
+                    await send("tools/call", {"name": tool, "arguments": {}}),
+                )
         finally:
             writer.close()
             try:

@@ -83,6 +83,8 @@ QVET_PQ_OPENSSL="$(command -v openssl)" python -m unittest -v tests.autonomy.tes
 
 On Windows, set `QVET_PQ_OPENSSL` to the executable's full path before running the same unittest module. The rehearsal generates disposable keys and a synthetic artifact, checks both signatures over the exact domain-separated bytes, and rejects a missing proof, wrong key, changed signature, changed manifest and changed artifact. This does not change the v1 wire format or production trust policy. A host run does not validate secure boot, hardware key storage, transport or public-network recovery.
 
+With the same executable, run `python -m unittest -v tests.autonomy.test_edge_hybrid_tls`. It negotiates TLS 1.3 `X25519MLKEM768` on loopback, verifies the certificate and host name, and rejects both a classical-only client and the wrong certificate name. The disposable certificate still uses Ed25519. This tests hybrid key establishment with a maintained provider, not post-quantum certificate authentication or production TLS configuration.
+
 ## Field release gates
 
 The radar-only profile prioritizes low standby power, a clear RF aperture, GNSS PPS and a small durable spool. A radar-plus-LiDAR profile adds an independent calibrated clock and mount, optical-window access, and a higher storage, thermal and uplink budget. Sensor rates, connector design, bandwidth, service life and BOM depend on selected modules and vehicle approval. Do not infer these quantities from the research car.
