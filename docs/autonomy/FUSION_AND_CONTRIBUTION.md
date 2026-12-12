@@ -30,3 +30,9 @@ python -m scripts.verify_capture_value .tmp/device-contribution-proof --dataset 
 ```
 
 The harness loads both SBF programs into one fresh loopback ledger. It verifies the registered synthetic capture and grants, exact dataset bytes, protected transaction and restart-safe reconciliation. It uses an ephemeral six-decimal SPL test mint, not live USDC. Keep the original no-flag command for the legacy regression and local checkout exercise. Neither command authorizes external deployment, sponsored x402 or production hardware.
+
+## Fleet economics boundary
+
+Register each provisioned reward-eligible sensing node once. Use the registry for key lifecycle and the protected campaign for customer-funded USDC payouts. Reward independently qualified new coverage or freshness gain, not uptime, distance, bytes or holding a token. Signing and registration establish who submitted a capture; they do not establish that the observation is correct or useful.
+
+Keep capture and inference available when the chain is unreachable. Keep raw observations, precise locations, serial numbers and fleet links off-chain. Add a periodic commitment only when an independent consumer needs inclusion proofs outside the current claim receipts. Separate corporate fundraising and governance from node credentials, sponsor escrow and the authority that qualifies observations.

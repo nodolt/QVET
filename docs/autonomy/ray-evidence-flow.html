@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>From observations to a change decision</title>
+  <style>
+    body {
+      margin: 0;
+      color: #e8e8e8;
+      background: #101010;
+      font:
+        16px "Instrument Sans",
+        system-ui,
+        sans-serif;
+    }
+    main {
+      max-width: 1282px;
+      margin: auto;
+      padding: 24px;
+    }
+    figure {
+      margin: 0;
+    }
+    .scroll {
+      overflow-x: auto;
+      border: 1px solid #414141;
+    }
+    svg {
+      display: block;
+      min-width: 1280px;
+      width: 100%;
+    }
+    h1 {
+      font-size: 1.75rem;
+      margin: 0 0 12px;
+    }
+    figcaption {
+      margin: 12px 0;
+      color: #bcbcbc;
+    }
+    .node {
+      fill: #171717;
+      stroke: #747474;
+    }
+    .name {
+      fill: #ededed;
+      font:
+        600 19px "Instrument Sans",
+        system-ui,
+        sans-serif;
+    }
+    .note {
+      fill: #bcbcbc;
+      font:
+        14px "IBM Plex Mono",
+        ui-monospace,
+        monospace;
+    }
+    .link {
+      stroke: #888;
+      stroke-width: 2;
+      fill: none;
+    }
+    .label {
+      fill: #cdcdcd;
+      font:
+        600 12px "IBM Plex Mono",
+        ui-monospace,
+        monospace;
+    }
+  </style>
+  <main>
+    <h1>From observations to a change decision</h1>
+    <figure>
+      <div
+        class="scroll"
+        tabindex="0"
+        role="region"
+        aria-label="Scrollable evidence workflow"
+      >
+        <svg
+          viewBox="0 0 1280 720"
+          role="img"
+          aria-labelledby="ray-evidence-flow-title ray-evidence-flow-desc"
+          xmlns="http://www.w3.org/2000/svg"
+        >
+          <title id="ray-evidence-flow-title">
+            From observations to a change decision
+          </title>
+          <desc id="ray-evidence-flow-desc">
+            Measured rays and distinct admitted visits support a shadow result
+            or an unfunded resurvey draft, and sponsor approval in the isolated
+            fixture changes neither escrow nor settlement.
+          </desc>
+          <defs>
+            <marker
+              id="arrow"
+              markerWidth="8"
+              markerHeight="8"
+              refX="7"
+              refY="4"
+              orient="auto"
+            >
+              <path d="M0 0 L8 4 L0 8 Z" fill="#888" />
+            </marker>
+          </defs>
+          <rect x="0" y="0" width="1280" height="720" fill="#101010" />
+          <path class="link" d="M616 128 V184" marker-end="url(#arrow)" />
+          <path class="link" d="M816 260 H932" marker-end="url(#arrow)" />
+          <path class="link" d="M616 336 V392" marker-end="url(#arrow)" />
+          <path class="link" d="M616 472 V532" marker-end="url(#arrow)" />
+          <path
+            class="link"
+            d="M420 556 H284 Q276 556 276 548 V268 Q276 260 284 260 H416"
+            marker-end="url(#arrow)"
+          />
+          <rect x="824" y="227" width="88" height="20" fill="#101010" />
+          <text class="label" x="868" y="241" text-anchor="middle">
+            SUPPORTED
+          </text>
+          <rect x="632" y="350" width="96" height="20" fill="#101010" />
+          <text class="label" x="640" y="364">UNRESOLVED</text>
+          <rect x="632" y="490" width="128" height="20" fill="#101010" />
+          <text class="label" x="640" y="504">APPROVED</text>
+          <rect x="124" y="380" width="132" height="20" fill="#101010" />
+          <text class="label" x="252" y="394" text-anchor="end">
+            SIGNED REVISIT
+          </text>
+          <rect class="node" x="420" y="48" width="392" height="80" />
+          <text class="name" x="616" y="82" text-anchor="middle">
+            Evidence at the target
+          </text>
+          <text class="note" x="616" y="108" text-anchor="middle">
+            Measured ray, pose and uncertainty guard
+          </text>
+          <path
+            d="M616 184 L816 260 L616 336 L416 260 Z"
+            fill="#252017"
+            stroke="#bba270"
+          />
+          <text class="name" x="616" y="254" text-anchor="middle">
+            Independent agreement?
+          </text>
+          <text class="note" x="616" y="278" text-anchor="middle">
+            Reject conflict and stale evidence
+          </text>
+          <rect class="node" x="932" y="216" width="296" height="88" />
+          <text class="name" x="1080" y="251" text-anchor="middle">
+            Buyer shadow result
+          </text>
+          <text class="note" x="1080" y="277" text-anchor="middle">
+            Release digests stay pinned
+          </text>
+          <rect class="node" x="420" y="392" width="392" height="80" />
+          <text class="name" x="616" y="426" text-anchor="middle">
+            Blind resurvey draft
+          </text>
+          <text class="note" x="616" y="452" text-anchor="middle">
+            No expected answer or reserved funds
+          </text>
+          <rect class="node" x="420" y="532" width="392" height="80" />
+          <text class="name" x="616" y="566" text-anchor="middle">
+            Admit isolated fixture evidence
+          </text>
+          <text class="note" x="616" y="592" text-anchor="middle">
+            Check device, signature and mission
+          </text>
+          <line x1="48" y1="648" x2="1232" y2="648" stroke="#414141" />
+          <text class="note" x="48" y="680">
+            Settlement boundary: shadow and fixture evidence creates no quote,
+            reserve or payout.
+          </text>
+        </svg>
+      </div>
+      <figcaption>
+        LiDAR crossing evidence and positive returns support the shadow result.
+        A blocked or missing view stays unresolved. The fixture flow does not
+        change Solana settlement.
+      </figcaption>
+    </figure>
+  </main>
+</html>

@@ -66,6 +66,23 @@ Remove-Item Env:PYTHONPATH
 
 `qvet_autonomy.collection.signed_update` verifies Ed25519 with a separate release trust list, signed hardware profile, artifact kind, digest, size and monotonic counter. SQLite commits artifact and counter together in the host reference. A failed activation leaves the prior state intact. This does not replace hardware rollback counters, secure boot, protected key storage, or authenticated recovery. For embedded Linux, first port the small CPU graph and measure on the selected board. For MCU targets, evaluate LiteRT Micro or a fixed linear runtime, MCUboot and compatible protected storage after selecting a board with supported key provisioning. Do not store a release root or treasury key on a device.
 
+### Post-quantum migration boundaries
+
+Use [NIST IR 8547](https://csrc.nist.gov/pubs/ir/8547/final) to plan migration by asset lifetime and trust boundary. Treat [Solana's published asset and consensus timeline](https://solana.com/news/solana-is-going-post-quantum) as targets, not live functionality. The host verifier does not change Solana transaction security.
+
+- **Firmware and model releases:** The host uses `qvet.edge_update/1` and Ed25519. Test detached ML-DSA-65 against the existing manifest bytes. Before adopting a new format, scope release keys by artifact kind and hardware profile, require both proofs during the transition, and measure cold boot, key rotation, downgrade rejection and power-loss recovery on the selected board.
+- **Device capture and enrollment:** Current manifests use Ed25519 and explicit key epochs. Keep the stable opaque node ID separate from rotating credentials. Before adopting a hybrid capture format, pin the suite to enrolled policy and test that an old or missing signature cannot downgrade an upgraded device.
+- **Uploads and long-lived records:** Signature migration does not protect confidentiality. Inventory transport, storage encryption and backup key wrapping. Test hybrid TLS key establishment based on [ML-KEM](https://csrc.nist.gov/pubs/fips/203/final) where supported by both the production ingress and the device. Keep protected data out of public receipts.
+- **Escrow, registry and treasury:** Inventory registry issuer, upgrade, settlement and treasury custody independently. Rehearse recovery with disposable keys. Adopt network recovery only after verifying cluster, tooling and custody support. Never route these authorities through an AI tool.
+
+Run the opt-in host rehearsal with a trusted OpenSSL 3.5 or newer executable whose provider supports [ML-DSA](https://docs.openssl.org/3.5/man7/EVP_SIGNATURE-ML-DSA/):
+
+```sh
+QVET_PQ_OPENSSL="$(command -v openssl)" python -m unittest -v tests.autonomy.test_edge_pq_rehearsal
+```
+
+On Windows, set `QVET_PQ_OPENSSL` to the executable's full path before running the same unittest module. The rehearsal generates disposable keys and a synthetic artifact, checks both signatures over the exact domain-separated bytes, and rejects a missing proof, wrong key, changed signature, changed manifest and changed artifact. This does not change the v1 wire format or production trust policy. A host run does not validate secure boot, hardware key storage, transport or public-network recovery.
+
 ## Field release gates
 
 The radar-only profile prioritizes low standby power, a clear RF aperture, GNSS PPS and a small durable spool. A radar-plus-LiDAR profile adds an independent calibrated clock and mount, optical-window access, and a higher storage, thermal and uplink budget. Sensor rates, connector design, bandwidth, service life and BOM depend on selected modules and vehicle approval. Do not infer these quantities from the research car.

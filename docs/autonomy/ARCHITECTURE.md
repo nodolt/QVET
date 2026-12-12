@@ -551,6 +551,11 @@ Drivers should not need to manually choose every micro-task. Assignment/routing 
 
 `run-workflow` executes the canonical MCAP-to-WorldGraph-to-reward path and persists the result. `workflow-status` reads that state without replaying the sensor pipeline. `reconcile-settlements` verifies one bounded batch of submitted transactions without signer access. Tenant isolation and credential authorization are enforced separately by `EnterpriseStore` in `qvet_autonomy/api/`.
 
+The [guarded ray and blind resurvey flow](ray-evidence-flow.html) is separate
+from reward qualification. It delivers a pinned shadow result or an unfunded
+draft when evidence is insufficient. Only the isolated fixture opens a
+verification mission; it does not reserve funds, create a quote or settle.
+
 ## 15. Reliability
 
 ### Ingest

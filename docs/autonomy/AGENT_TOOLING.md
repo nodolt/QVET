@@ -54,6 +54,12 @@ These are source-review decisions, not tool execution results. Links pin the rev
 | [Unslop](https://github.com/heydamir/unslop/tree/896748a3220f50b16070b065941d9abba9e9b4f3), CC BY 4.0                                                  | Optional second opinion on spacing, contrast, type and interaction hierarchy.                                                                                                                                                                                | **Local reference.** QVET's editorial system and responsive contracts already own the design. Do not copy generic layout defaults or redistribute without the required attribution.                                                                                                       |
 | [Diagram Design](https://github.com/cathrynlavery/diagram-design/tree/00d7c9184b119eb91205d659e19917bd97c5720e), MIT with separate third-party notices | Best fit for a static, accessible sequence diagram of tenant, device, WorldGraph, marketplace and reconciler boundaries, or for a before/after change-feed contract. Prefer it over an interactive studio when a single diagram answers the question.        | **Optional authoring aid.** Produce local output with accessible labels, no remote fonts and no private asset disclosure. Do not run issue-reporting helpers or enable auto-reporting.                                                                                                    |
 
+Diagram Design was used for the offline [ray-evidence flow](ray-evidence-flow.html).
+The static file uses QVET's monochrome palette, local font fallbacks, an
+accessible SVG description and no scripts or external resources. The bundled
+self-check and geometry verification passed. The issue-reporting hooks stay
+unused. Visualize, Humanizer, Unslop and Watermarks Remover were not integrated.
+
 ## Highest-value mcpfs experiment
 
 mcpfs uses Linux FUSE or virtio-fs. It projects resources and skill files into a filesystem and exposes MCP tools as executable entries. Read-only mount permissions do not prevent a tool from mutating its server. The daemon resolves tool calls and credentials; filesystem access to the mount therefore matters as much as permissions on the underlying server. Advertised skill digests verify file integrity against a manifest, not the publisher's authority or the instructions' safety. Discovery and tool calls also introduce latency and failure modes absent from reading pinned files.

@@ -104,6 +104,69 @@ Use the optional research dependencies and SHA-256 of `inputs.json` and `release
 
 ## Recorded perception replay
 
+### Guarded ray evidence and verification missions
+
+The [evidence flow](ray-evidence-flow.html) separates a physical observation,
+a shadow change result, and sponsor-approved fixture verification. A LiDAR
+crossing provides evidence inside a guarded target, not clearance of the
+whole voxel. A return in front is occlusion; no usable ray is unknown. Radar
+hits remain positive evidence and radar does not clear space. No released
+commercial data, reward contract or settlement instruction changed.
+
+The pinned [Boreas-RT](https://github.com/utiasASRL/pyboreas/blob/master/DATA_RT_REFERENCE.md)
+replay uses two development sweeps on December 3 and four sweeps each on
+December 10 and 23. These are separate visits on one corridor using the same
+research platform, not verified independent operators. The experiment uses
+the published LiDAR poses and per-return timing, discards unsupported returns
+and only interpolates with poses no later than the scan midpoint. Its
+18 cm target guard is a conservative experiment parameter, not a calibrated
+uncertainty estimate. Keep the CC BY 4.0 inputs and all derivatives outside
+commercial inventory.
+
+| Candidate                           | Executed result and decision                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| OctoMap 1.10.0                      | Executed a C++ hit/free/unknown reference on the same admitted LiDAR returns. Uses one-metre cells and hit precedence, a different model from guarded per-ray classification. Reference only; no runtime dependency.                                                                                                                                                                                                                                   |
+| NumPy and Rust                      | Byte-exact classifications over 1,249,008 ray-target pairs. Median batch decode, transfer, classification and aggregation took 74.2 ms with NumPy and 19.4 ms with the Rust executable. Including source read, decode and projection, medians were 146.1 and 94.3 ms; p95 was 186.4 and 109.0 ms respectively. Keep the native path opt-in for replay. The 147,456-byte Windows release binary does not establish edge packaging or field performance. |
+| Blind resurvey                      | Used development ray counts to rank eight targets and exposed both test visits only for scoring. Neither the ranked nor uniform selection produced a selected target with usable evidence on both visits (0/8 each at the same assumed 12,000 atomic units). No measured field resolution cost or basis for adopting the targeting policy.                                                                                                             |
+| Analytic change controls            | Seven labeled fixture cases exercise addition, removal, stable geometry and four unresolved cases. The incumbent supports stability but receives no displacement evidence for addition or removal. The shadow kernel supports the two injected changes without promoting the four unresolved cases. These are geometry controls, not physical change accuracy.                                                                                         |
+| Independently labeled data          | [MultiChange3D](https://3dom-fbk.github.io/multichange3d/) data restrict commercial use. The [Subiaco processed pairs](https://huggingface.co/datasets/ibrahim80876/Change-Detection-LiDAR-Dataset) use CC BY 4.0, but the prepared pair format supplies registered geometry, not per-return origins. Reopen for geometry-only validation or when the original calibrated views and applicable rights are available.                                   |
+| Bonxai and other occupancy backends | Reviewed Bonxai's MPL-2.0 sparse map and the ray-casting path. Do not import its code for targeted query voxels. Reopen if persistent full-map occupancy is needed and a held-out batch identifies an OctoMap memory or latency limit.                                                                                                                                                                                                                 |
+
+The separate 1.25-million-pair batch sampled 9.1 MiB peak for the Rust child
+and 104.2 MiB peak for the Python replay host, including input loading and
+research imports. They describe different process boundaries, not a memory
+speedup. OctoMap's WSL launch and full-tree update also differ from exact
+NumPy/Rust batch classification.
+
+Reproduce the research run with the existing pinned research profile, a
+trusted digest for the local input inventory, and the reviewed reference
+binary. Build OctoMap 1.10.0 with the viewer and dynamic EDT turned off;
+current CMake requires `-DCMAKE_POLICY_VERSION_MINIMUM=3.5`. The reviewed
+source archive SHA-256 is
+`bdbd59b15ee93498e0b364c43488ed54877cae72e836e4945444af70fa4598c9`.
+Link
+`scripts/octomap_ray_reference.cpp` against the OctoMap and octomath static
+libraries. The WSL path uses `--octomap-wsl`; native Linux needs no flag.
+Replay output is a new file, never an overwrite.
+
+```sh
+cargo build --release --offline --locked --manifest-path native/ray-evidence/Cargo.toml
+python -m scripts.replay_ray_evidence RECORDINGS --inputs-sha256 INVENTORY_SHA256 \
+  --rust RAY_EXECUTABLE --octomap OCTOMAP_EXECUTABLE --output .tmp/ray-replay.json
+python -m scripts.replay_verification_mission --proof-output .tmp/ray-fixture-proof.json
+```
+
+The fixture workflow uses an ephemeral SQLite store, sponsor-owned test
+campaigns, explicit open missions and synthetic Ed25519 captures checked
+against fixture registry states. It accepts evidence for either answer,
+rejects replay and counts useful occlusion separately from resolution.
+It issues no reward quote, reservation or payout. The buyer consumer
+opts into local shadow results with `--ray-proof` and a trusted
+`--ray-proof-sha256`; it verifies both release digests, the comparison
+time and query bounds. No default output or public API changed. Real
+promotion requires rights-cleared repeats on a new corridor, independent
+truth and buyer limits for false removal, missed change and useful coverage.
+
 ### Blind verification economics
 
 **Experiment, not a field decision gate.** Run
@@ -209,6 +272,12 @@ Over 12 measured builds per engine, the Python and Rust-backed paths took 1,304 
 Install `requirements-autonomy-rust.txt` and set `QVET_MCAP_SCHEMA_ENGINE=rust` to opt into Rust validation. The default remains Python. Unknown engine values, missing libraries and external schema retrieval fail closed. Reproduce with `python -m tests.autonomy.bench_mcap_validation`. The FastAPI control plane and SQLite ownership boundary stay unchanged; revisit a Rust service only if an equivalent authenticated HTTP benchmark shows a persistent service bottleneck.
 
 The signed fixture path measured a different trade-off. Six timed Windows runs per engine called `scripts.solana.test_capture_marketplace.prepare` against fresh temporary stores, generating and processing three captures per sample plus API authorization, publication, and quote checks. Python and Rust validation measured 5.42 s and 5.60 s median, 6.04 s and 6.70 s observed p95, and 83.5 and 86.9 MiB peak process working set. Each sample consumed roughly 96 kB of generated MCAP input. The fixture outcomes matched, but the optional validator did not speed up this workload. Keep Python as the default and profile larger authenticated workloads before changing the deployment profile.
+
+### Native work in priority order
+
+1. **Next experiment: verified input reuse and batched native replay.** On 50 warm samples across the ten pinned LiDAR sweeps, median verified read took 19.6 ms, a second provenance hash 15.5 ms, decode 4.9 ms and projection 2.5 ms. Return the verified digest alongside the bytes before porting the decoder. Then compare batched Rust calls against the current per-sweep process boundary. Revisit native decode and deskew only if they dominate at the target scan rate. Require byte-identical evidence and source digests, rejection of corrupted input, at least 25% lower full-path p95 against the current Rust replay path on the same recordings, and no peak process-tree memory increase. This is a laboratory gate, not a deployment gate.
+2. **Bench-gated: edge capture and buffering.** Keep vendor C/C++ SDKs as the hardware boundary. Compare a Rust acquisition and buffering process with the host pipeline only after confirming the production transports and compute board. Exercise sustained combined sensor rate, process restart, power loss, reconnect and exhausted storage. Measure admitted data loss, p95 write latency, memory and power. Retain the existing spool unless the replacement improves those outcomes on the target device without weakening durability.
+3. **Defer broad rewrites.** Keep authenticated FastAPI and SQLite, Python training and orchestration, and the existing NumPy/SciPy math. Reopen a port only when a representative workload isolates a bottleneck those components do not already handle efficiently.
 
 ## URLs
 
