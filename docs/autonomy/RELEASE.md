@@ -33,7 +33,7 @@ Compare the JSON objects with `solana/idl/qvet_marketplace.json`. Release builds
 
 ## Public network gate
 
-`pnpm solana:demo:preflight --cluster devnet` verifies cluster genesis and reads the configured program account at finalized commitment. Supply `--sponsor PUBLIC_KEY` to derive and look up the replay's campaign and claim without signing.
+`pnpm solana:demo:preflight --cluster devnet` verifies cluster genesis and reads the configured marketplace and device-registry program accounts at finalized commitment. It checks the upgradeable loader, linked ProgramData and upgrade authority, and the exact cluster's six-decimal SPL USDC mint. Each check reports `not_found` or `unexpected_account` separately from a positive result. `--cluster mainnet-beta` performs the same reads without signing. Supply `--sponsor PUBLIC_KEY` to look up the replay's campaign, check its mint and derive its claim address. The command does not look up the claim or verify a payout.
 
 Before a Devnet release, review the clean source revision and IDL; reproduce and checksum the SBF binary; confirm the cluster genesis, program address, upgrade and admin custody, settlement successor, mint, treasury, and on-chain cost. Rehearse pause, rotation, and expired sponsor recovery with the same program build. After an authorized deployment, link the independently verified executable and finalized receipt for the released revision. Account existence alone does not prove binary provenance. Local validator runs use an ephemeral six-decimal SPL mint rather than live USDC.
 
