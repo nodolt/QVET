@@ -212,12 +212,81 @@ class _NoRedirects(HTTPRedirectHandler):
         return None
 
 
-def evidence_bytes(path: Path) -> bytes:
+def evidence_bytes(path: Path, limit: int = 1024 * 1024) -> bytes:
     with path.open("rb") as stream:
-        data = stream.read(1024 * 1024 + 1)
-    if len(data) > 1024 * 1024:
+        data = stream.read(limit + 1)
+    if len(data) > limit:
         raise ValueError("local evidence exceeds its size limit")
     return data
+
+
+def target_evidence_summary(
+    raw: bytes,
+    digest: str,
+    release_id: str,
+    before: PinnedRelease,
+    after: PinnedRelease,
+    bounds: Sequence[float],
+    as_of_ns: int,
+    max_age_ns: int,
+) -> dict[str, object]:
+    import h3  # type: ignore[import-untyped]
+
+    from qvet_autonomy.world.target_change import (
+        CLOCK_NS,
+        SCALES,
+        Replay,
+        compare_target,
+    )
+
+    if hashlib.sha256(raw).hexdigest() != digest:
+        raise ValueError("target evidence digest mismatch")
+    packet = Replay.model_validate_json(raw)
+    if (
+        packet.release_id != release_id
+        or packet.versions != (before.version, after.version)
+        or packet.artifacts
+        != tuple(hashlib.sha256(p.artifact).hexdigest() for p in (before, after))
+        or packet.as_of_ns != as_of_ns
+        or packet.max_age_ns != max_age_ns
+        or any(
+            _object(p.manifest).get("source") != packet.source for p in (before, after)
+        )
+        or not h3.is_valid_cell(packet.cell)
+    ):
+        raise ValueError(
+            "target evidence does not match the pinned releases, source or age window"
+        )
+    lat, lon = h3.cell_to_latlng(packet.cell)
+    west, south, east, north = bounds
+    if not south <= lat <= north or not (
+        west <= lon <= east if west <= east else lon >= west or lon <= east
+    ):
+        raise ValueError("target evidence cell is outside the selected bounds")
+    result = compare_target(packet)
+    return {
+        "policy": "qvet.timed_target_change/1",
+        "evidence_sha256": digest,
+        "source": packet.source,
+        "evidence_class": "advisory_timed_positive_geometry",
+        "release_id": release_id,
+        "versions": packet.versions,
+        "artifacts": packet.artifacts,
+        "target": packet.target_id,
+        "cell": packet.cell,
+        "comparison_frame": packet.frame,
+        "baseline_cutoff_ns": str(packet.baseline_cutoff_ns),
+        "as_of_ns": str(as_of_ns),
+        "max_age_ns": str(max_age_ns),
+        "assumed_clock_bound_ns": CLOCK_NS,
+        "assumed_alignment_bound": {
+            "translation_axis_m": SCALES[0],
+            "yaw_rad": SCALES[2],
+        },
+        **{
+            key: value for key, value in result.items() if key != "nominal_observations"
+        },
+    }
 
 
 def main() -> None:
@@ -248,9 +317,29 @@ def main() -> None:
     parser.add_argument(
         "--ray-proof-sha256", help="trusted digest of the local shadow proof"
     )
+    parser.add_argument(
+        "--local-releases",
+        type=Path,
+        help="read pinned vN-manifest.json and vN.geojson files with origin 'offline'",
+    )
+    parser.add_argument(
+        "--target-proof",
+        type=Path,
+        help="recompute one decision from a sealed timed replay",
+    )
+    parser.add_argument(
+        "--target-proof-sha256", help="trusted SHA-256 of the sealed timed replay"
+    )
     args = parser.parse_args()
     origin = urlsplit(args.origin)
+    if args.local_releases and args.origin != "offline":
+        parser.error("local releases require origin 'offline'")
     if (
+        not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", args.release_id)
+        or not 1 <= args.version < 2**31
+    ):
+        parser.error("supply a pinned release")
+    if not args.local_releases and (
         not origin.hostname
         or origin.username is not None
         or origin.password is not None
@@ -261,12 +350,10 @@ def main() -> None:
         or origin.path not in ("", "/")
         or origin.query
         or origin.fragment
-        or not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", args.release_id)
-        or not 1 <= args.version < 2**31
     ):
         parser.error("supply a valid HTTPS or loopback origin and a pinned release")
     token = os.environ.get("QVET_CORRIDOR_API_TOKEN")
-    if not token:
+    if not token and not args.local_releases:
         parser.error("set QVET_CORRIDOR_API_TOKEN")
     if args.compare_version is not None and (
         not 1 <= args.compare_version < args.version
@@ -290,10 +377,21 @@ def main() -> None:
         parser.error(
             "a ray proof requires its trusted digest and pinned release versions"
         )
+    if bool(args.target_proof) != bool(args.target_proof_sha256) or (
+        args.target_proof and args.compare_version is None
+    ):
+        parser.error(
+            "a target proof requires its trusted digest and pinned release versions"
+        )
     url = f"{args.origin.rstrip('/')}/api/autonomy/v1/corridors/{args.release_id}"
     opener = build_opener(_NoRedirects())
 
     def fetch(version: int, suffix: str) -> bytes:
+        if args.local_releases:
+            name = f"v{version}.geojson" if suffix else f"v{version}-manifest.json"
+            return evidence_bytes(
+                args.local_releases / name, MAX_CORRIDOR_ARTIFACT_BYTES
+            )
         request = Request(
             f"{url}/{version}{suffix}", headers={"Authorization": f"Bearer {token}"}
         )
@@ -323,8 +421,19 @@ def main() -> None:
             minimum_confidence_bps=args.min_confidence_bps,
         )
         shadow: dict[str, object] = {}
+        if args.target_proof:
+            shadow["shadow_target_evidence"] = target_evidence_summary(
+                evidence_bytes(args.target_proof),
+                args.target_proof_sha256,
+                args.release_id,
+                baseline,
+                current,
+                args.bbox,
+                args.as_of_ns,
+                args.max_age_seconds * 1_000_000_000,
+            )
         if args.ray_proof:
-            import h3  # type: ignore[import-untyped]
+            import h3
 
             from qvet_autonomy.world.ray_change import verify_bound_report
 
