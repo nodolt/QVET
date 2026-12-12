@@ -35,14 +35,31 @@ _STRIDE = 20
 
 def project_rays(sweep: LidarSweep, poses: dict[int, F64], origin: F64) -> F64:
     """Interpolate only between poses available by the scan midpoint."""
-    cutoff_us = sweep.timestamp_ns // 1000
+    return project_timed_points(
+        sweep.xyz_m[::_STRIDE],
+        sweep.relative_seconds[::_STRIDE],
+        sweep.timestamp_ns // 1000,
+        poses,
+        origin,
+    )
+
+
+def project_timed_points(
+    xyz: F64,
+    offsets: F64,
+    cutoff_us: int,
+    poses: dict[int, F64],
+    origin: F64,
+    *,
+    sensor_origin: F64 | None = None,
+    sensor_code: int = 1,
+) -> F64:
+    """Project returns and their actual sensor origin with the same pose brackets."""
     stamps = np.array(
         sorted(stamp for stamp in poses if stamp <= cutoff_us), dtype=np.int64
     )
     if len(stamps) < 2:
         return np.empty((0, 7), dtype=np.float64)
-    xyz = sweep.xyz_m[::_STRIDE]
-    offsets = sweep.relative_seconds[::_STRIDE]
     supported = (offsets < 0.0) & (offsets >= -0.25)
     times = cutoff_us + np.rint(offsets[supported] * 1_000_000).astype(np.int64)
     xyz = xyz[supported]
@@ -65,6 +82,11 @@ def project_rays(sweep: LidarSweep, poses: dict[int, F64], origin: F64) -> F64:
         mask = after == index
         fractions = (times[mask] - a) / (b - a)
         points = xyz[mask]
+        origins = (
+            None
+            if sensor_origin is None
+            else np.broadcast_to(sensor_origin, points.shape)
+        )
         if angle > 1e-7:
             axis = np.array(
                 [
@@ -82,9 +104,20 @@ def project_rays(sweep: LidarSweep, poses: dict[int, F64], origin: F64) -> F64:
                 + np.cross(axis, points) * sine
                 + (points @ axis)[:, None] * axis * (1 - cosine)
             )
+            if origins is not None:
+                origins = (
+                    origins * cosine
+                    + np.cross(axis, origins) * sine
+                    + (origins @ axis)[:, None] * axis * (1 - cosine)
+                )
         offsets_m = left[:3, 3] - origin + fractions[:, None] * displacement
         hits = points @ left[:3, :3].T + offsets_m
-        output.append(np.column_stack((offsets_m, hits, np.ones(len(points)))))
+        ray_origins = (
+            offsets_m if origins is None else origins @ left[:3, :3].T + offsets_m
+        )
+        output.append(
+            np.column_stack((ray_origins, hits, np.full(len(points), sensor_code)))
+        )
     return np.concatenate(output) if output else np.empty((0, 7), dtype=np.float64)
 
 

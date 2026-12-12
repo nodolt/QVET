@@ -169,6 +169,27 @@ time and query bounds. No default output or public API changed. Real
 promotion requires rights-cleared repeats on a new corridor, independent
 truth and buyer limits for false removal, missed change and useful coverage.
 
+### Timed target comparison
+
+`--target-proof` recomputes one advisory decision from a sealed timed replay. The reader checks both corridor artifact digests, the replay digest, comparison epoch and scope. It reports the control residuals, retained calibration commitments and target observation times without exporting raw rays or identities. The displacement result does not change a tile, remove a landmark, certify clearance or trigger payment.
+
+The research policy fits an effective planar shift, yaw and one bounded clock offset on controls outside the target guard. Separate controls test that fit and constrain its error envelope without moving the fitted center. Assumed limits: 1.20 m per translation axis, 0.045 rad yaw and 40 ms clock offset. Stability requires an upper displacement bound of 0.30 m; change requires a lower bound of 0.75 m and corroboration within 0.50 m. These are trial assumptions, not device specifications. A constant-speed run cannot separate along-track translation from timing; a single fixed view cannot distinguish separate pose and mount yaw with free translation. See [Lv et al.](https://arxiv.org/abs/2205.03276) for the observability rationale.
+
+On 15 preregistered forward-model cases, the incumbent, rigid-only alignment and timed policy resolved 0, 4 and 5 cases respectively. All made zero false calls on six static cases. They missed 9, 8 and 7 changes including abstentions. The timed policy preserved the combined drift-plus-change result with revisit bounds of 1.139–1.686 m and 1.133–1.689 m; withheld-control RMSE was 5 mm. It rejected the remount fixture as alignment suspect. No estimator promotion follows from these controls.
+
+On two cached Boreas-RT passes with a frozen LiDAR prior, 3 of 24 targets had positive LiDAR support on both visits. Fourteen windows supplied 72,898 projected LiDAR rays and 12,560 projected radar returns. Planar radar hit some target footprints without LiDAR support, but none had the elevation or independently identified surface needed to corroborate the pinned 3D target. Both passes used the same rig, so the upper bound for independent resolution was zero and no mission ranking ran.
+
+```sh
+python -m scripts.target_change_benchmark --demo-dir .tmp/timed-target-fixture --output .tmp/timed-target-benchmark.json
+python -m scripts.corridor_consumer offline target-fixture 2 -123 37 -122 38 \
+  --local-releases .tmp/timed-target-fixture --compare-version 1 \
+  --as-of-ns 15000000000 --max-age-seconds 5 \
+  --target-proof .tmp/timed-target-fixture/drift-and-change.json \
+  --target-proof-sha256 10b5e9a70fce3e8d4dc5e06ff82d34839fd614fbad6afe10fc116535ba93bb42
+```
+
+The occluded fixture uses `occluded.json` and SHA-256 `f8b6563de069b48a18c015090bc42254d92bf7a0f150fe949ac9b7dfe75328c7` in the same command. It asks for an opposite-side LiDAR view. `python -m scripts.replay_target_change_recorded --help` describes the checksum-pinned Boreas inventory, prior and target-pool inputs. Keep both paths advisory until an independent mount, measured timing, and separate survey truth are available.
+
 ### Blind verification economics
 
 **Experiment, not a field decision gate.** Run
