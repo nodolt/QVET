@@ -22,6 +22,7 @@ from qvet_autonomy.contracts.mission import MappingMissionV1
 from qvet_autonomy.workflow.store import AutonomyWorkflowStore
 from qvet_autonomy.world.corridor_change import evaluate_change, plan_verification
 from qvet_autonomy.world.ray_change import (
+    FixtureCoverageProof,
     RayChangeReport,
     Visit,
     accept_fixture_visit,
@@ -92,12 +93,14 @@ def signed_fixture(
     )
 
 
-def make_draft(campaign: str, *, now: int, end: int) -> MappingMissionV1:
+def make_draft(
+    campaign: str, *, now: int, end: int, cell: str = CELL
+) -> MappingMissionV1:
     unresolved = evaluate_change(
         release_id=RELEASE,
         versions=(1, 2),
         artifacts=ARTIFACTS,
-        cells=[CELL],
+        cells=[cell],
         as_of_ns=now,
         max_age_ns=100,
         source="fixture",
@@ -106,7 +109,7 @@ def make_draft(campaign: str, *, now: int, end: int) -> MappingMissionV1:
     (draft,) = plan_verification(
         unresolved,
         campaign,
-        {CELL: (4_000, 7_000, now)},
+        {cell: (4_000, 7_000, now)},
         available_atomic=4_000,
         now_ns=now,
         deadline_ns=end,
@@ -120,14 +123,53 @@ def admit(mission: MappingMissionV1, index: int, stamp: int, endpoint: float) ->
     )
     return accept_fixture_visit(
         mission,
-        CELL,
+        mission.target_h3_cells[0],
         payload,
         capture,
         registered,
         contributor_tenant=CONTRIBUTOR,
         independence_group=f"fixture-group-{index}",
         target_sha256=TARGET_DIGEST,
+        calibration_sha256="a" * 64,
         received_ns=stamp + 1,
+    )
+
+
+def funded_fixture_proof(
+    mission: MappingMissionV1, manifest_sha256: str, dataset_sha256: str
+) -> FixtureCoverageProof:
+    """Run two synthetic witnesses within the actual local funding window."""
+    (cell,) = mission.target_h3_cells
+    anchor = mission.valid_from_ns
+    earlier = replace(
+        make_draft("baseline", now=anchor - 40, end=anchor, cell=cell), status="OPEN"
+    )
+    before = [admit(earlier, i, anchor - 20 + i, 0.5) for i in (1, 2)]
+    after = [admit(mission, i, anchor + 60 + i, 2.0) for i in (3, 4)]
+    as_of = anchor + 90
+    return FixtureCoverageProof(
+        campaign_id=mission.campaign_id,
+        mission_id=mission.mission_id,
+        capture_manifest_sha256=manifest_sha256,
+        dataset_sha256=dataset_sha256,
+        report=RayChangeReport(
+            source="fixture",
+            release_id=RELEASE,
+            versions=(1, 2),
+            artifacts=ARTIFACTS,
+            cell=cell,
+            as_of_ns=as_of,
+            decision=compare_visits(
+                before,
+                after,
+                baseline_cutoff_ns=anchor - 1,
+                as_of_ns=as_of,
+                max_age_ns=100,
+            ),
+            before=tuple(row.vote for row in before),
+            after=tuple(row.vote for row in after),
+            fixture_committed_atomic=fixture_cost(mission, after, 1_500),
+        ),
     )
 
 
@@ -219,11 +261,11 @@ def compare_controls(
     return output
 
 
-def run() -> dict[str, object]:
+def run(*, cell: str = CELL) -> dict[str, object]:
     with tempfile.TemporaryDirectory(prefix="qvet-verification-") as temporary:
         path = Path(temporary) / "isolated.sqlite3"
-        older = make_draft("baseline", now=10, end=48)
-        newer = make_draft("revisit", now=51, end=100)
+        older = make_draft("baseline", now=10, end=48, cell=cell)
+        newer = make_draft("revisit", now=51, end=100, cell=cell)
         with AutonomyWorkflowStore(path) as store:
             for draft in (older, newer):
                 store.register_campaign(
@@ -256,7 +298,7 @@ def run() -> dict[str, object]:
             release_id=RELEASE,
             versions=(1, 2),
             artifacts=ARTIFACTS,
-            cell=CELL,
+            cell=cell,
             as_of_ns=90,
             decision=compare_visits(
                 before, after, baseline_cutoff_ns=50, as_of_ns=90, max_age_ns=50

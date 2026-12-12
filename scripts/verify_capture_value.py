@@ -219,6 +219,36 @@ def verify(
         "dataset": "bytes_verified" if dataset is not None else "commitment_only",
         "settlement": "not_supplied",
     }
+    if "fixture_coverage_sha256" in value:
+        exact = _read(directory / "fixture-coverage-proof.json", 64 * 1024)
+        envelope = _object(normalize_json_value(json.loads(exact)))
+        scoped = envelope.get("schema_id") == "qvet.fixture_coverage/2"
+        coverage = _object(envelope["report"]) if scoped else envelope
+        if scoped and (
+            envelope.get("campaign_id") != value["campaign_id"]
+            or envelope.get("mission_id") != quote.mission_id
+            or envelope.get("capture_manifest_sha256") != signed.sha256
+            or envelope.get("dataset_sha256") != digest
+        ):
+            raise ValueError(
+                "blind fixture evidence belongs to another funded mission or capture"
+            )
+        if (
+            proof["source"] != "fixture"
+            or hashlib.sha256(exact).hexdigest() != value["fixture_coverage_sha256"]
+            or coverage.get("schema_id") != "qvet.ray_change/1"
+            or coverage.get("source") != "fixture"
+            or coverage.get("decision") != "removal_supported"
+            or coverage.get("policy") != "qvet.guarded_ray_votes/1"
+            or coverage.get("reward_authorized") is not False
+            or not any(coverage.get("cell") == cell.h3_cell for cell in cells)
+        ):
+            raise ValueError(
+                "blind fixture evidence does not match the signed-capture quote"
+            )
+        result["fixture_coverage"] = (
+            "bound_to_mission_and_capture" if scoped else "bound_to_quote"
+        )
     if "device_health" in proof:
         health = _object(proof["device_health"])
         if (

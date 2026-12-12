@@ -15,6 +15,7 @@ from qvet_autonomy.replay.channel_registry import normalize_json_value
 from qvet_autonomy.rewards.capture_value import BPS, CaptureIneligible
 from qvet_autonomy.rewards.quoter import quote_reward
 from qvet_autonomy.workflow.store import AutonomyWorkflowStore
+from qvet_autonomy.world.ray_change import FixtureCoverageProof
 
 
 def quote_published_capture(
@@ -26,6 +27,7 @@ def quote_published_capture(
     session_id: str,
     now_ns: int,
     allow_unsigned_fixture: bool = False,
+    fixture_coverage: FixtureCoverageProof | None = None,
 ) -> RewardQuoteV1:
     mission = workflow.mapping_mission(mission_id)
     owner = workflow.campaign_owner(mission.campaign_id) or access.campaign_owner(
@@ -88,6 +90,17 @@ def quote_published_capture(
         signed.verify(key)
         if int(signed.manifest.observation_from_ns) < mission.valid_from_ns:
             raise CaptureIneligible("MISSION_WINDOW_CLOSED")
+        if not access.device_evidence_epoch_active(
+            tenant_id, signed.manifest.device_id, signed.manifest.key_epoch
+        ):
+            raise CaptureIneligible("INVALID_DEVICE_EVIDENCE")
+        fixture_coverage_sha256 = None
+        if fixture_coverage is not None:
+            if source != "fixture":
+                raise CaptureIneligible("INVALID_DEVICE_EVIDENCE")
+            fixture_coverage_sha256 = fixture_coverage.digest_for(
+                mission, manifest_digest, str(dataset["data_sha256"]), now_ns
+            )
         return workflow.register_verified_capture(
             mission_id=mission_id,
             tenant_id=tenant_id,
@@ -102,7 +115,10 @@ def quote_published_capture(
                 cell: int(Decimal(str(quality)) * BPS)
                 for cell, quality in coverage.items()
             },
+            fixture_coverage_sha256=fixture_coverage_sha256,
         )
+    if fixture_coverage is not None:
+        raise CaptureIneligible("VERIFIED_CAPTURE_REQUIRED")
     if not allow_unsigned_fixture:
         raise CaptureIneligible("VERIFIED_CAPTURE_REQUIRED")
     quote = quote_reward(

@@ -109,9 +109,15 @@ async function main(): Promise<void> {
     options: {
       "evidence-dir": { type: "string" },
       "device-proof": { type: "boolean" },
+      "useful-coverage": { type: "boolean" },
     },
   });
   const deviceProof = values["device-proof"] === true;
+  const usefulCoverage = values["useful-coverage"] === true;
+  assert.ok(
+    !usefulCoverage || deviceProof,
+    "Useful coverage requires --device-proof",
+  );
   const started = performance.now();
   const paths = resolveValidatorPaths();
   buildMarketplaceProgram(paths);
@@ -154,6 +160,7 @@ async function main(): Promise<void> {
         stateDirectory,
         upgradeAuthority,
         deviceProof,
+        usefulCoverage,
       );
       const evidence = JSON.stringify(
         {
@@ -182,6 +189,10 @@ async function main(): Promise<void> {
           for (const name of [
             "signed-capture-evidence.json",
             "local-validator-evidence.json",
+            ...(usefulCoverage ? ["fixture-coverage-proof.json"] : []),
+            ...(usefulCoverage
+              ? ["corridor-manifest.json", "corridor.geojson"]
+              : []),
           ]) {
             copyFileSync(
               path.join(stateDirectory, name),
@@ -198,6 +209,16 @@ async function main(): Promise<void> {
         assert.equal(checked.dataset, "bytes_verified");
         assert.equal(checked.settlement, "archived_local_receipt_linked");
         assert.equal(checked.device_intent, "signed_transaction_bound");
+        if (usefulCoverage) {
+          assert.equal(
+            checked.fixture_coverage,
+            "bound_to_mission_and_capture",
+          );
+          assert.equal(
+            checked.corridor_artifact_sha256,
+            result.corridor_artifact_sha256,
+          );
+        }
         console.log(evidence);
         return;
       }
@@ -486,6 +507,7 @@ async function runMarketplaceFlow(
   stateDirectory: string,
   upgradeAuthority: KeyPairSigner,
   deviceProof = false,
+  usefulCoverage = false,
 ): Promise<Record<string, unknown>> {
   const rpc = createLocalRpc();
   const sponsor = await generateKeyPairSigner(false);
@@ -616,8 +638,8 @@ async function runMarketplaceFlow(
     mint: mint.address,
     sponsorTokenAccount,
   };
-  if (deviceProof)
-    return runDeviceBoundFlow({
+  if (deviceProof) {
+    const protectedResult = await runDeviceBoundFlow({
       stateDirectory,
       rpc,
       sponsor,
@@ -627,7 +649,65 @@ async function runMarketplaceFlow(
       contributor: contributor.address,
       contributorTokenAccount,
       treasuryTokenAccount,
+      usefulCoverage,
     });
+    if (!usefulCoverage) return protectedResult;
+    const buyer = await generateKeyPairSigner(false);
+    await airdrop(rpc, buyer.address, BigInt(1_000_000_000));
+    const [buyerToken] = await findCampaignVaultPda({
+      campaign: buyer.address,
+      mint: mint.address,
+    });
+    await sendInstructions(rpc, sponsor, [
+      createAssociatedTokenAccountInstruction({
+        payer: sponsor,
+        tokenAccount: buyerToken,
+        owner: buyer.address,
+        mint: mint.address,
+      }),
+      mintToInstruction({
+        mint: mint.address,
+        destination: buyerToken,
+        authority: sponsor,
+        amountAtomic: CORRIDOR_PRICE_ATOMIC,
+      }),
+    ]);
+    const before = await tokenBalance(rpc, treasuryTokenAccount);
+    const sale = await runCorridorSale({
+      rpc,
+      stateDirectory,
+      captureSessionId: requiredText(protectedResult, "capture_session_id"),
+      payer: buyer,
+      mint: mint.address,
+      merchant: treasuryOwner.address,
+      source: buyerToken,
+      destination: treasuryTokenAccount,
+      version: 1,
+    });
+    assert.equal(await tokenBalance(rpc, buyerToken), BigInt(0));
+    assert.equal(
+      (await tokenBalance(rpc, treasuryTokenAccount)) - before,
+      CORRIDOR_PRICE_ATOMIC,
+    );
+    assertIsSignature(sale.signature);
+    const finalizedSale = await rpc
+      .getTransaction(sale.signature, {
+        commitment: "finalized",
+        encoding: "base64",
+        maxSupportedTransactionVersion: 0,
+      })
+      .send();
+    assert.ok(finalizedSale?.meta && finalizedSale.meta.err === null);
+    return {
+      ...protectedResult,
+      corridor_artifact_sha256: sale.artifact_sha256,
+      corridor_stale_landmark_points: sale.stale_landmark_points,
+      corridor_fresh_landmark_points: sale.fresh_landmark_points,
+      corridor_purchase_signature: sale.signature,
+      corridor_purchase_finalized_slot: String(finalizedSale.slot),
+      corridor_purchase_atomic: String(CORRIDOR_PRICE_ATOMIC),
+    };
+  }
   const [reclaimCampaign] = await findCampaignPda({
     sponsor: sponsor.address,
     campaignId: RECLAIM_CAMPAIGN_ID,
@@ -1299,6 +1379,7 @@ async function runDeviceBoundFlow(input: {
   contributor: Address;
   contributorTokenAccount: Address;
   treasuryTokenAccount: Address;
+  usefulCoverage: boolean;
 }): Promise<Record<string, unknown>> {
   const {
     stateDirectory,
@@ -1396,6 +1477,7 @@ async function runDeviceBoundFlow(input: {
       contributor,
       "--registered-fixture",
       `sr-${identity.toString("hex")}`,
+      ...(input.usefulCoverage ? ["--useful-coverage"] : []),
     ],
     Buffer.from(seed ?? "", "base64url").toString("hex"),
   );

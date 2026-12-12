@@ -51,7 +51,10 @@ def prepare(
     recipient: str | None = None,
     verified: bool = True,
     registered: tuple[str, Keypair] | None = None,
+    useful_coverage: bool = False,
 ) -> dict[str, str]:
+    if useful_coverage and (not verified or registered is None):
+        raise ValueError("useful coverage proof requires a registered local fixture")
     now = time.time_ns()
     start = now - (12 * 60 * 60 * 1_000_000_000 if verified else 10_000_000_000)
     expiry = now + 600_000_000_000
@@ -198,6 +201,24 @@ def prepare(
             .raise_for_status()
             .json()
         )
+        coverage_digest = None
+        coverage_proof = None
+        if useful_coverage:
+            from scripts.replay_verification_mission import funded_fixture_proof
+
+            if signed is None:
+                raise RuntimeError("blind mission needs signed local capture evidence")
+            coverage_proof = funded_fixture_proof(
+                workflow.mapping_mission(mission.mission_id),
+                signed.sha256,
+                str(dataset["data_sha256"]),
+            )
+            exact = coverage_proof.model_dump_json().encode()
+            coverage_digest = coverage_proof.digest_for(
+                mission, signed.sha256, str(dataset["data_sha256"]), time.time_ns()
+            )
+            with (root / "fixture-coverage-proof.json").open("xb") as artifact:
+                artifact.write(exact)
         quote = quote_published_capture(
             access,
             workflow,
@@ -206,6 +227,7 @@ def prepare(
             session_id=session,
             now_ns=time.time_ns(),
             allow_unsigned_fixture=not verified,
+            fixture_coverage=coverage_proof,
         )
         Draft202012Validator(
             load_schema_document("qvet.capture_dataset.v1.json")
@@ -235,6 +257,7 @@ def prepare(
                     mission_id=mission.mission_id,
                     session_id=session,
                     now_ns=time.time_ns(),
+                    fixture_coverage=coverage_proof,
                 )
                 != quote
             ):
@@ -319,6 +342,8 @@ def prepare(
                 "contributor_tenant": tenant,
                 "refresh_session_id": refresh,
             }
+            if coverage_digest is not None:
+                verified_fields["fixture_coverage_sha256"] = coverage_digest
     return {
         "source": "synthetic-mcap",
         "capture_session_id": session,
@@ -483,6 +508,7 @@ if __name__ == "__main__":
     parser.add_argument("--recipient")
     parser.add_argument("--qualify-refresh")
     parser.add_argument("--registered-fixture")
+    parser.add_argument("--useful-coverage", action="store_true")
     options = parser.parse_args()
     registered = None
     if options.registered_fixture is not None:
@@ -501,6 +527,7 @@ if __name__ == "__main__":
                 options.max_bounty_atomic,
                 recipient=options.recipient,
                 registered=registered,
+                useful_coverage=options.useful_coverage,
             ),
             sort_keys=True,
         )

@@ -395,6 +395,12 @@ class EnterpriseStore:
             str(row["source"]),
         )
 
+    def device_evidence_epoch_active(
+        self, tenant_id: str, device_id: str, epoch: int
+    ) -> bool:
+        active = self._active_device_key(tenant_id, device_id)
+        return active is not None and active["epoch"] == epoch
+
     def _authorize_capture_write(
         self,
         tenant_id: str,

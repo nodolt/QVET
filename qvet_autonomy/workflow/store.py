@@ -457,6 +457,7 @@ class AutonomyWorkflowStore:
         observed_at_ns: int,
         now_ns: int,
         coverage: dict[str, int],
+        fixture_coverage_sha256: str | None = None,
     ) -> RewardQuoteV1:
         if any(
             re.fullmatch(r"[a-f0-9]{64}", value) is None
@@ -465,6 +466,13 @@ class AutonomyWorkflowStore:
             raise ValueError("capture rewards require immutable evidence digests")
         if source not in ("fixture", "operational"):
             raise ValueError("unknown verified capture evidence source")
+        if fixture_coverage_sha256 is not None and (
+            source != "fixture"
+            or re.fullmatch(r"[a-f0-9]{64}", fixture_coverage_sha256) is None
+        ):
+            raise ValueError(
+                "fixture coverage commitments require signed local evidence"
+            )
         with self._connection:
             self._connection.execute("BEGIN IMMEDIATE")
             mission = self._mission(mission_id)
@@ -474,8 +482,24 @@ class AutonomyWorkflowStore:
             ).fetchone()
             if participant is None:
                 raise CaptureIneligible("CONTRIBUTOR_NOT_AUTHORIZED")
+            conflict = self._connection.execute(
+                """SELECT 1 FROM verified_capture_rewards
+                   WHERE (manifest_sha256 = ? OR (tenant_id = ? AND session_id = ?))
+                     AND NOT (campaign_id = ? AND session_id = ?)
+                   LIMIT 1""",
+                (
+                    manifest_sha256,
+                    tenant_id,
+                    session_id,
+                    mission.campaign_id,
+                    session_id,
+                ),
+            ).fetchone()
+            if conflict is not None:
+                raise CaptureIneligible("CAPTURE_ALREADY_COMMITTED")
             previous = self._connection.execute(
-                """SELECT reward_quote_id, dataset_sha256, manifest_sha256, mission_id, tenant_id
+                """SELECT reward_quote_id, dataset_sha256, manifest_sha256, mission_id, tenant_id,
+                          json_extract(evidence_json, '$.fixture_coverage_sha256')
                    FROM verified_capture_rewards WHERE campaign_id = ? AND session_id = ?""",
                 (mission.campaign_id, session_id),
             ).fetchone()
@@ -485,6 +509,7 @@ class AutonomyWorkflowStore:
                     manifest_sha256,
                     mission_id,
                     tenant_id,
+                    fixture_coverage_sha256,
                 ):
                     raise CaptureIneligible("CONFLICTING_CAPTURE")
                 return self._reward_quote(str(previous["reward_quote_id"]))
@@ -573,6 +598,8 @@ class AutonomyWorkflowStore:
                 "target_cell_count": len(mission.target_h3_cells),
                 "cells": [cell.to_evidence() for cell in cells],
             }
+            if fixture_coverage_sha256 is not None:
+                evidence["fixture_coverage_sha256"] = fixture_coverage_sha256
             quote_id = deterministic_id("qvet.capture_reward_quote/1", evidence)
             quote = RewardQuoteV1(
                 reward_quote_id=quote_id,
@@ -1669,6 +1696,10 @@ class AutonomyWorkflowStore:
                     evidence_json TEXT NOT NULL,
                     UNIQUE (campaign_id, session_id)
                 );
+                CREATE INDEX IF NOT EXISTS verified_capture_manifest_lookup
+                    ON verified_capture_rewards (manifest_sha256);
+                CREATE INDEX IF NOT EXISTS verified_capture_session_lookup
+                    ON verified_capture_rewards (tenant_id, session_id);
                 CREATE TABLE IF NOT EXISTS verified_reward_cells (
                     reward_quote_id TEXT NOT NULL REFERENCES verified_capture_rewards(reward_quote_id),
                     campaign_id TEXT NOT NULL REFERENCES campaigns(campaign_id),

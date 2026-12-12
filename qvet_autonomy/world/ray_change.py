@@ -54,12 +54,56 @@ class RayChangeReport(ChangeContract):
     reward_authorized: Literal[False] = False
 
 
+class FixtureCoverageProof(ChangeContract):
+    schema_id: Literal["qvet.fixture_coverage/2"] = "qvet.fixture_coverage/2"
+    campaign_id: Identifier
+    mission_id: Identifier
+    capture_manifest_sha256: Digest
+    dataset_sha256: Digest
+    report: RayChangeReport
+
+    def digest_for(
+        self,
+        mission: MappingMissionV1,
+        manifest_sha256: str,
+        dataset_sha256: str,
+        now_ns: int,
+    ) -> str:
+        report = self.report
+        if (
+            self.campaign_id != mission.campaign_id
+            or self.mission_id != mission.mission_id
+            or self.capture_manifest_sha256 != manifest_sha256
+            or self.dataset_sha256 != dataset_sha256
+            or report.source != "fixture"
+            or report.decision not in ("addition_supported", "removal_supported")
+            or mission.target_h3_cells != (report.cell,)
+            or not 0 < report.fixture_committed_atomic <= mission.max_bounty_atomic
+            or not mission.valid_from_ns
+            <= report.as_of_ns
+            <= now_ns
+            < mission.valid_until_ns
+            or len(report.before) < 2
+            or len(report.after) < 2
+            or any(
+                not mission.valid_from_ns <= visit.acquired_ns <= report.as_of_ns
+                for visit in report.after
+            )
+        ):
+            raise ValueError(
+                "coverage proof does not match the funded mission and capture"
+            )
+        return hashlib.sha256(self.model_dump_json().encode()).hexdigest()
+
+
 @dataclass(frozen=True, slots=True)
 class Visit:
     vote: RayVote
     device: str
     independence_group: str
     session: str
+    signing_key: str
+    geometry_sha256: str
 
 
 def classify_support(states: U8) -> Support:
@@ -86,7 +130,9 @@ def _quorum(visits: Sequence[Visit]) -> Support:
     for state in ("occupied", "observed_crossings"):
         votes = [visit for visit in visits if visit.vote.support == state]
         if any(
-            a.device != b.device and a.independence_group != b.independence_group
+            a.device != b.device
+            and a.independence_group != b.independence_group
+            and a.signing_key != b.signing_key
             for i, a in enumerate(votes)
             for b in votes[i + 1 :]
         ):
@@ -100,6 +146,7 @@ def _check_lineage(visits: Sequence[Visit]) -> None:
     for keys in (
         [visit.vote.capture_sha256 for visit in visits],
         [visit.vote.batch_sha256 for visit in visits],
+        [visit.geometry_sha256 for visit in visits],
         [(visit.device, visit.session) for visit in visits],
     ):
         if len(set(keys)) != len(keys):
@@ -147,12 +194,15 @@ def accept_fixture_visit(
     contributor_tenant: str,
     independence_group: str,
     target_sha256: str,
+    calibration_sha256: str,
     received_ns: int,
 ) -> Visit:
     """Verify a signed synthetic ray-only commitment. Not a capture ingestion route."""
     if mission.status != "OPEN" or mission.target_h3_cells != (cell,):
         raise PermissionError("fixture mission is not open for this cell")
     manifest = capture.manifest
+    if manifest.calibration_sha256 != calibration_sha256:
+        raise PermissionError("fixture capture calibration is not approved")
     start, end, error = map(
         int,
         (
@@ -183,6 +233,11 @@ def accept_fixture_visit(
         or hashlib.sha256(targets.tobytes()).hexdigest() != target_sha256
     ):
         raise ValueError("fixture batch does not match the approved target")
+    # Order and negative zero do not make copied returns an independent visit.
+    canonical = np.where(rays == 0, 0.0, rays).astype("<f8", copy=False)
+    geometry = hashlib.sha256(b"qvet.ray_geometry/1\x00" + targets.tobytes())
+    for row in sorted(row.tobytes() for row in canonical):
+        geometry.update(row)
     return Visit(
         RayVote(
             capture_sha256=capture_digest,
@@ -193,6 +248,8 @@ def accept_fixture_visit(
         manifest.device_id,
         independence_group,
         manifest.session_id,
+        str(device.key),
+        geometry.hexdigest(),
     )
 
 
@@ -212,6 +269,8 @@ def fixture_cost(
         raise ValueError("fixture charges at most once per approved group")
     if len({visit.device for visit in valid}) != len(valid):
         raise ValueError("fixture charges at most once per device")
+    if len({visit.signing_key for visit in valid}) != len(valid):
+        raise ValueError("fixture charges at most once per signing key")
     cost = len(valid) * atomic_per_visit
     if cost > mission.budget_atomic:
         raise ValueError("fixture spend exceeds the mission allocation")

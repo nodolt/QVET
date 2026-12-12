@@ -15,11 +15,124 @@ from solders.keypair import Keypair
 from qvet_autonomy.api.contributions import quote_published_capture
 from qvet_autonomy.api.store import EnterpriseStore
 from qvet_autonomy.contracts.mission import MappingMissionV1
+from qvet_autonomy.rewards.capture_value import CaptureIneligible
 from qvet_autonomy.workflow.store import AutonomyWorkflowStore
 from scripts.solana.test_capture_marketplace import prepare
+from scripts.verify_capture_value import verify
 
 
 class CaptureRewardTests(unittest.TestCase):
+    def test_local_review_proof_links_the_same_reserved_capture(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            proof = prepare(
+                root,
+                "bound-capture",
+                10_000_000,
+                2_500_000,
+                registered=("sr-" + "ab" * 32, Keypair()),
+                useful_coverage=True,
+            )
+            audited = verify(root, public_key=None, dataset=None)
+            self.assertEqual(
+                audited["fixture_coverage"], "bound_to_mission_and_capture"
+            )
+            self.assertEqual(audited["reward_quote_id"], proof["reward_quote_id"])
+            self.assertEqual(audited["settlement"], "not_supplied")
+
+    def test_revoked_device_cannot_quote_an_already_published_refresh(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            proof = prepare(root, "signed-capture", 10_000_000, 2_500_000)
+            tenant = proof["contributor_tenant"]
+            with (
+                EnterpriseStore(root / "enterprise.sqlite3", root / "chunks") as access,
+                AutonomyWorkflowStore(root / "workflow.sqlite3") as workflow,
+            ):
+                before = workflow.campaign_snapshot("signed-capture").reserved_atomic
+                session_id = proof["refresh_session_id"]
+                access.revoke_device_key(
+                    tenant, access.capture_session(tenant, session_id).device_id, 1
+                )
+                with self.assertRaises(CaptureIneligible) as caught:
+                    quote_published_capture(
+                        access,
+                        workflow,
+                        tenant_id=tenant,
+                        mission_id="local-validator-mission",
+                        session_id=session_id,
+                        now_ns=time.time_ns(),
+                    )
+                self.assertEqual(caught.exception.code, "INVALID_DEVICE_EVIDENCE")
+                self.assertEqual(
+                    workflow.campaign_snapshot("signed-capture").reserved_atomic, before
+                )
+
+    def test_one_signed_capture_cannot_reserve_two_customer_campaigns(self) -> None:
+        now = 2_000_000_000
+        cell = h3.latlng_to_cell(41.7, 44.8, 7)
+        with tempfile.TemporaryDirectory() as directory:
+            db = Path(directory) / "workflow.db"
+            with AutonomyWorkflowStore(db) as store:
+                for campaign in ("first", "second"):
+                    store.register_campaign(
+                        campaign_id=campaign,
+                        budget_atomic=2000,
+                        max_bounty_atomic=1000,
+                        created_at_ns=now,
+                        expires_at_ns=now + 60_000_000_000,
+                        owner_tenant_id=campaign,
+                    )
+                    store.register_mission(
+                        MappingMissionV1(
+                            mission_id=campaign,
+                            campaign_id=campaign,
+                            target_h3_cells=(cell,),
+                            valid_from_ns=now,
+                            valid_until_ns=now + 60_000_000_000,
+                            minimum_quality=0.25,
+                            currency="USDC",
+                            budget_atomic=2000,
+                            max_bounty_atomic=1000,
+                            status="OPEN",
+                            created_at_ns=now,
+                        )
+                    )
+                    store.authorize_capture_contributor(
+                        campaign, campaign, "fleet", str(Keypair().pubkey())
+                    )
+
+            def submit(
+                store: AutonomyWorkflowStore, mission: str, coverage: str | None = None
+            ) -> str:
+                return store.register_verified_capture(
+                    mission_id=mission,
+                    tenant_id="fleet",
+                    session_id="session-X",
+                    chunk_ids=("chunk-X",),
+                    dataset_sha256="a" * 64,
+                    manifest_sha256="b" * 64,
+                    source="fixture",
+                    observed_at_ns=now,
+                    now_ns=now,
+                    coverage={cell: 9000},
+                    fixture_coverage_sha256=coverage,
+                ).reward_quote_id
+
+            with AutonomyWorkflowStore(db) as store:
+                quote = submit(store, "first", "c" * 64)
+            with AutonomyWorkflowStore(db) as reopened:
+                self.assertEqual(submit(reopened, "first", "c" * 64), quote)
+                with self.assertRaisesRegex(CaptureIneligible, "CONFLICTING_CAPTURE"):
+                    submit(reopened, "first", "d" * 64)
+                with self.assertRaises(CaptureIneligible) as rejected:
+                    submit(reopened, "second")
+                self.assertEqual(rejected.exception.code, "CAPTURE_ALREADY_COMMITTED")
+                self.assertEqual(
+                    reopened.campaign_snapshot("second", now_ns=now).available_atomic,
+                    2000,
+                )
+
     def test_verified_campaign_does_not_count_the_same_area_at_two_resolutions(
         self,
     ) -> None:
