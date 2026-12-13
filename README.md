@@ -260,4 +260,4 @@ The operator-facing autonomy cockpit is `/autonomy/demo`. It switches between a 
 
 ## 8. License & Commercial Information
 
-QVET is developed by DocinVault LLC. For enterprise partnerships, sensor pod integration, and data access, contact `contact@docinvault.com`.
+QVET is developed by QVET Intelligence Inc. For enterprise partnerships, sensor pod integration, and data access, contact `contact@qvet.ai`.
