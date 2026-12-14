@@ -43,20 +43,11 @@ export const metadata: Metadata = {
     siteName: "QVET",
     title: siteContent.metadata.title,
     description: siteContent.metadata.description,
-    images: [
-      {
-        url: new URL("/opengraph-image", runtimeSiteUrl),
-        width: 1200,
-        height: 630,
-        alt: "QVET, environmental intelligence for the physical world",
-      },
-    ],
   },
   twitter: {
     card: "summary_large_image",
     title: siteContent.metadata.title,
     description: siteContent.metadata.description,
-    images: [new URL("/opengraph-image", runtimeSiteUrl)],
   },
   appleWebApp: {
     capable: true,
