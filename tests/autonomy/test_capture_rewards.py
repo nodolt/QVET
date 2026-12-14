@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import subprocess
 import sys
@@ -9,19 +10,101 @@ import unittest
 from dataclasses import replace
 from pathlib import Path
 
-import h3
 from solders.keypair import Keypair
 
 from qvet_autonomy.api.contributions import quote_published_capture
+from qvet_autonomy.api.device_proof import SignedCapture
 from qvet_autonomy.api.store import EnterpriseStore
+from qvet_autonomy.contracts._base import JsonValue, deterministic_id
 from qvet_autonomy.contracts.mission import MappingMissionV1
-from qvet_autonomy.rewards.capture_value import CaptureIneligible
+from qvet_autonomy.rewards.capture_value import (
+    CaptureIneligible,
+    CellValue,
+    price_atomic,
+)
 from qvet_autonomy.workflow.store import AutonomyWorkflowStore
 from scripts.solana.test_capture_marketplace import prepare
-from scripts.verify_capture_value import verify
+from scripts.verify_capture_value import _verify_reward, verify
+
+# The same point (41.7 N, 44.8 E) at H3 resolutions 7 and 8.
+PARENT_CELL = "872c2aa95ffffff"
+CHILD_CELL = "882c2aa959fffff"
 
 
 class CaptureRewardTests(unittest.TestCase):
+    def test_refresh_quote_binds_prior_cell_and_capture(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            run = prepare(root, "signed-refresh", 10_000_000, 2_500_000)
+            proof = json.loads((root / "signed-capture-evidence.json").read_bytes())
+            first = SignedCapture.model_validate(proof["signed_capture"])
+            prior = _verify_reward(proof, first, "fixture")
+            with EnterpriseStore(
+                root / "enterprise.sqlite3", root / "chunks"
+            ) as access:
+                record = access.capture_attestation(
+                    run["contributor_tenant"], run["refresh_session_id"]
+                )
+                dataset = access.get_capture_dataset_bytes(
+                    run["contributor_tenant"], run["refresh_session_id"]
+                )
+            assert record is not None
+            assert dataset is not None
+            signed, key, source = record
+            signed.verify(key)
+            manifest = signed.manifest
+            (baseline,) = prior.cells.values()
+            cell = CellValue(
+                baseline.h3_cell,
+                int(manifest.observation_from_ns),
+                10_000,
+                baseline.observed_at_ns,
+                baseline.quality_bps,
+            )
+            amount = price_atomic(prior.bounty, prior.target_count, (cell,))
+            value: dict[str, JsonValue] = {
+                **proof["value"],
+                "cells": [cell.to_evidence()],
+                "session_id": manifest.session_id,
+                "capture_manifest_sha256": signed.sha256,
+                "dataset_sha256": hashlib.sha256(dataset).hexdigest(),
+                "amount_atomic": amount,
+            }
+            chunks = tuple(chunk.chunk_id for chunk in manifest.chunks)
+            quote = replace(
+                prior.quote,
+                session_id=manifest.session_id,
+                chunk_ids=chunks,
+                contribution_id=deterministic_id(
+                    "qvet.contribution/1",
+                    {"session_id": manifest.session_id, "chunk_ids": list(chunks)},
+                ),
+                reward_quote_id=deterministic_id("qvet.capture_reward_quote/1", value),
+                amount_atomic=amount,
+            )
+            review: dict[str, JsonValue] = {"quote": quote.to_dict(), "value": value}
+            self.assertEqual(_verify_reward(review, signed, source, prior).quote, quote)
+            for changed in (
+                replace(quote, expires_at_ns=quote.expires_at_ns + 1),
+                replace(quote, contribution_id=prior.quote.contribution_id),
+                replace(quote, coverage_score=0.5),
+            ):
+                with self.assertRaisesRegex(ValueError, "quote do not agree"):
+                    _verify_reward(
+                        {**review, "quote": changed.to_dict()}, signed, source, prior
+                    )
+            for field, replacement, reason in (
+                ("gain_bps", cell.gain_bps + 1, "marginal value"),
+                (
+                    "previous_at_ns",
+                    str(baseline.observed_at_ns + 1),
+                    "prior paid coverage",
+                ),
+            ):
+                value["cells"] = [{**cell.to_evidence(), field: replacement}]
+                with self.assertRaisesRegex(ValueError, reason):
+                    _verify_reward(review, signed, source, prior)
+
     def test_local_review_proof_links_the_same_reserved_capture(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -70,7 +153,7 @@ class CaptureRewardTests(unittest.TestCase):
 
     def test_one_signed_capture_cannot_reserve_two_customer_campaigns(self) -> None:
         now = 2_000_000_000
-        cell = h3.latlng_to_cell(41.7, 44.8, 7)
+        cell = PARENT_CELL
         with tempfile.TemporaryDirectory() as directory:
             db = Path(directory) / "workflow.db"
             with AutonomyWorkflowStore(db) as store:
@@ -141,7 +224,7 @@ class CaptureRewardTests(unittest.TestCase):
         first = MappingMissionV1(
             mission_id="first",
             campaign_id="coverage-campaign",
-            target_h3_cells=(h3.latlng_to_cell(41.7, 44.8, 7),),
+            target_h3_cells=(PARENT_CELL,),
             valid_from_ns=now,
             valid_until_ns=expires,
             minimum_quality=0.25,
@@ -154,7 +237,7 @@ class CaptureRewardTests(unittest.TestCase):
         second = replace(
             first,
             mission_id="second",
-            target_h3_cells=(h3.latlng_to_cell(41.7, 44.8, 8),),
+            target_h3_cells=(CHILD_CELL,),
         )
         with (
             tempfile.TemporaryDirectory() as directory,
@@ -201,40 +284,31 @@ class CaptureRewardTests(unittest.TestCase):
                 self.assertIsNotNone(decision)
                 assert decision is not None
                 unrelated = str(Keypair().pubkey())
-                attempt = {
-                    "reward_quote_id": proof["reward_quote_id"],
-                    "settlement_id": "fixture-attempt",
-                    "idempotency_key": "fixture-attempt",
-                    "program_address": unrelated,
-                    "marketplace_config_address": unrelated,
-                    "campaign_address": unrelated,
-                    "campaign_vault_address": unrelated,
-                    "claim_address": unrelated,
-                    "contributor_token_account": unrelated,
-                    "treasury_token_account": unrelated,
-                    "mint": unrelated,
-                }
                 now = time.time_ns()
+
+                def begin(network: str, recipient: str) -> None:
+                    store.begin_settlement(
+                        reward_quote_id=proof["reward_quote_id"],
+                        settlement_id="fixture-attempt",
+                        idempotency_key="fixture-attempt",
+                        program_address=unrelated,
+                        marketplace_config_address=unrelated,
+                        campaign_address=unrelated,
+                        campaign_vault_address=unrelated,
+                        claim_address=unrelated,
+                        contributor_token_account=unrelated,
+                        treasury_token_account=unrelated,
+                        mint=unrelated,
+                        network=network,
+                        recipient=recipient,
+                        submitted_at_ns=now,
+                    )
+
                 with self.assertRaisesRegex(ValueError, "recipient does not match"):
-                    store.begin_settlement(
-                        **attempt,
-                        network="localnet",
-                        recipient=unrelated,
-                        submitted_at_ns=now,
-                    )
+                    begin("localnet", unrelated)
                 with self.assertRaisesRegex(ValueError, "isolated local validator"):
-                    store.begin_settlement(
-                        **attempt,
-                        network="devnet",
-                        recipient=str(decision["recipient"]),
-                        submitted_at_ns=now,
-                    )
-                store.begin_settlement(
-                    **attempt,
-                    network="localnet",
-                    recipient=str(decision["recipient"]),
-                    submitted_at_ns=now,
-                )
+                    begin("devnet", str(decision["recipient"]))
+                begin("localnet", str(decision["recipient"]))
                 self.assertEqual(
                     store.campaign_snapshot(
                         "signed-capture", now_ns=now + 3_600_000_000_000

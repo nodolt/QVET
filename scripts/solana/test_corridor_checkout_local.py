@@ -233,10 +233,13 @@ def pay(
             )
         retry = client.get(resource, headers={**headers, "PAYMENT-SIGNATURE": payment})
         if (
-            retry.headers.get("PAYMENT-RESPONSE")
+            retry.status_code != 200
+            or retry.content != canonical.content
+            or retry.headers.get("ETag") != f'"{digest}"'
+            or retry.headers.get("PAYMENT-RESPONSE")
             != response.headers["PAYMENT-RESPONSE"]
         ):
-            raise RuntimeError("duplicate delivery did not return the original receipt")
+            raise RuntimeError("retry changed the paid artifact or receipt")
         if version == 2:
             earlier_path = _release_path(1)
             earlier = PinnedRelease(
