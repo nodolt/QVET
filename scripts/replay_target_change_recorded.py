@@ -61,6 +61,11 @@ def run(recording: Recording, prior_raw: bytes, pool_raw: bytes) -> dict[str, ob
     visit_support: list[set[int]] = []
     radar_only: list[set[int]] = []
     samples = []
+    radar_scans = 0
+    radar_returns = 0
+    radar_nonzero_z = 0
+    radar_with_velocity = 0
+    radar_with_beam_times = 0
     sealed_inputs = {"historical_lidar_poses": map_digest}
     for drive in sorted(set(WINDOWS) - {MAP}):
         poses = prior[drive]
@@ -88,6 +93,11 @@ def run(recording: Recording, prior_raw: bytes, pool_raw: bytes) -> dict[str, ob
                 continue
             raw, sealed_inputs[radar_key] = recording.read_verified(radar_key)
             scan = decode_rt_radar(raw, radar_stamp, range_offset_m=offset)
+            radar_scans += 1
+            radar_returns += len(scan.xyz_m)
+            radar_nonzero_z += int(np.count_nonzero(scan.xyz_m[:, 2]))
+            radar_with_velocity += int(scan.radial_velocity_mps is not None)
+            radar_with_beam_times += int(len(np.unique(scan.time_ns)) > 1)
             choices = [
                 i
                 for i, stamp in enumerate(lidar_stamps)
@@ -148,6 +158,13 @@ def run(recording: Recording, prior_raw: bytes, pool_raw: bytes) -> dict[str, ob
         "evidence": "recorded target observability; same rig and corridor, no independent change truth",
         "motion_prior": "frozen lidar_prior, pose stamp as availability bound; no held-out INS reseeding",
         "trial_windows": samples,
+        "decoded_radar": {
+            "scans": radar_scans,
+            "returns_before_pairing": radar_returns,
+            "nonzero_z": radar_nonzero_z,
+            "scans_with_range_rate": radar_with_velocity,
+            "scans_with_multiple_beam_times": radar_with_beam_times,
+        },
         "input_sha256": sealed_inputs,
         "target_count": len(boxes),
         "lidar_occupied_targets_by_visit": [sorted(hits) for hits in visit_support],

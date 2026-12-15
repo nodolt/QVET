@@ -133,10 +133,12 @@ def inspect_landmarks(
     if (
         details.get("schema") != "qvet.corridor_release/1"
         or details.get("release_id") != release_id
+        or type(details.get("version")) is not int
         or details.get("version") != version
         or details.get("crs") != ("OGC:CRS84" if planar else "OGC:CRS84h")
         or (not planar and details.get("content") != "static_radar_landmarks")
         or details.get("artifact_format") != "application/geo+json"
+        or type(details.get("artifact_bytes")) is not int
         or details.get("artifact_bytes") != len(artifact)
         or details.get("artifact_sha256") != hashlib.sha256(artifact).hexdigest()
     ):
@@ -146,6 +148,7 @@ def inspect_landmarks(
     if (
         collection.get("type") != "FeatureCollection"
         or not isinstance(features, list)
+        or type(details.get("feature_count")) is not int
         or len(features) != details.get("feature_count")
     ):
         raise ValueError("invalid corridor feature collection")
@@ -289,6 +292,98 @@ def target_evidence_summary(
     }
 
 
+def reflector_summary(
+    directory: Path,
+    digest: str,
+    release_id: str,
+    release: PinnedRelease,
+    bounds: Sequence[float],
+) -> dict[str, object]:
+    """Check one pinned array against two local captures, without a later map."""
+    from qvet_autonomy.localization.geo import wgs84_to_enu
+    from qvet_autonomy.perception.reflector_presence import (
+        TOLERANCE,
+        Proof,
+        decide,
+        project,
+    )
+
+    raw = evidence_bytes(directory / "survey.json")
+    if hashlib.sha256(raw).hexdigest() != digest:
+        raise ValueError("reflector survey digest mismatch")
+    proof = Proof.model_validate_json(raw)
+    inspect_landmarks(
+        release.manifest, release.artifact, release_id, release.version, bounds
+    )
+    if (
+        proof.release_id != release_id
+        or proof.version != release.version
+        or proof.artifact_sha256 != hashlib.sha256(release.artifact).hexdigest()
+        or proof.before.source != _object(release.manifest)["source"]
+    ):
+        raise ValueError("survey does not match pinned release")
+    earlier = project(directory / "before.mcap", proof.before, proof.reference)
+    later = project(directory / "after.mcap", proof.after, proof.reference)
+    features = json.loads(release.artifact)["features"]
+    west, south, east, north = bounds
+    centers = []
+    for i in proof.features:
+        if not 0 <= i < len(features):
+            raise ValueError("unknown pin")
+        lon, lat, alt = features[i]["geometry"]["coordinates"]
+        if not south <= lat <= north or not (
+            west <= lon <= east if west <= east else lon >= west or lon <= east
+        ):
+            raise ValueError("pin outside buyer extent")
+        seen = int(features[i]["properties"]["last_seen_ns"])
+        if not earlier.views[0].stamp <= seen <= earlier.views[-1].stamp:
+            raise ValueError("pin outside earlier capture")
+        centers.append(wgs84_to_enu(lat, lon, alt, *proof.reference))
+    result = decide(earlier, later, tuple(centers))
+    paired = result.paired_upper_m
+    geometry = "confirmed" if result.confirmed else "unresolved"
+    paired_match = paired is not None and paired <= TOLERANCE
+    return {
+        "source": proof.before.source,
+        "survey_sha256": digest,
+        "release_id": release_id,
+        "version": release.version,
+        "artifact_sha256": proof.artifact_sha256,
+        "feature_indices": proof.features,
+        "tolerance_m": TOLERANCE,
+        "nearest": "confirmed" if result.baseline else "unresolved",
+        "array": geometry,
+        "geometry": {
+            "result": geometry,
+            "reason": result.reason,
+            "source": "pinned centers and two NORMAL captures",
+        },
+        "paired_upper_m": paired,
+        "paired": "confirmed" if paired_match else "unresolved",
+        "paired_reason": (
+            result.reason
+            if paired is None
+            else "confirmed"
+            if paired_match
+            else "uncertainty exceeds tolerance"
+        ),
+        "identity": {
+            "result": "unresolved",
+            "reason": "no independent continuity observation",
+            "source": "geometry only",
+        },
+        "delivery": {
+            "result": "unresolved",
+            "reason": "no checkout receipt in survey",
+            "source": "local artifact only",
+        },
+        "capture_authentication": "digest pinned; no device signature checked",
+        "clock_bounds_ns": [earlier.max_clock_ns, later.max_clock_ns],
+        "capture_sha256": [proof.before.capture_sha256, proof.after.capture_sha256],
+        **asdict(result),
+    }
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("origin")
@@ -299,6 +394,12 @@ def main() -> None:
     parser.add_argument("--max-age-seconds", type=int)
     parser.add_argument("--min-confidence-bps", type=int, default=0)
     parser.add_argument("--compare-version", type=int, help="earlier pinned version")
+    parser.add_argument(
+        "--reflector-proof", type=Path, help="local two-mount survey directory"
+    )
+    parser.add_argument(
+        "--reflector-proof-sha256", help="trusted SHA-256 of survey.json"
+    )
     parser.add_argument(
         "--survey-packet", type=Path, help="local advisory survey evidence JSON"
     )
@@ -332,6 +433,19 @@ def main() -> None:
     )
     args = parser.parse_args()
     origin = urlsplit(args.origin)
+    if bool(args.reflector_proof) != bool(args.reflector_proof_sha256) or (
+        args.reflector_proof
+        and (
+            not args.local_releases
+            or args.compare_version is not None
+            or args.as_of_ns is not None
+            or args.max_age_seconds is not None
+            or args.min_confidence_bps
+        )
+    ):
+        parser.error(
+            "reflector evidence needs one offline pin, extent and trusted survey digest"
+        )
     if args.local_releases and args.origin != "offline":
         parser.error("local releases require origin 'offline'")
     if (
@@ -406,6 +520,20 @@ def main() -> None:
         json.loads(fetch(args.version, "")),
         fetch(args.version, "/artifact"),
     )
+    if args.reflector_proof:
+        print(
+            json.dumps(
+                reflector_summary(
+                    args.reflector_proof,
+                    args.reflector_proof_sha256,
+                    args.release_id,
+                    current,
+                    args.bbox,
+                ),
+                sort_keys=True,
+            )
+        )
+        return
     if args.compare_version is not None:
         earlier = args.compare_version
         baseline = PinnedRelease(
