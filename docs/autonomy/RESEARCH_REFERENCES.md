@@ -169,6 +169,79 @@ time and query bounds. No default output or public API changed. Real
 promotion requires rights-cleared repeats on a new corridor, independent
 truth and buyer limits for false removal, missed change and useful coverage.
 
+### Three-reflector presence trial
+
+EXPERIMENT at `94a855b`, offline only. Freeze before scoring. Test one surveyed, rigid, asymmetric array of three trihedral corner reflectors. [Automotive calibration work](https://digitalcommons.mtu.edu/michigantech-p/14900/) motivates distinct point targets. It supplies no accuracy guarantee here. The buyer pins the first center and two witnesses in one earlier GeoJSON. Return only confirmation or unresolved. An identical replacement in place defeats physical identity. Count it as a false confirmation even when the geometry matches.
+
+Use NORMAL MCAP from each pass. Require separate mount records, disjoint time, new radar samples, measured elevation, signed range rate, synchronized GNSS and IMU, and a straight traverse. Compare the nearest eligible static return within 0.30 m against simultaneous, unambiguous support for all three centers in at least four frames spanning 4 m and 12 degrees on each pass. Require every supported center within 0.30 m in 3D including both error budgets. Use no alignment to the target. Try an identical array 0.32 m away with inward pose bias.
+
+Trial ceilings per pass are 40 mm pose, 10 mm lever arm, 25 mm radar XYZ, combined attitude and boresight 2 mrad, clock error 5 ms, speed 5 m/s, angular velocity 0.02 rad/s and 16 m range. Add errors, including lever-arm rotation and clock motion. No averaging away systematic errors. These are required external bounds, not NORMAL specifications. Reject missing calibration or timing support.
+
+Hold out complete simulated passes for seeds 103, 211, 307, 401. For each, score original, perturbed original, in-tolerance drift, occlusion, clock fault, single neighbor, displaced replica, transient array, empty view, exact replacement, repeat rig and relabelled recording. Count misses on all original-present independent passes, including occlusion and clock fault. Count invalid acquisitions separately. At equal confirmation coverage truncate nearest by ascending distance to the candidate count, breaking ties by capture digest before scoring. Never tune against Boreas. A controlled measurement trial requires repeatable positive controls and no adjacent, transient or invalid confirmations. Serial identity remains outside the geometry claim.
+
+#### Offline evidence and reproduction
+
+The fixture generator projects a physical scene into two independently simulated mounts. It writes sensor coordinates, GNSS poses and IMU to NORMAL MCAP. Only the first capture supplies the three release features. The consumer reads the second capture without the map, transforms radar through device and vehicle into ENU at each observation time, and then queries the three pins. Signed range rate plus projected ego velocity must have magnitude below 0.25 m/s. The test uses straight, constant-speed passes. IMU checks turn rate and time support. It supplies no independent position fix.
+
+For each simultaneous view, add the measured residual from each pin to `0.075 + 0.002r + 0.005(5 + 0.02r)` metres, where `r` is measured slant range plus the 2 m lever ceiling. Sum the worst value from each pass. This deliberately conservative upper bound assumes the external error limits hold. A missing witness, overlapping capture, unverified measurement profile, copied signal, or insufficient aperture leaves the result unresolved. No estimate of absence follows.
+
+Use the local Python 3.12 environments and licensed input cache. This command runs the controls and recomputes the recorded windows from inventory `b2f89773`, frozen prior `fba7254a` and pool `bb84f23a`. The benchmark checks the full SHA-256 values.
+
+```powershell
+powershell.exe -NoProfile -Command '$env:PYTHONPATH=(Resolve-Path .tmp\physical-ai-env\Lib\site-packages).Path; .\.venv\Scripts\python.exe -m scripts.reflector_benchmark --recorded .tmp'
+```
+
+Add `--output .tmp/reflector-review` inside the command to retain synthetic captures in a fresh directory. Each row of `results.json` points to the exact consumer inputs. For example, replay the first fixture with the trusted digest from that row.
+
+```powershell
+$root = ".tmp/reflector-review"
+$row = (Get-Content -Raw "$root/results.json" | ConvertFrom-Json).decisions[0]
+$dir = Join-Path $root $row.folder
+.\.venv\Scripts\python.exe -m scripts.corridor_consumer offline reflectors 1 44 41 45 42 --local-releases $dir --reflector-proof $dir --reflector-proof-sha256 $row.survey_sha256
+```
+
+For an independent study, pin the earlier version, artifact digest and three feature indices in `survey.json` using the `Proof` contract. Supply the acquisition records, original recording hashes, calibration transforms, WGS84 reference and checked bounds separately from scoring truth. The reviewer must trust the survey digest and verify mount records independently. A changed ID or digest alone establishes no independence. The normalized radar fingerprint detects complete replays across renamed sessions, shifted epochs and reordered returns. It does not authenticate edited or cropped traces.
+
+| Synthetic method          | Confirmed / 48 | Correct / 20 present | False / 20 absent | Missed / 20 present | Abstained / 48 |
+| ------------------------- | -------------: | -------------------: | ----------------: | ------------------: | -------------: |
+| Nearest                   |             28 |                   12 |                16 |                   8 |             20 |
+| Nearest at array coverage |             10 |                    4 |                 6 |                  16 |             38 |
+| Three centers             |             10 |                    6 |                 4 |                  14 |             38 |
+
+Eight invalid acquisitions cover four same-mount repeats and four repackaged recordings. Both methods abstained on all eight. Misses overlap abstentions. Four earlier captures each supply twelve challenges, so the 48 decisions do not represent independent field trials. The array confirmed 4/4 nominal and 2/4 perturbed positives. It missed all four 17 cm shifts, all four occlusions and all four 35 ms clock faults. It rejected 4/4 adjacent single reflectors and 4/4 displaced replicas. All four exact replacements fooled it. A repeated geometry claim requires the stated error budget. A claim about the original object's identity requires another identifying measurement.
+
+The [Boreas-RT](https://github.com/utiasASRL/pyboreas/blob/master/DATA_RT_REFERENCE.md) replay (University of Toronto ASRL, CC BY 4.0) found multiple beam times in 28/28 decoded scans. The adapter supplies no elevation and fills Z with zero for all 58,550 peaks. Zero scans supply measured range rate. Both visits share one radar-to-LiDAR calibration digest. Separate cached IMU records do not restore those channels or create a second mount. Under the frozen LiDAR motion prior, 14 windows supplied 12,560 projected radar returns and 72,898 LiDAR rays. The two visits had 11 and 7 planar candidates without positive LiDAR support. Only targets 10, 17 and 18 of 24 had LiDAR support on both visits. None qualified for independent confirmation. Boreas supplies no identity labels for this comparison. Local elapsed times were 35.7 s for the synthetic benchmark and 59.1 s for recorded replay.
+
+#### Paired bounds trial
+
+Freeze before scoring. Use the original 48 as development only. The two perturbation misses exceed 300 mm by 0.09 and 1.90 mm. The incumbent charges every return for a 5 ms clock error and 2 m lever even when tighter checked bounds exist. Test one alternative. Bound each center separately using the measured lever length plus calibration uncertainty and the pass clock envelope. Sum both passes' worst residuals and budgets for the same center, then take the largest sum. Keep every other gate, including 300 mm, unchanged. Never divide systematic errors by sample count.
+
+Use eight new scene blocks (541, 607, 701, 809, 907, 1009, 1103, 1201), each with the original families plus a weak five-frame view, unsupported lever calibration, 6, 29, 31 and 85 cm shifts. Use inward 30 mm pose bias on the 31 cm negative. Score persistent arrangement within tolerance, including the exact replacement, separately from individual continuity. Retain original labels and invalid rows. Compare native coverage and the smallest nonzero common quota ranked by ascending distance or bound. Require strictly more geometric positives than the incumbent without extra false or invalid calls at native coverage and no precision loss at common coverage. Report variation across whole blocks. No inference about independent field accuracy.
+
+Run `python -m scripts.reflector_study .tmp/reflector-comparison` with a new output directory. Each `scores.json` preserves every row, capture hashes, bounds, labels, common-quota selections, abstention reasons and results by seed. The consumer keeps `array` and `geometry` at the original operating point. Read `paired`, `paired_reason` and `paired_upper_m` for the advisory alternative. Neither method changes payment eligibility.
+
+The four original false confirmations all involve the same-pose swap (277.33 to 284.82 mm bounds). Geometry provides no serial identifier. Of 14 misses, four occlusions lack simultaneous returns, four clock faults exceed 5 ms and four 17 cm shifts exhaust the two-pass budget (444.11 to 449.41 mm). Only the two marginal perturbations recover under tighter bounds. No association error or incorrect 300 mm threshold explains those misses. The original task still scores 6/10 precision, 6/20 recall and 4/20 false confirmations. Counting swaps as geometry positives gives 10/24 recall and 0/16 false confirmations for the incumbent.
+
+| Held-out geometry      | Precision | Recall | False / negatives | Misses | Coverage | Abstentions |
+| ---------------------- | --------: | -----: | ----------------: | -----: | -------: | ----------: |
+| Nearest                |     56/88 |  56/80 |             32/48 |     24 |   88/144 |          56 |
+| Nearest at quota       |     18/24 |  18/80 |              6/48 |     62 |   24/144 |         120 |
+| Three centers          |     24/24 |  24/80 |              0/48 |     56 |   24/144 |         120 |
+| Paired bounds          |     32/32 |  32/80 |              0/48 |     48 |   32/144 |         112 |
+| Paired bounds at quota |     24/24 |  24/80 |              0/48 |     56 |   24/144 |         120 |
+
+Every method abstained on 16 invalid acquisitions, eight clock faults and eight unsupported extrinsics. Nearest lacked an eligible anchor in another 24. Both array methods lacked simultaneous support or aperture in 48. Uncertainty blocked 40 incumbent and 32 paired decisions. The eight additional confirmations all came from 6 cm shifts. Both methods abstained on every 29 and 31 cm case. Each of eight seed blocks gained one true geometry match with zero false calls. If blocks represent independent draws from this simulator, zero blocks with false calls in eight gives a one-sided 95% exact upper limit of 31.2% per block (1 minus 0.05 to the power 1/8). The experiment supplies no field error rate.
+
+Under the original labels (72 present, 56 absent, 16 invalid), nearest, incumbent and paired scored 48/40, 16/8 and 24/8 correct/false at native coverage. At 24 calls they scored 11/13, 16/8 and 16/8. All eight replacements matched the geometry. The separate identity decision abstained 144/144 (0/72 recall, 0/56 false, precision undefined). Establish continuity with independent custody records or continuous observation through the interval. A signature authenticates bytes under a key. Doppler sign means positive receding and negative approaching. The reflector fixtures carry no device signatures.
+
+#### Smallest field decision
+
+First measure one NORMAL traverse against independent controls. The [interface](HARDWARE_SOFTWARE_INTERFACE.md) describes sparse detections, 10 Hz poses and 100 Hz IMU. Check the actual output mode for measured XYZ including elevation, radial velocity and confidence, per-frame sensor ticks, PPS residuals, GNSS position, velocity, attitude and uncertainty, synchronized IMU rates and acceleration. Preserve recording hashes, firmware, transform directions and calibration records. Neither a profile name nor planar Z padding establishes those channels. No independent physical trial has run.
+
+Use local ENU tied to a surveyed WGS84 origin. Pin the first trihedral apex and witnesses at offsets (0, 0, 0), (1.6, 0, 0) and (-1.2, 1.8, 0.5) m. Measure apex-to-radar-center bias by aspect. Use a total station to survey each apex and track a vehicle prism independently of the pose solution. Keep calibration controls outside the target. Record actual bounds for survey, prism registration, interpolation, mount translation, rotation, timing and radar localization. Add systematic bounds on both passes. Include survey and prism uncertainty within the 40 mm pose allocation, and center bias within the 25 mm radar allocation, or declare the trial inconclusive. Target at most 5 mm survey error per pass and verify it. Compare displacement plus and minus combined truth uncertainty with 300 mm. A 320 mm shift leaves only 20 mm of margin and proves no resolving power.
+
+After the channel and uncertainty check, take one baseline on A and five blind revisits on B with an independently surveyed remount differing by at least 0.10 m. Randomize unchanged, identical replacement in place, clear 85 cm east displacement, 29 cm and 31 cm offsets. Hold approach and aspect comparable. Seal decisions before revealing survey truth and swap order. Pass feasibility only with bounded geometry confirmations on both in-place controls, no confirmation outside tolerance and unresolved identity throughout. Fail on a confirmation clearly outside tolerance or an unsupported identity claim. Treat missing controls, invalid inputs, an interval crossing the boundary or an unresolved positive as inconclusive for that test. Report boundary abstentions separately. The [corridor policy](../../qvet_autonomy/world/corridor_change.py) also requires compatible calibration evidence and distinct operators, devices and independence groups. A remount alone does not meet it.
+
 ### Timed target comparison
 
 `--target-proof` recomputes one advisory decision from a sealed timed replay. The reader checks both corridor artifact digests, the replay digest, comparison epoch and scope. It reports the control residuals, retained calibration commitments and target observation times without exporting raw rays or identities. The displacement result does not change a tile, remove a landmark, certify clearance or trigger payment.

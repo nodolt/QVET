@@ -34,6 +34,10 @@
       "sources": [
         "qvet_autonomy/replay/session_reader.py",
         "qvet_autonomy/perception/reobservation.py",
+        "qvet_autonomy/perception/reflector_presence.py",
+        "scripts/reflector_benchmark.py",
+        "scripts/reflector_study.py",
+        "scripts/replay_target_change_recorded.py",
         "qvet_autonomy/ingest/boreas_rt.py",
         "qvet_autonomy/perception/synchrony.py",
         "qvet_autonomy/localization/corridor.py",
@@ -43,6 +47,7 @@
       ],
       "docs": [
         "docs/autonomy/DATA_CONTRACTS.md",
+        "docs/autonomy/RESEARCH_REFERENCES.md",
         "docs/autonomy/FUSION_AND_CONTRIBUTION.md",
         "docs/autonomy/INTELLIGENCE.md"
       ],
@@ -73,6 +78,11 @@
         }
       ],
       "invariants": [
+        {
+          "id": "geometry-and-identity",
+          "rule": "The offline reflector proof checks pinned geometry only. A replacement at the same pose leaves individual identity and paid delivery unresolved.",
+          "profile": "sensor-evidence"
+        },
         {
           "id": "capture-lidar-profile",
           "rule": "A selected LiDAR profile requires the configured sensor and synchronized pose support for each admitted return; absence does not downgrade the profile.",
@@ -164,10 +174,13 @@
       "state_owner": "Campaign eligibility, capture value and integer reward quotes",
       "sources": [
         "qvet_autonomy/missions/manager.py",
+        "qvet_autonomy/workflow/store.py",
+        "scripts/verify_capture_value.py",
         "qvet_autonomy/rewards/capture_value.py",
         "qvet_autonomy/rewards/quoter.py"
       ],
       "docs": [
+        "docs/autonomy/RELEASE.md",
         "docs/autonomy/DATA_CONTRACTS.md",
         "docs/autonomy/FUSION_AND_CONTRIBUTION.md"
       ],
@@ -180,7 +193,7 @@
         "schemas/autonomy/qvet.mission.v1.json",
         "schemas/autonomy/qvet.reward_quote.v1.json"
       ],
-      "profiles": []
+      "profiles": ["settlement-recovery"]
     },
     {
       "id": "solana",
@@ -208,7 +221,9 @@
         "qvet_autonomy/api/corridor_checkout.py",
         "lib/solana/marketplace/submission.ts",
         "scripts/solana/test_marketplace_svm.py",
-        "scripts/solana/test-marketplace-local.ts"
+        "scripts/solana/test-marketplace-local.ts",
+        "scripts/solana/test_corridor_checkout_local.py",
+        "scripts/verify_capture_value.py"
       ],
       "docs": [
         "docs/autonomy/SOLANA_PAYMENTS.md",
@@ -244,6 +259,16 @@
           "profile": "settlement-recovery"
         },
         {
+          "id": "sponsored-retry",
+          "rule": "The archived refresh price matches both token deltas. A retry retains the original sale signature and artifact digest.",
+          "profile": "settlement-recovery"
+        },
+        {
+          "id": "refresh-value",
+          "rule": "Each paid revisit uses the first paid cell's observation time and quality. Recompute both quote amounts and contribution IDs from their own capture evidence.",
+          "profile": "settlement-recovery"
+        },
+        {
           "id": "apply-once",
           "rule": "A verified payout matches instruction, claim and integer token deltas and is journaled once across restart.",
           "profile": "settlement-recovery"
@@ -256,7 +281,9 @@
       "sources": [
         "app/autonomy/demo/page.tsx",
         "qvet_autonomy/demo/bundle.py",
-        "scripts/autonomy_release.py"
+        "scripts/autonomy_release.py",
+        "scripts/corridor_review.py",
+        "scripts/verify_capture_value.py"
       ],
       "docs": ["docs/autonomy/RELEASE.md"],
       "skills": [
