@@ -11,6 +11,8 @@ python -m scripts.verify_autonomy_demo
 
 The command reports `deterministic_browser_fixture`, a SHA-256 capture digest and a 2,500,000-atomic-unit quote without signing or submitting a transaction. Run `pnpm test:marketplace:local` with Node 22, pnpm 11.17.0 and the [local validator prerequisites](docs/autonomy/RELEASE.md) to execute end-to-end settlement and corridor fulfillment against an isolated validator using an ephemeral SPL mint.
 
+To see what buyers received before and after a synthetic refresh, [download the corridor review](docs/autonomy/RELEASE.md#download-the-corridor-review) from a successful [main workflow run](https://github.com/z12ob/qvet/actions/workflows/autonomy.yml). Compare both GeoJSON deliveries and their freshness counts without Node, Agave or a wallet.
+
 ---
 
 ## 1. Core Architecture: Environment Intelligence for Autonomous Machines

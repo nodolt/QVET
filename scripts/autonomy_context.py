@@ -250,8 +250,13 @@ def _solana_workspace(root: Path) -> tuple[dict[str, object], list[str]]:
     validator_steps = re.findall(
         r"^\s*- run:.*?pnpm test:marketplace:local([^\n]*)", ci, re.MULTILINE
     )
-    if not any("--device-proof " in f"{step} " for step in validator_steps):
-        errors.append("CI has no protected --device-proof validator run")
+    if not any(
+        {"--device-proof", "--useful-coverage"}.issubset(step.split())
+        for step in validator_steps
+    ):
+        errors.append(
+            "CI has no protected --device-proof --useful-coverage validator run"
+        )
     if not any("--device-proof" not in step for step in validator_steps):
         errors.append("CI has no separate legacy marketplace validator run")
     agave = re.search(r"/agave/releases/download/v([\d.]+)/", ci)

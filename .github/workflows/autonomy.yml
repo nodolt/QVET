@@ -66,7 +66,7 @@ jobs:
         if: matrix.proof == 'legacy'
         env:
           QVET_SBF_BOOTSTRAP: "1"
-      - run: mkdir -p .tmp && pnpm test:marketplace:local --device-proof --evidence-dir .tmp/ci-device-evidence
+      - run: mkdir -p .tmp && pnpm test:marketplace:local --device-proof --useful-coverage --evidence-dir .tmp/ci-device-evidence
         if: matrix.proof == 'protected'
         env:
           QVET_SBF_BOOTSTRAP: "1"
@@ -78,3 +78,14 @@ jobs:
           python -m scripts.autonomy_release build .tmp/ci-evidence.zip --version 1.6.0 --evidence-dir .tmp/ci-evidence --candidate
           python -m scripts.autonomy_release verify .tmp/ci-evidence.zip
         if: matrix.proof == 'legacy'
+      - name: Stage and verify both corridor deliveries
+        if: matrix.proof == 'legacy'
+        run: python -m scripts.corridor_review stage "$RUNNER_TEMP/corridor-review" --evidence-dir .tmp/ci-evidence --archive .tmp/ci-evidence.zip --source-sha "$GITHUB_SHA"
+      - name: Upload verified corridor review
+        if: success() && matrix.proof == 'legacy' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: corridor-review-${{ github.sha }}
+          path: ${{ runner.temp }}/corridor-review
+          if-no-files-found: error
+          retention-days: 14

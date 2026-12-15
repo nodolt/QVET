@@ -2,6 +2,44 @@
 
 The hosted demo shows a deterministic replay. The portable evidence ZIP verifies the capture, quote, generated marketplace interface and a synthetic corridor sample without accessing a network or wallet. The source checkout runs the actual local settlement harness.
 
+## Download the corridor review
+
+1. Sign in with repository read access. Open [Autonomy verification](https://github.com/z12ob/qvet/actions/workflows/autonomy.yml) and choose a successful **push** to `main` for the commit you want. Copy the full commit SHA.
+2. Under **Artifacts**, download `corridor-review-<full SHA>` to your Downloads folder. The legacy job requests 14 days of retention. Pull requests validate the package without uploading it. For older runs without an artifact, [reproduce from source](#reproduce).
+3. Extract the outer ZIP. Open `REVIEW.txt` and match its SHA to the run. Compare `evidence/corridor.geojson` with `evidence/corridor-refresh.geojson` in a GIS viewer. The report applies one extent and age cutoff to both purchases. It lists contributor reward claims separately from buyer sale signatures.
+
+The validator harness observed execution and balances using an ephemeral six-decimal SPL mint. The receipts describe that isolated run. The browser replay in `ci-evidence.zip` uses a separate synthetic MCAP. The signed settlement captures describe synthetic observations. Freshness measures observation age, without establishing physical change.
+
+### Check the download in Windows PowerShell
+
+Start with the outer ZIP from step 2. Use Python 3.12 and a fresh directory. This checks the candidate checksum and runs its standard-library verifier on the portable subset.
+
+```powershell
+$sha = Read-Host "Full commit SHA from the workflow run"
+$review = Join-Path $env:TEMP "corridor-review-$sha"
+Expand-Archive -LiteralPath "$HOME\Downloads\corridor-review-$sha.zip" -DestinationPath $review
+$zip = Join-Path $review "ci-evidence.zip"
+if ((Get-FileHash -Algorithm SHA256 $zip).Hash -ne (Get-Content "$zip.sha256").Split(' ')[0]) { throw "Candidate checksum mismatch" }
+Expand-Archive -LiteralPath $zip -DestinationPath "$review-portable"
+python "$review-portable\verify-release.py" verify $zip
+```
+
+For both purchases, keep the same shell variables. From the root of a clean checkout at that SHA, use a Python 3.12 virtual environment with the following dependencies. After installation the checks run offline.
+
+```powershell
+if ((git rev-parse HEAD) -ne $sha) { throw "Select the matching source commit" }
+python -m pip install -r requirements-autonomy.txt
+python -m scripts.corridor_review verify $review --source-sha $sha
+```
+
+The second check compares the receipt, first manifest and first GeoJSON byte for byte with the ZIP. It runs `scripts.verify_capture_value` on the extracted evidence, requires both artifact digests and a linked local receipt, and recomputes all four counts and the report. Both datasets report `commitment_only`. The download omits raw datasets. Offline checks establish linkage and freshness, without independently proving transaction execution or balances.
+
+### Audit the refresh reward
+
+Run `python -m scripts.verify_capture_value "$review/evidence"` to see the initial and refresh amounts in atomic units. The verifier derives each contribution ID from the signed session and ordered chunks. It checks the mission, quote window and scores, then recomputes the integer reward from the recorded cell gains. Each refresh cell must reference the observation time and quality of the same H3 cell in the first paid capture. The two reward transactions and two sales require four distinct signatures.
+
+The signed manifest commits to the capture. The archive supplies the mission terms, cell quality and transaction records. Reproducing the arithmetic checks consistency with those inputs. Independent confirmation of the terms or transfers requires the original mission and finalized transaction evidence. Keep the signer key pinned separately when verifying a source outside your control.
+
 ## Reproduce
 
 Use Python 3.12, Node 22, pnpm 11.17.0, Anchor 1.2.0 for IDL generation, and Agave 3.1.10 with its preinstalled SBF platform tools. Native Linux uses its installed Cargo and Agave tools. Windows uses WSL for the validator and the host virtual environment for Python. Set `QVET_PYTHON` if the interpreter is not in `.venv`; set `QVET_WSL_TOOL_PATH` only for a nonstandard WSL tool installation. Reserve loopback port 8899.
@@ -31,6 +69,35 @@ anchor idl build -p qvet_marketplace --provider.cluster localnet -o ../.tmp/qvet
 
 Compare the JSON objects with `solana/idl/qvet_marketplace.json`. Release builds (without `--candidate`) enforce a clean Git tree, record the source fingerprint, and exclude local databases and credentials from the archive.
 
+### Review one refresh locally
+
+Use the prerequisites above. Start from the repository root. The two local validator runs use separate disposable ledgers and the same loopback port, so run them in order. The protected harness requires evidence under `.tmp`. The reviewer stages the package outside the checkout.
+
+```powershell
+$py = ".\.venv\Scripts\python.exe"
+$sha = git rev-parse HEAD
+$run = "qvet-" + [guid]::NewGuid().ToString("N")
+$work = Join-Path $env:TEMP $run
+$data = Join-Path ".tmp" $run
+New-Item -ItemType Directory -Path $work,$data | Out-Null
+pnpm.cmd test:marketplace:local --evidence-dir "$data/legacy"
+pnpm.cmd test:marketplace:local --device-proof --useful-coverage --evidence-dir "$data/protected"
+& $py -m scripts.autonomy_release build "$work/ci-evidence.zip" --version 1.6.0 --evidence-dir "$data/legacy" --candidate
+& $py -m scripts.corridor_review stage "$work/review" --archive "$work/ci-evidence.zip" --evidence-dir "$data/legacy" --source-sha $sha
+```
+
+Run this single command on the prepared directories. It also works offline.
+
+```powershell
+& $py -m scripts.corridor_review walkthrough "$work/review" --source-sha $sha --protected "$data/protected"
+```
+
+1. Follow the legacy sponsor mission. A contributor signs a fixture manifest and uploads chunks. The worker publishes a tenant-scoped WorldGraph version. The marketplace program pays the eligible contribution from escrow and rejects a duplicate claim. The journal retains a pending reservation across lost responses. Only reconciliation against finalized evidence applies the payout. The separate protected run adds a registry-bound device intent and a mission-scoped coverage fixture for one delivery.
+2. Compare the stale and fresh point counts at one cutoff. A buyer purchases each version separately. After the sponsored refresh loses its response, the harness reopens the service and retries the same request. The buyer gets the original receipt and identical bytes for that version. A new version requires its own entitlement. The harness checks one debit, merchant credit, fee payer cost, transaction bytes and access after restore. Offline checks compare receipt fields, integer deltas, hashes, capture signatures and freshness. They do not independently establish who received the bytes or whether a validator finalized the transaction. Historical packages without recovery details still use `verify`.
+3. Read the [three synthetic controls](RESEARCH_REFERENCES.md#three-reflector-presence-trial) separately. The unchanged array confirms geometry. Occlusion leaves it unresolved. An identical replacement confirms geometry while identity stays unresolved. None supplies evidence about the purchased points. The browser fixture also has separate lineage.
+
+The candidate manifest records a source fingerprint including untracked inputs. Compare it with `python -c "from scripts.autonomy_release import _source_fingerprint; print(_source_fingerprint())"` on the same checkout. The commit identifies the base revision only. Compare artifact hashes separately. A local test purchase supplies no customer demand evidence. Ask a prospective integrator for its minimum coverage, maximum false confirmation rate and acceptable price per refresh.
+
 ## Public network gate
 
 `pnpm solana:demo:preflight --cluster devnet` verifies cluster genesis and reads the configured marketplace and device-registry program accounts at finalized commitment. It checks the upgradeable loader, linked ProgramData and upgrade authority, and the exact cluster's six-decimal SPL USDC mint. Each check reports `not_found` or `unexpected_account` separately from a positive result. `--cluster mainnet-beta` performs the same reads without signing. Supply `--sponsor PUBLIC_KEY` to look up the replay's campaign, check its mint and derive its claim address. The command does not look up the claim or verify a payout.
@@ -42,11 +109,11 @@ Anchor defaults to localnet. Run the legacy and protected checks separately; the
 ```sh
 python -m scripts.autonomy_context --check
 pnpm test:marketplace:local --evidence-dir .tmp/release-legacy
-pnpm test:marketplace:local --device-proof --evidence-dir .tmp/release-device
+pnpm test:marketplace:local --device-proof --useful-coverage --evidence-dir .tmp/release-device
 python -m scripts.solana.test_marketplace_svm "$HOME/.cache/qvet-sbf-output" --cases 1000
 ```
 
-The legacy run includes a buyer-paid purchase and a distinct sponsored buyer with zero SOL. The sponsored checkout sends to Agave, withholds the successful RPC response from the submitting API, and terminates that process before reconciliation. Two concurrent requests retry the saved offer. The run checks that the signed wire bytes, signature, fee payer and block height limit stay unchanged, the buyer is debited once, the sponsor pays one fee, the same artifact is delivered, and another tenant receives no access. The protected run verifies registry lifecycle and device-bound settlement. Its exported files contain commitments, not source dataset bytes. LiteSVM seeds the marketplace config, campaign and token accounts, executes device registration/revocation and payout instructions, and checks balances and replay. It does not test validator RPC finality, program upgrade custody, or public checkout.
+The legacy run includes a buyer-paid purchase and a distinct sponsored buyer with zero SOL. The sponsored checkout sends to Agave, withholds the successful RPC response from the submitting API, and terminates that process before reconciliation. Two concurrent requests retry the saved offer. The run checks that the signed wire bytes, signature, fee payer and block height limit stay unchanged, the buyer is debited once, the sponsor pays one fee, the same artifact is delivered, and another tenant receives no access. The protected run verifies registry lifecycle and device-bound settlement. The `--useful-coverage` option adds a mission-bound fixture and a separate purchase of one version. The export includes dataset commitments and omits the source bytes. LiteSVM seeds the marketplace config, campaign and token accounts, executes device registration/revocation and payout instructions, and checks balances and replay. It does not test validator RPC finality, program upgrade custody, or public checkout.
 
 For contributor dispatch, a browser journal fences submissions per Devnet
 claim across same-origin tabs. A transaction that QVET signs locally records
