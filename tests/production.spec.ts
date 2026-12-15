@@ -777,22 +777,66 @@ test.describe("production delivery", () => {
     page,
     request,
   }) => {
-    await page.goto("/");
+    const origin = "https://www.qvet.ai";
+    const imagePath = "/share/qvet-autonomy.png";
+    const checkPreview = async (path: string) => {
+      await page.goto(path);
+      const title = await page.title();
+      const description = await page
+        .locator('meta[name="description"]')
+        .getAttribute("content");
+      expect(title).toMatch(/autonom/i);
+      expect(description).toBeTruthy();
+      const canonical = await page
+        .locator('link[rel="canonical"]')
+        .getAttribute("href");
+      expect(new URL(canonical ?? "").href).toBe(origin + path);
+      const socialUrl = await page
+        .locator('meta[property="og:url"]')
+        .getAttribute("content");
+      expect(new URL(socialUrl ?? "").href).toBe(origin + path);
+      for (const [key, expected] of Object.entries({
+        title,
+        description,
+        image: origin + imagePath,
+        "image:alt": "QVET",
+      })) {
+        expect(
+          await page
+            .locator(`meta[property="og:${key}"]`)
+            .getAttribute("content"),
+        ).toBe(expected);
+        expect(
+          await page
+            .locator(`meta[name="twitter:${key}"]`)
+            .getAttribute("content"),
+        ).toBe(expected);
+      }
+      const metadata = await page
+        .locator('meta, script[type="application/ld+json"]')
+        .evaluateAll((nodes) =>
+          nodes
+            .map((node) => node.getAttribute("content") ?? node.textContent)
+            .join(" "),
+        );
+      expect(metadata).not.toMatch(/traffic/i);
+    };
+    await checkPreview("/");
     await expect(page).toHaveTitle(
-      "QVET | Environmental intelligence for the physical world",
-    );
-    await expect(page.locator('link[rel="canonical"]')).toHaveAttribute(
-      "href",
-      "https://qvet.ai",
-    );
-    await expect(page.locator('meta[property="og:image"]')).toHaveAttribute(
-      "content",
-      /\/opengraph-image/,
+      "Environmental-intelligence for autonomous machines",
     );
     await expect(page.locator('meta[name="description"]')).toHaveAttribute(
       "content",
-      /environmental-intelligence network.*critical infrastructure and autonomous machines/i,
+      "QVET is an environmental-intelligence network that turns physical-world change into usable state for critical infrastructure and autonomous machines.",
     );
+    const image = await request.get(imagePath, { maxRedirects: 0 });
+    expect(image.status()).toBe(200);
+    expect(image.headers()["content-type"]).toBe("image/png");
+    const bytes = await image.body();
+    expect([bytes.readUInt32BE(16), bytes.readUInt32BE(20)]).toEqual([
+      1200, 630,
+    ]);
+    expect(await (await request.get("/opengraph-image")).body()).toEqual(bytes);
     await expect(
       page.locator('link[rel="alternate"][type="text/markdown"]'),
     ).toHaveCount(0);
@@ -808,16 +852,14 @@ test.describe("production delivery", () => {
 
     const robots = await request.get("/robots.txt");
     expect(robots.ok()).toBeTruthy();
-    expect(await robots.text()).toContain(
-      "Sitemap: https://qvet.ai/sitemap.xml",
-    );
+    expect(await robots.text()).toContain(`Sitemap: ${origin}/sitemap.xml`);
 
     const sitemap = await request.get("/sitemap.xml");
     expect(sitemap.ok()).toBeTruthy();
     const sitemapBody = await sitemap.text();
-    expect(sitemapBody).toContain("https://qvet.ai/autonomy");
-    expect(sitemapBody).not.toContain("https://qvet.ai/for-ai");
-    expect(sitemapBody).not.toContain("https://qvet.ai/autonomy/demo");
+    expect(sitemapBody).toContain(`${origin}/autonomy`);
+    expect(sitemapBody).not.toContain(`${origin}/for-ai`);
+    expect(sitemapBody).not.toContain(`${origin}/autonomy/demo`);
 
     const machineProfile = await request.get("/for-ai");
     expect(machineProfile.status()).toBe(404);
@@ -825,7 +867,8 @@ test.describe("production delivery", () => {
     const llms = await request.get("/llms.txt");
     expect(llms.status()).toBe(404);
 
-    await page.goto("/autonomy/demo");
+    await checkPreview("/autonomy");
+    await checkPreview("/autonomy/demo");
     await expect(page.locator('meta[name="robots"]')).toHaveAttribute(
       "content",
       /noindex/,
@@ -1222,7 +1265,7 @@ test.describe("autonomy product page", () => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.goto("/autonomy");
     await expect(page).toHaveTitle(
-      "QVET Autonomy | Environment intelligence for moving systems",
+      "QVET Autonomy | Road mapping with WorldGraph",
     );
     await expect(page.locator("h1")).toContainText(
       "A living view of the road.",

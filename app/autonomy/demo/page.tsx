@@ -1,11 +1,11 @@
 import type { Metadata } from "next";
 
 import { AutonomyDemo } from "@/components/autonomy/demo/AutonomyDemo";
+import { autonomyContent } from "@/content/autonomy-content";
+import { pageMetadata } from "@/lib/site-metadata";
 
 export const metadata: Metadata = {
-  title: "QVET Autonomy Operational Demo",
-  description:
-    "Replay a deterministic mobile radar session through WorldGraph reconstruction, mapping rewards, and Solana marketplace settlement.",
+  ...pageMetadata("/autonomy/demo", autonomyContent.demoMetadata),
   robots: {
     index: false,
     follow: false,

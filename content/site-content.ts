@@ -53,21 +53,16 @@ export type ContactCard = {
 
 export const siteContent = {
   metadata: {
-    title: "QVET | Environmental intelligence for the physical world",
+    title: "Environmental-intelligence for autonomous machines",
     description:
       "QVET is an environmental-intelligence network that turns physical-world change into usable state for critical infrastructure and autonomous machines.",
     keywords: [
-      "physical AI",
-      "environment intelligence",
-      "environmental intelligence",
+      "radar mapping",
+      "autonomous mobility",
+      "robotics",
+      "spatial intelligence",
+      "map freshness",
       "WorldGraph",
-      "edge intelligence",
-      "autonomous systems",
-      "autonomous machine perception",
-      "intelligent infrastructure",
-      "critical infrastructure intelligence",
-      "traffic intelligence",
-      "Solana DePIN",
     ],
   },
   navigation: [

@@ -1,8 +1,13 @@
 export const autonomyContent = {
   metadata: {
-    title: "QVET Autonomy | Environment intelligence for moving systems",
+    title: "QVET Autonomy | Road mapping with WorldGraph",
     description:
-      "QVET Autonomy turns synchronized mobile observations into versioned WorldGraph products for autonomous mobility, mapping, and robotics teams.",
+      "Compare versions of mapped road features, check when each landmark was last observed, and request fresh radar coverage with QVET Autonomy.",
+  },
+  demoMetadata: {
+    title: "QVET Autonomy Demo | From radar to WorldGraph",
+    description:
+      "Replay a simulated radar capture and follow it through WorldGraph mapping, contributor rewards, and a mock Solana settlement.",
   },
   hero: {
     eyebrow: "QVET platform application / Autonomy",
