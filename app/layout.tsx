@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import { MediaDeterrence } from "@/components/shared/MediaDeterrence";
 import { StructuredData } from "@/components/shared/StructuredData";
 import { siteContent } from "@/content/site-content";
+import { pageMetadata } from "@/lib/site-metadata";
 import {
   canonicalSiteUrl,
   getRuntimeSiteUrl,
@@ -31,24 +32,8 @@ const isIndexable = isSearchIndexableDeployment();
 
 export const metadata: Metadata = {
   metadataBase: runtimeSiteUrl,
-  title: siteContent.metadata.title,
-  description: siteContent.metadata.description,
+  ...pageMetadata("/", siteContent.metadata),
   keywords: [...siteContent.metadata.keywords],
-  alternates: {
-    canonical: canonicalSiteUrl,
-  },
-  openGraph: {
-    type: "website",
-    url: canonicalSiteUrl,
-    siteName: "QVET",
-    title: siteContent.metadata.title,
-    description: siteContent.metadata.description,
-  },
-  twitter: {
-    card: "summary_large_image",
-    title: siteContent.metadata.title,
-    description: siteContent.metadata.description,
-  },
   appleWebApp: {
     capable: true,
     statusBarStyle: "black-translucent",
@@ -85,13 +70,7 @@ const organizationJsonLd = {
       logo: new URL("/web-app-manifest-512x512.png", canonicalSiteUrl).href,
       description: siteContent.metadata.description,
       sameAs: [siteContent.contact.linkedin],
-      knowsAbout: [
-        "Environmental intelligence",
-        "Physical AI",
-        "Autonomous mobility",
-        "Traffic intelligence",
-        "WorldGraph",
-      ],
+      knowsAbout: siteContent.metadata.keywords,
     },
     {
       "@type": "WebSite",

@@ -1,4 +1,4 @@
-export const canonicalSiteUrl = new URL("https://qvet.ai");
+export const canonicalSiteUrl = new URL("https://www.qvet.ai");
 
 function asHttpsUrl(value?: string) {
   if (!value) return undefined;
