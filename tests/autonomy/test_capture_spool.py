@@ -1,12 +1,14 @@
 from __future__ import annotations
 
-import json
+import gzip
 import tempfile
 import time
 import unittest
 from collections.abc import Iterator
 from contextlib import contextmanager
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+from threading import Thread
 
 from fastapi.testclient import TestClient
 from solders.keypair import Keypair
@@ -15,7 +17,7 @@ from qvet_autonomy.api.app import create_app
 from qvet_autonomy.api.device_proof import SignedCapture, enrollment_message
 from qvet_autonomy.api.store import EnterpriseStore
 from qvet_autonomy.collection.field_capture import prepare_capture, queue_capture
-from qvet_autonomy.collection.spool import CaptureSpool
+from qvet_autonomy.collection.spool import CaptureSpool, http_transport
 from qvet_autonomy.replay.fixture import generate_deterministic_fixture
 
 from .test_device_capture import capture_body
@@ -23,6 +25,50 @@ from .test_enterprise_api import _auth, _chunk, _settings
 
 
 class CaptureSpoolTests(unittest.TestCase):
+    def test_http_transport_retries_only_explicit_encoding_rejections(self) -> None:
+        received: list[tuple[str | None, bytes]] = []
+
+        class Receiver(BaseHTTPRequestHandler):
+            def do_PUT(self) -> None:
+                received.append(
+                    (
+                        self.headers.get("Content-Encoding"),
+                        self.rfile.read(int(self.headers["Content-Length"])),
+                    )
+                )
+                if self.headers.get("Content-Encoding"):
+                    self.send_response(415)
+                    if len(received) == 1:
+                        self.send_header("Accept-Encoding", "identity")
+                    self.end_headers()
+                else:
+                    self.send_response(201)
+                    self.end_headers()
+                    self.wfile.write(b'{"session_id":"session-a"}')
+
+        with HTTPServer(("127.0.0.1", 0), Receiver) as server:
+            thread = Thread(target=server.serve_forever, args=(0.01,), daemon=True)
+            thread.start()
+            self.addCleanup(thread.join)
+            try:
+                origin = f"http://127.0.0.1:{server.server_port}"
+                path = (
+                    "/api/autonomy/v1/captures/sessions/session-a/chunks/chunk-000000"
+                )
+                body = _chunk().to_json().encode()
+                send = http_transport(origin, "fixture", coding="gzip")
+                self.assertEqual(send("PUT", path, body), "session-a")
+                self.assertEqual(send("PUT", path, body), "session-a")
+                with self.assertRaisesRegex(OSError, "415"):
+                    http_transport(origin, "fixture", coding="gzip")("PUT", path, body)
+            finally:
+                server.shutdown()
+        self.assertEqual(
+            [encoding for encoding, _ in received], ["gzip", None, None, "gzip"]
+        )
+        self.assertEqual(gzip.decompress(received[0][1]), body)
+        self.assertEqual(received[1:3], [(None, body), (None, body)])
+
     def test_host_rejects_radar_after_last_trusted_pose_before_signing(self) -> None:
         with tempfile.TemporaryDirectory() as work:
             root = Path(work)
@@ -84,7 +130,7 @@ class CaptureSpoolTests(unittest.TestCase):
     def test_lost_response_and_restart_replay_one_signed_capture(self) -> None:
         chunk = _chunk()
         key = Keypair()
-        _, body = capture_body(chunk.to_dict(), key, time.time_ns())
+        _, body = capture_body(dict(chunk.to_dict()), key, time.time_ns())
         signed = SignedCapture.model_validate(body["signed_manifest"])
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -120,10 +166,16 @@ class CaptureSpoolTests(unittest.TestCase):
 
                 def send(method: str, path: str, payload: bytes) -> str:
                     requests.append(method + " " + path)
+                    headers = {**_auth(token), "Content-Type": "application/json"}
+                    if len(requests) == 2:
+                        headers["Content-Encoding"] = "gzip"
+                        payload = gzip.compress(payload)
                     reply = client.request(
-                        method, path, json=json.loads(payload), headers=_auth(token)
+                        method, path, content=payload, headers=headers
                     )
                     reply.raise_for_status()
+                    if method == "PUT":
+                        self.assertEqual(reply.json()["replayed"], len(requests) == 3)
                     if len(requests) == 2:
                         raise OSError(
                             "transport disconnected after server committed the chunk"

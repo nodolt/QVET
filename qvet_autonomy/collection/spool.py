@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import gzip
 import hashlib
 import json
 import os
@@ -274,7 +275,13 @@ class _NoRedirect(HTTPRedirectHandler):
         return None
 
 
-def http_transport(origin: str, credential: str) -> Send:
+def _encode_chunk(payload: bytes) -> bytes:
+    return gzip.compress(payload, compresslevel=3, mtime=0)
+
+
+def http_transport(origin: str, credential: str, *, coding: str = "identity") -> Send:
+    if coding not in ("identity", "gzip"):
+        raise ValueError("unsupported capture encoding")
     parts = urlsplit(origin)
     if (
         not parts.hostname
@@ -306,19 +313,48 @@ def http_transport(origin: str, credential: str) -> Send:
             or any(segment in (".", "..", "") for segment in path[1:].split("/"))
         ):
             raise ValueError("invalid spooled upload route")
+        if len(payload) > _MAX_REQUEST_BYTES:
+            raise ValueError("capture request exceeds the ingest limit")
+        if method == "PUT" and coding == "gzip":
+            encoded = _encode_chunk(payload)
+            if len(encoded) < len(payload):
+                return transmit(method, path, encoded, original=payload)
+        return transmit(method, path, payload)
+
+    def transmit(
+        method: str,
+        path: str,
+        body: bytes,
+        *,
+        original: bytes | None = None,
+    ) -> str:
+        nonlocal coding
         request = Request(
             origin.rstrip("/") + path,
-            data=payload,
+            data=body,
             method=method,
             headers={
                 "Authorization": f"Bearer {credential}",
                 "Content-Type": "application/json",
             },
         )
+        if original is not None:
+            request.add_header("Content-Encoding", "gzip")
         try:
             with opener.open(request, timeout=10) as response:
                 data = response.read(16_385)
         except HTTPError as error:
+            error.close()
+            accepted = error.headers.get_all("Accept-Encoding", [])
+            if (
+                original is not None
+                and error.code == 415
+                and len(accepted) == 1
+                and accepted[0].strip().lower() in ("", "identity")
+            ):
+                # Remember an identity-only server for the rest of this upload.
+                coding = "identity"
+                return transmit(method, path, original)
             raise OSError(
                 f"capture server rejected the upload (HTTP {error.code})"
             ) from error
@@ -351,6 +387,7 @@ def main() -> None:
     enqueue.add_argument("chunks", type=Path, nargs="+")
     upload = commands.add_parser("upload-one")
     upload.add_argument("origin")
+    upload.add_argument("--encoding", choices=("identity", "gzip"), default="identity")
     commands.add_parser("status")
     args = parser.parse_args()
     try:
@@ -372,7 +409,9 @@ def main() -> None:
             elif args.action == "upload-one":
                 spool.upload_one(
                     http_transport(
-                        args.origin, os.environ.get("QVET_DEVICE_API_TOKEN", "")
+                        args.origin,
+                        os.environ.get("QVET_DEVICE_API_TOKEN", ""),
+                        coding=args.encoding,
                     )
                 )
             print(json.dumps(asdict(spool.stats()), sort_keys=True))

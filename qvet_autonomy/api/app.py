@@ -2,6 +2,7 @@
 
 import os
 import time
+import zlib
 from collections import deque
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
@@ -14,7 +15,7 @@ from typing import Annotated
 from fastapi import Depends, FastAPI, Header, Query, Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from qvet_autonomy.api.corridor_checkout import (
@@ -166,6 +167,47 @@ class ApiError(Exception):
         self.message = message
 
 
+_REQUEST_LIMIT = MAX_CHUNK_BYTES * 2
+
+
+def _decode_chunk(body: bytes) -> bytes:
+    """Bound expansion before allocating output. Accept exactly one gzip member."""
+    try:
+        stream = zlib.decompressobj(16 + zlib.MAX_WBITS)
+        decoded = stream.decompress(body, _REQUEST_LIMIT + 1)
+    except zlib.error as error:
+        raise ApiError(400, "INVALID_ENCODING", "Invalid gzip chunk") from error
+    if len(decoded) > _REQUEST_LIMIT:
+        raise ApiError(
+            413, "REQUEST_TOO_LARGE", "The request body exceeds the service limit"
+        )
+    if not stream.eof or stream.unused_data:
+        raise ApiError(400, "INVALID_ENCODING", "Expected one complete gzip member")
+    return decoded
+
+
+def _chunk_request(request: Request, body: bytes) -> ObservationChunkRequest:
+    """Decode in the authenticated route's worker, outside the ASGI event loop."""
+    coding = ",".join(request.headers.getlist("content-encoding")).strip().lower()
+    if coding not in ("", "identity", "gzip"):
+        raise ApiError(415, "UNSUPPORTED_ENCODING", "Unsupported chunk content coding")
+    media_type = (
+        request.headers.get("content-type", "").partition(";")[0].strip().lower()
+    )
+    if media_type != "application/json" and not (
+        media_type.startswith("application/") and media_type.endswith("+json")
+    ):
+        raise ApiError(415, "UNSUPPORTED_MEDIA_TYPE", "Expected a JSON chunk")
+    if coding == "gzip":
+        body = _decode_chunk(body)
+    try:
+        return ObservationChunkRequest.model_validate_json(body)
+    except ValidationError as error:
+        raise ApiError(
+            422, "VALIDATION_ERROR", "The request payload is invalid"
+        ) from error
+
+
 class _CredentialRateLimiter:
     def __init__(self, limit: int) -> None:
         if type(limit) is not int or limit <= 0:
@@ -215,10 +257,11 @@ class _RequestBodyLimitMiddleware:
                 return
             if message["type"] != "http.request":
                 continue
-            body.extend(message.get("body", b""))
-            if len(body) > self._max_bytes:
+            part = message.get("body", b"")
+            if len(body) + len(part) > self._max_bytes:
                 await self._reject(scope, receive, send)
                 return
+            body.extend(part)
             if not message.get("more_body", False):
                 break
 
@@ -261,13 +304,16 @@ def create_app(
         docs_url="/docs",
         redoc_url=None,
     )
-    app.add_middleware(_RequestBodyLimitMiddleware, max_bytes=MAX_CHUNK_BYTES * 2)
+    app.add_middleware(_RequestBodyLimitMiddleware, max_bytes=_REQUEST_LIMIT)
 
     @app.exception_handler(ApiError)
     async def handle_api_error(request: Request, error: ApiError) -> JSONResponse:
         del request
         return JSONResponse(
             status_code=error.status_code,
+            headers={"Accept-Encoding": "gzip, identity"}
+            if error.code == "UNSUPPORTED_ENCODING"
+            else None,
             content={"error": {"code": error.code, "message": error.message}},
         )
 
@@ -860,17 +906,32 @@ def create_app(
                 404, "CAPTURE_NOT_FOUND", "Capture session was not found"
             ) from error
 
+    async def chunk_body(request: Request) -> bytes:
+        return await request.body()
+
     @app.put(
         "/api/autonomy/v1/captures/sessions/{session_id}/chunks/{chunk_id}",
         tags=["captures"],
         status_code=status.HTTP_201_CREATED,
+        openapi_extra={
+            "requestBody": {
+                "required": True,
+                "content": {
+                    "application/json": {
+                        "schema": ObservationChunkRequest.model_json_schema()
+                    }
+                },
+            }
+        },
     )
     def upload_capture_chunk(
         session_id: str,
         chunk_id: str,
-        payload: ObservationChunkRequest,
+        request: Request,
         identity: Annotated[Principal, Depends(capture_writer)],
+        body: Annotated[bytes, Depends(chunk_body)],
     ) -> dict[str, object]:
+        payload = _chunk_request(request, body)
         if payload.session_id != session_id or payload.chunk_id != chunk_id:
             raise ApiError(
                 422, "VALIDATION_ERROR", "Path and chunk identifiers must match"

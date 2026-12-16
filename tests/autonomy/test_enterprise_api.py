@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+import gzip
 import hashlib
 import tempfile
 import unittest
@@ -19,6 +20,56 @@ from qvet_autonomy.world.store import WorldGraphStore
 
 
 class EnterpriseApiTests(unittest.TestCase):
+    def test_chunk_coding_limits_before_storage(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            settings = _settings(Path(directory))
+            with (
+                EnterpriseStore(
+                    settings.enterprise_database_path, settings.capture_root
+                ) as store,
+                TestClient(create_app(settings)) as client,
+            ):
+                store.create_tenant("fleet", "Fleet")
+                store.register_device("fleet", "device-a")
+                key = store.issue_api_key(
+                    tenant_id="fleet",
+                    role="CONTRIBUTOR",
+                    scopes=("captures:write",),
+                    label="writer",
+                )
+                root = "/api/autonomy/v1/captures/sessions"
+                headers = {**_auth(key.token), "Content-Type": "application/json"}
+                self.assertEqual(
+                    client.post(
+                        root, headers=headers, json=_session_request()
+                    ).status_code,
+                    201,
+                )
+                url = root + "/session-a/chunks/chunk-000000"
+                raw = _chunk().to_json().encode()
+                encoded = gzip.compress(raw)
+                for coding, body, expected in (
+                    ("br", raw, 415),
+                    ("gzip, gzip", encoded, 415),
+                    ("gzip", encoded[:-1], 400),
+                    ("gzip", encoded + encoded, 400),
+                    ("gzip", encoded + b"extra", 400),
+                    ("gzip", gzip.compress(b" " * (8 * 1024**2) + raw), 413),
+                ):
+                    with self.subTest(coding=coding, size=len(body)):
+                        response = client.put(
+                            url,
+                            headers={**headers, "Content-Encoding": coding},
+                            content=body,
+                        )
+                        self.assertEqual(response.status_code, expected)
+                        self.assertEqual(
+                            "Accept-Encoding" in response.headers, expected == 415
+                        )
+                self.assertEqual(
+                    store.capture_session("fleet", "session-a").received_chunk_count, 0
+                )
+
     def test_extent_coverage_paginates_entitled_matches(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             settings = _settings(Path(directory))
