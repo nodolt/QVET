@@ -53,8 +53,6 @@ const nextConfig: NextConfig = {
         headers: immutableAssetHeaders,
       },
       ...[
-        "/hero-section-video-desktop-v1.mp4",
-        "/hero-section-video-mobile-v1.mp4",
         "/quantum-decision-queue-v1.mp4",
         "/quantum-decision-lanes-v1.mp4",
         "/quantum-decision-queue-v1.webp",
@@ -69,43 +67,6 @@ const nextConfig: NextConfig = {
         "/with-qvet-tablet-mobile-v1.webp",
       ].map((source) => ({ source, headers: immutableAssetHeaders })),
       {
-        source: "/hero-section-video-3.mp4",
-        headers: [
-          {
-            key: "Cache-Control",
-            value: "public, max-age=3600, stale-while-revalidate=86400",
-          },
-        ],
-      },
-      {
-        source: "/Video-1.mp4",
-        headers: [
-          {
-            key: "Cache-Control",
-            value: "public, max-age=3600, stale-while-revalidate=86400",
-          },
-        ],
-      },
-      {
-        source: "/Video-2.mp4",
-        headers: [
-          {
-            key: "Cache-Control",
-            value: "public, max-age=3600, stale-while-revalidate=86400",
-          },
-        ],
-      },
-      {
-        source: "/hero-section-poster.webp",
-        headers: [
-          {
-            key: "Cache-Control",
-            value: "public, max-age=86400, stale-while-revalidate=604800",
-          },
-          ...mediaDeterrenceHeaders,
-        ],
-      },
-      {
         source: "/web-app-manifest-:size.png",
         headers: [
           {
@@ -114,20 +75,6 @@ const nextConfig: NextConfig = {
           },
         ],
       },
-      ...[
-        "/Balcom-Group.png",
-        "/sergek-group.png",
-        "/Qaztech.png",
-        "/Center-for-Management-Technologies-of-Yerevan-City.png",
-      ].map((source) => ({
-        source,
-        headers: [
-          {
-            key: "Cache-Control",
-            value: "public, max-age=86400, stale-while-revalidate=604800",
-          },
-        ],
-      })),
       {
         source: "/logo-button.svg",
         headers: [

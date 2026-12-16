@@ -1,5 +1,3 @@
-import { AUTONOMY_SESSION_START_NS } from "./demo-data.ts";
-
 const USDC_ATOMIC_SCALE = BigInt(1_000_000);
 
 export function toAtomicBigInt(amountAtomic: number | bigint): bigint {
@@ -52,8 +50,4 @@ export function parseUsdcAtomic(value: string): number | null {
     return null;
   }
   return Number(atomic);
-}
-
-export function sessionSecondsFromNs(timestampNs: number): number {
-  return (timestampNs - AUTONOMY_SESSION_START_NS) / 1_000_000_000;
 }

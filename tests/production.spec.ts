@@ -13,16 +13,6 @@ test.describe("production delivery", () => {
   }) => {
     const assets = [
       {
-        path: "/hero-section-video-desktop-v1.mp4",
-        type: "video/mp4",
-        cache: "immutable",
-      },
-      {
-        path: "/hero-section-video-mobile-v1.mp4",
-        type: "video/mp4",
-        cache: "immutable",
-      },
-      {
         path: "/web-app-manifest-192x192.png",
         type: "image/png",
         cache: "max-age=86400",
@@ -128,16 +118,6 @@ test.describe("production delivery", () => {
         type: "image/webp",
         cache: "immutable",
       })),
-      ...[
-        "/Balcom-Group.png",
-        "/sergek-group.png",
-        "/Qaztech.png",
-        "/Center-for-Management-Technologies-of-Yerevan-City.png",
-      ].map((path) => ({
-        path,
-        type: "image/png",
-        cache: "max-age=86400",
-      })),
     ];
 
     for (const asset of assets) {
@@ -159,8 +139,8 @@ test.describe("production delivery", () => {
     }
 
     for (const path of [
-      "/hero-section-video-desktop-v1.mp4",
-      "/hero-section-video-mobile-v1.mp4",
+      "/quantum-decision-queue-v1.mp4",
+      "/quantum-decision-lanes-v1.mp4",
     ]) {
       const rangeResponse = await request.get(path, {
         headers: { Range: "bytes=0-1023" },
@@ -836,7 +816,9 @@ test.describe("production delivery", () => {
     expect([bytes.readUInt32BE(16), bytes.readUInt32BE(20)]).toEqual([
       1200, 630,
     ]);
-    expect(await (await request.get("/opengraph-image")).body()).toEqual(bytes);
+    // Older shares include a build hash on the original image URL.
+    const legacy = await request.get("/opengraph-image?c92e53dd2f7fdb5d");
+    expect(await legacy.body()).toEqual(bytes);
     await expect(
       page.locator('link[rel="alternate"][type="text/markdown"]'),
     ).toHaveCount(0);
