@@ -5,15 +5,17 @@ import json
 import secrets
 import sqlite3
 from dataclasses import dataclass, field
+from typing import Literal
 from urllib.parse import urlsplit
 
+from solders.compute_budget import set_compute_unit_limit, set_compute_unit_price
 from solders.hash import Hash
 from solders.instruction import AccountMeta, Instruction
 from solders.keypair import Keypair
-from solders.message import Message
+from solders.message import Message, MessageV0, to_bytes_versioned
 from solders.pubkey import Pubkey
 from solders.signature import Signature
-from solders.transaction import Transaction
+from solders.transaction import Transaction, VersionedTransaction
 
 from qvet_autonomy.api.corridors import CorridorStore
 from qvet_autonomy.workflow.reconciliation import SolanaRpcTransport
@@ -24,6 +26,8 @@ ATA = Pubkey.from_string("ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL")
 OFFER_SECONDS = 120
 CHECK_LEASE_SECONDS = 45
 MAX_CHECK_ATTEMPTS = 8
+MAX_SPONSORED_UNITS = 30_000
+MAX_UNIT_PRICE_MICROLAMPORTS = 1
 PUBLIC_CHAIN_REFERENCES = frozenset(
     {
         "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp",
@@ -58,19 +62,22 @@ def encode_header(value: dict[str, object]) -> str:
 
 
 def encode_receipt(row: sqlite3.Row, challenge: dict[str, object]) -> str:
-    terms = _requirement(challenge)
+    terms = _authorization(challenge)
     extra = _document(terms["extra"])
+    versioned = extra.get("profile") == "exact-svm-v0"
     return encode_header(
         {
             "success": True,
             "transaction": str(row["signature"]),
             "network": terms["network"],
             "payer": extra.get("buyer", extra["feePayer"]),
+            **({"amount": terms["amount"]} if versioned else {}),
             "extensions": {
                 "qvet": {
                     "mode": "local-validator",
                     "feePayer": extra["feePayer"],
                     "finalizedSlot": int(row["finalized_slot"]),
+                    **({"memo": extra["memo"]} if versioned else {}),
                 }
             },
         }
@@ -117,6 +124,7 @@ class FeeSponsor:
     key: Keypair = field(repr=False)
     max_fee_lamports: int
     budget_lamports: int
+    profile: Literal["legacy", "exact-svm-v0"] = "legacy"
 
     def __post_init__(self) -> None:
         if (
@@ -124,6 +132,7 @@ class FeeSponsor:
             or type(self.budget_lamports) is not int
             or not 1 <= self.max_fee_lamports <= 100_000
             or not self.max_fee_lamports <= self.budget_lamports <= 100_000_000
+            or self.profile not in ("legacy", "exact-svm-v0")
         ):
             raise ValueError("invalid local sponsor fee policy")
 
@@ -176,6 +185,7 @@ class LocalCheckout:
         if sponsored and (sponsor is None or sponsor.key.pubkey() == payer_key):
             raise CheckoutInvalid("configured fee sponsor must differ from the buyer")
         lifetime: dict[str, object] = {}
+        policy: dict[str, object] = {}
         if sponsor is not None:
             if self._request("getGenesisHash") != self.genesis:
                 raise CheckoutInvalid("validator network does not match the offer")
@@ -188,11 +198,20 @@ class LocalCheckout:
             height = _height(block.get("lastValidBlockHeight"))
             if height == 0:
                 raise CheckoutInvalid("invalid validator blockhash lifetime")
-            lifetime = {
-                "buyer": payer,
-                "blockhash": blockhash,
-                "lastValidBlockHeight": height,
-            }
+            if sponsor.profile == "exact-svm-v0":
+                # A standard client obtains its own blockhash. The offer bounds
+                # relay separately, even if that hash remains valid for longer.
+                policy = {
+                    "profile": sponsor.profile,
+                    "buyer": payer,
+                    "relayUntilHeight": height,
+                }
+            else:
+                lifetime = {
+                    "buyer": payer,
+                    "blockhash": blockhash,
+                    "lastValidBlockHeight": height,
+                }
         fee_payer = payer if sponsor is None else str(sponsor.key.pubkey())
         with store.connection:
             store.connection.execute("BEGIN IMMEDIATE")
@@ -213,11 +232,15 @@ class LocalCheckout:
                 existing["signature"] is not None or now < existing["expires_at"]
             ):
                 saved = _document(json.loads(str(existing[0])))
-                extra = _document(_requirement(saved)["extra"])
+                extra = _document(_authorization(saved)["extra"])
                 if (
                     _requirement(saved) != self._terms(saved, fee_payer)
                     or ("buyer" in extra) != sponsored
                     or extra.get("buyer", payer) != payer
+                    or (
+                        sponsor is not None
+                        and extra.get("profile", "legacy") != sponsor.profile
+                    )
                 ):
                     raise CheckoutInvalid("purchase terms are already pinned")
                 return saved
@@ -246,6 +269,17 @@ class LocalCheckout:
                     }
                 ],
             }
+            if policy:
+                challenge["extensions"] = {
+                    "qvet": {
+                        "info": {
+                            **policy,
+                            "releaseId": release_id,
+                            "version": version,
+                            "artifactSha256": release["artifact_sha256"],
+                        }
+                    }
+                }
             store.connection.execute(
                 """INSERT INTO corridor_purchases
                    (purchase_id, buyer, release_id, version, requirements_json, expires_at)
@@ -281,23 +315,31 @@ class LocalCheckout:
         purchase_id: str,
         buyer: str,
         now: int,
-        submitted: Transaction,
+        submitted: VersionedTransaction,
         requirement: dict[str, object],
     ) -> tuple[str, str]:
         extra = _document(requirement["extra"])
         sponsor = self.sponsor
         fee_payer = _text(extra["feePayer"])
-        if sponsor is None or str(sponsor.key.pubkey()) != fee_payer:
+        if (
+            sponsor is None
+            or str(sponsor.key.pubkey()) != fee_payer
+            or sponsor.profile != extra.get("profile", "legacy")
+        ):
             raise CheckoutInvalid("the offer's fee sponsor is not available")
         if self._request("getGenesisHash") != self.genesis:
             raise CheckoutInvalid("validator network does not match the offer")
-        height = _height(extra["lastValidBlockHeight"])
+        height = _relay_height(extra)
         if (
             _height(self._request("getBlockHeight", {"commitment": "confirmed"}))
             > height
         ):
             raise CheckoutInvalid("payment blockhash expired before sponsorship")
-        msg = bytes(submitted.message)
+        if isinstance(submitted.message, MessageV0) and not self._valid_hash(
+            submitted.message
+        ):
+            raise CheckoutInvalid("client blockhash is not valid on this validator")
+        msg = to_bytes_versioned(submitted.message)
         fee = _document(
             self._request(
                 "getFeeForMessage",
@@ -338,7 +380,7 @@ class LocalCheckout:
             signature = sponsor.key.sign_message(msg)
             encoded = base64.b64encode(
                 bytes(
-                    Transaction.populate(
+                    VersionedTransaction.populate(
                         submitted.message, [signature, submitted.signatures[1]]
                     )
                 )
@@ -359,6 +401,18 @@ class LocalCheckout:
                 (purchase_id, self.genesis, fee_payer, encoded, height, fee),
             )
         return str(signature), encoded
+
+    def _valid_hash(self, message: MessageV0) -> bool:
+        result = _document(
+            self._request(
+                "isBlockhashValid",
+                str(message.recent_blockhash),
+                {"commitment": "confirmed"},
+            )
+        )
+        if type(result.get("value")) is not bool:
+            raise CheckoutPending("blockhash validity evidence is unavailable")
+        return result["value"] is True
 
     def purchase(
         self,
@@ -385,12 +439,14 @@ class LocalCheckout:
         ).fetchone()
         if check is not None and check["state"] == "REJECTED":
             raise CheckoutRejected("validator rejected the payment transaction")
-        requirement = _requirement(challenge)
-        payer = _text(_document(requirement.get("extra")).get("feePayer"))
-        if requirement != self._terms(challenge, payer):
+        offered = _requirement(challenge)
+        payer = _text(_document(offered.get("extra")).get("feePayer"))
+        if offered != self._terms(challenge, payer):
             raise CheckoutPending("checkout configuration differs from the saved offer")
+        requirement = _authorization(challenge)
         signature = row["signature"]
         encoded: str | None = None
+        client_message: MessageV0 | None = None
         extra = _document(requirement["extra"])
         sponsored = "buyer" in extra
         if header is not None:
@@ -399,9 +455,10 @@ class LocalCheckout:
             except (UnicodeError, json.JSONDecodeError, RecursionError) as error:
                 raise CheckoutInvalid("malformed x402 payment payload") from error
             if (
-                payload.get("x402Version") != 2
+                type(payload.get("x402Version")) is not int
+                or payload.get("x402Version") != 2
                 or payload.get("resource") != challenge["resource"]
-                or payload.get("accepted") != requirement
+                or payload.get("accepted") != offered
             ):
                 raise CheckoutInvalid("payment does not match the immutable offer")
             encoded = _text(_document(payload.get("payload")).get("transaction"))
@@ -409,6 +466,8 @@ class LocalCheckout:
                 signed_by_buyer = _sponsored_transaction(
                     encoded, requirement, partial=True
                 )
+                if isinstance(signed_by_buyer.message, MessageV0):
+                    client_message = signed_by_buyer.message
                 if signature is None:
                     if now >= int(row["expires_at"]):
                         raise CheckoutInvalid("payment offer expired")
@@ -432,6 +491,7 @@ class LocalCheckout:
                     if (
                         str(persisted.signatures[0]) != signature
                         or persisted.signatures[1] != signed_by_buyer.signatures[1]
+                        or persisted.message != signed_by_buyer.message
                     ):
                         raise CheckoutInvalid(
                             "a different transaction is already associated with this purchase"
@@ -479,12 +539,17 @@ class LocalCheckout:
                 and _height(
                     self._request("getBlockHeight", {"commitment": "confirmed"})
                 )
-                > _height(extra["lastValidBlockHeight"])
+                > _relay_height(extra)
             ):
                 raise CheckoutPending(
                     "payment blockhash expired; awaiting verified outcome"
                 )
             if encoded is not None and (sponsored or now < int(row["expires_at"])):
+                # The client's hash can expire during simulation or before a retry.
+                if client_message is not None and not self._valid_hash(client_message):
+                    raise CheckoutPending(
+                        "client blockhash expired; awaiting verified outcome"
+                    )
                 sent = self._request(
                     "sendTransaction",
                     encoded,
@@ -542,6 +607,23 @@ class LocalCheckout:
                 "finalized transaction does not satisfy the saved offer"
             )
         _verify_token_deltas(_text(transaction[0]), requirement, metadata)
+        if extra.get("profile") == "exact-svm-v0":
+            saved = store.connection.execute(
+                """SELECT transaction_b64, reserved_fee, last_valid_height
+                   FROM corridor_sponsored_attempts
+                   WHERE purchase_id = ? AND genesis = ? AND fee_payer = ?""",
+                (purchase_id, self.genesis, payer),
+            ).fetchone()
+            if (
+                saved is None
+                or saved["transaction_b64"] != transaction[0]
+                or saved["last_valid_height"] != _relay_height(extra)
+                or type(metadata.get("fee")) is not int
+                or saved["reserved_fee"] != metadata["fee"]
+            ):
+                raise CheckoutInvalid(
+                    "finalized payment differs from the sponsor reservation"
+                )
         try:
             with store.connection:
                 updated = store.connection.execute(
@@ -654,10 +736,65 @@ def _requirement(challenge: dict[str, object]) -> dict[str, object]:
     return _document(accepts[0])
 
 
+def _authorization(challenge: dict[str, object]) -> dict[str, object]:
+    """Apply the seller's saved policy, never extensions from a payment payload."""
+    terms = _requirement(challenge)
+    if "extensions" not in challenge:
+        return terms
+    qvet = _document(_document(challenge["extensions"]).get("qvet"))
+    info = _document(qvet.get("info"))
+    extra = _document(terms.get("extra"))
+    if info.get("profile") != "exact-svm-v0" or set(extra) != {"feePayer", "memo"}:
+        raise CheckoutInvalid("invalid saved sponsor policy")
+    return {
+        **terms,
+        "extra": {
+            **extra,
+            "profile": info["profile"],
+            "buyer": _text(info.get("buyer")),
+            "relayUntilHeight": _height(info.get("relayUntilHeight")),
+        },
+    }
+
+
+def _relay_height(extra: dict[str, object]) -> int:
+    return _height(extra.get("relayUntilHeight", extra.get("lastValidBlockHeight")))
+
+
 def _height(value: object) -> int:
     if type(value) is not int or not 0 <= value < 2**63:
         raise CheckoutInvalid("invalid validator block height")
     return value
+
+
+def _expected_v0(
+    submitted: MessageV0, sponsor: Pubkey, transfer: Instruction, memo: Instruction
+) -> MessageV0:
+    # Recompile the entire message to enforce the signer and writable sets,
+    # instruction order, program IDs, account indices and absence of lookups.
+    if len(submitted.instructions) != 4:
+        raise CheckoutInvalid("expected compute limit, price, transfer and memo")
+    limit, price = (bytes(ix.data) for ix in submitted.instructions[:2])
+    units = int.from_bytes(limit[1:], "little")
+    micro_lamports = int.from_bytes(price[1:], "little")
+    if (
+        len(limit) != 5
+        or len(price) != 9
+        or not 1 <= units <= MAX_SPONSORED_UNITS
+        or micro_lamports > MAX_UNIT_PRICE_MICROLAMPORTS
+    ):
+        raise CheckoutInvalid("payment exceeds the sponsor compute budget")
+    return MessageV0.try_compile(
+        sponsor,
+        [
+            set_compute_unit_limit(units),
+            set_compute_unit_price(micro_lamports),
+            transfer,
+            memo,
+        ],
+        [],
+        submitted.recent_blockhash,
+    )
 
 
 def _sponsored_transaction(
@@ -665,7 +802,7 @@ def _sponsored_transaction(
     requirement: dict[str, object],
     *,
     partial: bool,
-) -> Transaction:
+) -> VersionedTransaction:
     raw = _decode(encoded, cap=1644)
     extra = _document(requirement["extra"])
     buyer, sponsor, mint, merchant = map(
@@ -688,14 +825,20 @@ def _sponsored_transaction(
         ],
     )
     memo = Instruction(MEMO, _text(extra["memo"]).encode(), [])
-    message = Message.new_with_blockhash(
-        [transfer, memo], sponsor, Hash.from_string(_text(extra["blockhash"]))
-    )
     try:
-        transaction = Transaction.from_bytes(raw)
+        transaction = VersionedTransaction.from_bytes(raw)
         transaction.sanitize()
     except Exception as error:
         raise CheckoutInvalid("invalid sponsored Solana transaction") from error
+    message: Message | MessageV0
+    if extra.get("profile") == "exact-svm-v0":
+        if not isinstance(transaction.message, MessageV0):
+            raise CheckoutInvalid("expected a version-0 sponsored payment")
+        message = _expected_v0(transaction.message, sponsor, transfer, memo)
+    else:
+        message = Message.new_with_blockhash(
+            [transfer, memo], sponsor, Hash.from_string(_text(extra["blockhash"]))
+        )
     if (
         bytes(transaction) != raw
         or transaction.message != message
@@ -703,10 +846,11 @@ def _sponsored_transaction(
     ):
         raise CheckoutInvalid("sponsored transaction does not match the saved payment")
     sponsor_sig, buyer_sig = transaction.signatures
-    if not buyer_sig.verify(buyer, bytes(message)) or not (
+    signing_bytes = to_bytes_versioned(message)
+    if not buyer_sig.verify(buyer, signing_bytes) or not (
         sponsor_sig == Signature.default()
         if partial
-        else sponsor_sig.verify(sponsor, bytes(message))
+        else sponsor_sig.verify(sponsor, signing_bytes)
     ):
         raise CheckoutInvalid("invalid sponsored payment signatures")
     return transaction
@@ -783,7 +927,7 @@ def _verify_token_deltas(
     requirement: dict[str, object],
     metadata: dict[str, object],
 ) -> None:
-    message = Transaction.from_bytes(_decode(encoded, cap=1644)).message
+    message = VersionedTransaction.from_bytes(_decode(encoded, cap=1644)).message
     transfer = next(
         instruction
         for instruction in message.instructions

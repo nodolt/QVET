@@ -1,0 +1,30 @@
+[package]
+name = "qvet-x402-buyer"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+publish = false
+
+[dependencies]
+r402-client = "=0.22.0"
+r402-http = { version = "=0.22.0", features = ["client"] }
+r402-protocol = "=0.22.0"
+r402-svm = { version = "=0.22.0", features = ["client"] }
+reqwest = { version = "0.13", default-features = false }
+reqwest-middleware = "0.5"
+rpc-http = { package = "reqwest", version = "0.12", default-features = false }
+rustversion = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+solana-commitment-config = "3"
+solana-keypair = "3"
+solana-rpc-client = "=3.1.14"
+solana-rpc-client-types = "=3.1.14"
+solana-signer = "3"
+solana-transaction-status-client-types = "=3.1.14"
+tokio = { version = "1", features = ["macros", "rt", "time"] }
+
+[profile.dev]
+debug = 0
+incremental = false

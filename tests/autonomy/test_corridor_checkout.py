@@ -18,7 +18,7 @@ from solders.keypair import Keypair
 from solders.message import Message
 from solders.pubkey import Pubkey
 from solders.signature import Signature
-from solders.transaction import Transaction
+from solders.transaction import Transaction, VersionedTransaction
 
 from qvet_autonomy.api.app import create_app
 from qvet_autonomy.api.corridor_checkout import LocalCheckout, associated_token
@@ -44,6 +44,7 @@ class LocalRpc:
         self.timeout_after_send = True
         self.wrong_delta = False
         self.blockhash = Hash.new_unique()
+        self.hash_valid = True
         self.height = 1
         self.fee = 10_000
         self.simulation_error: object = None
@@ -58,6 +59,8 @@ class LocalRpc:
             }
         if method == "getBlockHeight":
             return self.height
+        if method == "isBlockhashValid":
+            return {"value": self.hash_valid}
         if method == "getFeeForMessage":
             return {"value": self.fee}
         if method == "simulateTransaction":
@@ -84,10 +87,14 @@ class LocalRpc:
             if self.timeout_after_send:
                 raise TimeoutError("connection dropped after submission")
             return str(
-                Transaction.from_bytes(base64.b64decode(self.wire)).signatures[0]
+                VersionedTransaction.from_bytes(base64.b64decode(self.wire)).signatures[
+                    0
+                ]
             )
         if method == "getTransaction":
-            message = Transaction.from_bytes(base64.b64decode(self.wire)).message
+            message = VersionedTransaction.from_bytes(
+                base64.b64decode(self.wire)
+            ).message
             transfer = next(
                 ins
                 for ins in message.instructions
@@ -111,6 +118,7 @@ class LocalRpc:
                 "blockTime": self.block_time,
                 "meta": {
                     "err": None,
+                    "fee": self.fee,
                     "preTokenBalances": [
                         balance(source, 10000, str(message.account_keys[payer])),
                         balance(destination, 0, None),
