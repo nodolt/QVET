@@ -115,10 +115,8 @@ class WorldGraphStore:
                     and expected_parent_version != current.version
                 ):
                     raise ValueError("expected parent version is stale")
-                if candidate.observation_to_ns <= current.observation_to_ns:
-                    raise ValueError(
-                        "new tile observations must advance the tile window"
-                    )
+                # Versions follow admission order. A delayed capture can still
+                # advance individual features behind the tile's high watermark.
                 published = _merge_tiles(current, candidate)
 
             cursor = self._connection.execute(
@@ -532,6 +530,7 @@ def _merge_tiles(current: WorldTileV1, candidate: WorldTileV1) -> WorldTileV1:
     chunks = tuple(
         sorted(set(current.input_chunk_ids) | set(candidate.input_chunk_ids))
     )
+    newest = max((current, candidate), key=lambda tile: tile.observation_to_ns)
     return WorldTileV1(
         tile_id=current.tile_id,
         version=current.version + 1,
@@ -543,7 +542,7 @@ def _merge_tiles(current: WorldTileV1, candidate: WorldTileV1) -> WorldTileV1:
         observation_to_ns=max(current.observation_to_ns, candidate.observation_to_ns),
         coordinate_frame=current.coordinate_frame,
         features=tuple(merged_features),
-        freshness_score=candidate.freshness_score,
+        freshness_score=newest.freshness_score,
         latest_useful_observation_ns=_maximum_optional_timestamp(
             current.latest_useful_observation_ns,
             candidate.latest_useful_observation_ns,
@@ -555,7 +554,7 @@ def _merge_tiles(current: WorldTileV1, candidate: WorldTileV1) -> WorldTileV1:
             candidate.source_count,
         ),
         source_count=len(sessions),
-        pipeline_version=candidate.pipeline_version,
+        pipeline_version=newest.pipeline_version,
         input_session_ids=sessions,
         input_chunk_ids=chunks,
     )
@@ -570,11 +569,17 @@ def _merge_feature(
     ):
         raise ValueError("stable feature identity conflicts with feature semantics")
     total_observations = existing.observation_count + incoming.observation_count
+    if existing.last_seen_ns == incoming.last_seen_ns and (
+        existing.geometry_xyz_m != incoming.geometry_xyz_m
+        or existing.status != incoming.status
+    ):
+        raise ValueError("conflicting landmark states at the same observation time")
+    newest = max((existing, incoming), key=lambda feature: feature.last_seen_ns)
     return WorldFeatureV1(
         feature_id=existing.feature_id,
         feature_type=existing.feature_type,
         coordinate_frame=existing.coordinate_frame,
-        geometry_xyz_m=incoming.geometry_xyz_m,
+        geometry_xyz_m=newest.geometry_xyz_m,
         first_seen_ns=min(existing.first_seen_ns, incoming.first_seen_ns),
         last_seen_ns=max(existing.last_seen_ns, incoming.last_seen_ns),
         observation_count=total_observations,
@@ -584,7 +589,7 @@ def _merge_feature(
             incoming.confidence,
             incoming.observation_count,
         ),
-        status=incoming.status,
+        status=newest.status,
         source_session_ids=tuple(
             sorted(set(existing.source_session_ids) | set(incoming.source_session_ids))
         ),

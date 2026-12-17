@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from typing import Annotated, Literal
 
 import h3  # type: ignore[import-untyped]
@@ -11,6 +12,12 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from qvet_autonomy.contracts._base import deterministic_id, serialize_value
 from qvet_autonomy.contracts.mission import MappingMissionV1
+from qvet_autonomy.world.verification_selection import (
+    Choice,
+    Selection,
+    bounded_selection,
+    by_ratio,
+)
 
 Digest = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
 Identifier = Annotated[str, Field(min_length=1, max_length=128)]
@@ -151,6 +158,34 @@ def evaluate_change(
     surveys: Sequence[Mapping[str, object] | SurveyEvidence],
     prior: ChangeReport | None = None,
 ) -> ChangeReport:
+    """Standalone packets contain only new observations after a prior decision."""
+    return _evaluate_window(
+        release_id=release_id,
+        versions=versions,
+        artifacts=artifacts,
+        cells=cells,
+        as_of_ns=as_of_ns,
+        max_age_ns=max_age_ns,
+        source=source,
+        surveys=surveys,
+        prior=prior,
+        cumulative=False,
+    )
+
+
+def _evaluate_window(
+    *,
+    release_id: str,
+    versions: tuple[int, int],
+    artifacts: tuple[str, str],
+    cells: Sequence[str],
+    as_of_ns: int,
+    max_age_ns: int,
+    source: EvidenceSource,
+    surveys: Sequence[Mapping[str, object] | SurveyEvidence],
+    prior: ChangeReport | None,
+    cumulative: bool,
+) -> ChangeReport:
     if (
         not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", release_id)
         or len(versions) != 2
@@ -193,9 +228,17 @@ def evaluate_change(
             if isinstance(raw, SurveyEvidence)
             else SurveyEvidence.model_validate(raw)
         )
-        if row.cell not in grouped or row.digest in seen or row.digest in prior_digests:
+        if (
+            row.cell not in grouped
+            or row.digest in seen
+            or (not cumulative and row.digest in prior_digests)
+        ):
             raise ValueError("survey must be unique, new and within the selected cells")
-        if prior is not None and row.observed_at_ns <= prior.as_of_ns:
+        if (
+            not cumulative
+            and prior is not None
+            and row.observed_at_ns <= prior.as_of_ns
+        ):
             raise ValueError(
                 "corrections require observations after the previous decision"
             )
@@ -275,6 +318,45 @@ def plan_verification(
     Estimate tuple: atomic collection cost, probability in basis points, ready timestamp.
     Returns unregistered DRAFT terms. The existing funding and eligibility gates still apply.
     """
+    eligible = _eligible(report, estimates, available_atomic, now_ns, deadline_ns)
+    return _drafts(
+        report, campaign_id, by_ratio(eligible, available_atomic), now_ns, deadline_ns
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class VerificationComparison:
+    incumbent: tuple[MappingMissionV1, ...]
+    candidate: tuple[MappingMissionV1, ...]
+    eligible_count: int
+    search: Selection
+
+
+def compare_verification(
+    report: ChangeReport, terms: VerificationTerms
+) -> VerificationComparison:
+    """Compare two draft sets at the same report time, with no funding effects."""
+    now = report.as_of_ns
+    eligible = _eligible(
+        report, terms.estimates, terms.available_atomic, now, terms.deadline_ns
+    )
+    incumbent = by_ratio(eligible, terms.available_atomic)
+    search = bounded_selection(eligible, terms.available_atomic, incumbent)
+    return VerificationComparison(
+        _drafts(report, terms.campaign_id, incumbent, now, terms.deadline_ns),
+        _drafts(report, terms.campaign_id, search.cells, now, terms.deadline_ns),
+        len(eligible),
+        search,
+    )
+
+
+def _eligible(
+    report: ChangeReport,
+    estimates: Mapping[str, tuple[int, int, int]],
+    available_atomic: int,
+    now_ns: int,
+    deadline_ns: int,
+) -> tuple[Choice, ...]:
     if (
         any(type(value) is not int for value in (available_atomic, now_ns, deadline_ns))
         or not 0 <= available_atomic <= 10**12
@@ -282,7 +364,7 @@ def plan_verification(
     ):
         raise ValueError("invalid verification budget or deadline")
     by_cell = {event.cell: event for event in report.events}
-    choices: list[tuple[int, int, str]] = []
+    choices: list[Choice] = []
     for cell, (cost, resolution_bps, ready_ns) in estimates.items():
         if (
             cell not in by_cell
@@ -297,12 +379,27 @@ def plan_verification(
             and ready_ns < deadline_ns
             and resolution_bps
         ):
-            choices.append((-(resolution_bps * 10**12 // cost), cost, cell))
+            choices.append(Choice(cell, cost, resolution_bps))
+    # Preserve the original integer priority and tie order for existing consumers.
+    return tuple(
+        sorted(
+            choices,
+            key=lambda c: (-(c.resolution_bps * 10**12 // c.cost), c.cost, c.cell),
+        )
+    )
+
+
+def _drafts(
+    report: ChangeReport,
+    campaign_id: str,
+    selected: tuple[Choice, ...],
+    now_ns: int,
+    deadline_ns: int,
+) -> tuple[MappingMissionV1, ...]:
+    by_cell = {event.cell: event for event in report.events}
     drafts: list[MappingMissionV1] = []
-    for _, cost, cell in sorted(choices):
-        if cost > available_atomic:
-            continue
-        available_atomic -= cost
+    for item in selected:
+        cell, cost = item.cell, item.cost
         drafts.append(
             MappingMissionV1(
                 mission_id=deterministic_id(

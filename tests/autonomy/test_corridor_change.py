@@ -1,10 +1,16 @@
 from __future__ import annotations
 
 import unittest
+from itertools import combinations
 from typing import Literal, TypedDict
+from unittest.mock import patch
+
+import h3  # type: ignore[import-untyped]
 
 from qvet_autonomy.world.corridor_change import (
     ChangeReport,
+    VerificationTerms,
+    compare_verification,
     evaluate_change,
     plan_verification,
 )
@@ -56,6 +62,109 @@ def survey(index: int, shift: int | None, **overrides: object) -> dict[str, obje
 
 
 class CorridorChangeTests(unittest.TestCase):
+    def test_shadow_selection_matches_exhaustive_spend_and_yield(self) -> None:
+        data = inputs(survey(1, 100), survey(2, 105))
+        resolved = data["cells"][0]
+        a, b, c, d, late, zero = sorted(set(h3.grid_disk(resolved, 1)) - {resolved})
+        data["cells"] = [resolved, a, b, c, d, late, zero]
+        report = evaluate_change(**data)
+        estimates = {
+            a: (6000, 9000, 2000),
+            b: (5000, 7000, 2000),
+            c: (5000, 7000, 2000),
+            d: (4500, 7000, 2999),
+            resolved: (1, 10000, 1000),
+            late: (1, 10000, 3000),
+            zero: (1, 0, 1000),
+        }
+        subsets = [
+            (sum(estimates[k][1] for k in group), -sum(estimates[k][0] for k in group))
+            for size in range(5)
+            for group in combinations((a, b, c, d), size)
+        ]
+        for budget in (0, 4499, 5000, 6000, 9500, 10000, 15500, 10**12):
+            terms = VerificationTerms(
+                campaign_id="buyer",
+                estimates=estimates,
+                available_atomic=budget,
+                deadline_ns=3000,
+            )
+            result = compare_verification(report, terms)
+            self.assertEqual(
+                result,
+                compare_verification(
+                    report,
+                    terms.model_copy(
+                        update={"estimates": dict(reversed(estimates.items()))}
+                    ),
+                ),
+            )
+            self.assertEqual(result.eligible_count, 4)
+            self.assertFalse(result.search.cap_hit)
+            self.assertEqual(
+                result.incumbent,
+                plan_verification(
+                    report,
+                    "buyer",
+                    estimates,
+                    available_atomic=budget,
+                    now_ns=1000,
+                    deadline_ns=3000,
+                ),
+            )
+            cells = [m.target_h3_cells[0] for m in result.candidate]
+            self.assertEqual(len(cells), len(set(cells)))
+            self.assertTrue(
+                all(
+                    m.status == "DRAFT" and m.campaign_id == "buyer"
+                    for m in result.candidate
+                )
+            )
+            best = max(row for row in subsets if -row[1] <= budget)
+            self.assertEqual(
+                (
+                    sum(estimates[k][1] for k in cells),
+                    -sum(m.budget_atomic for m in result.candidate),
+                ),
+                best,
+            )
+            self.assertEqual(result.search.upper_bound_bps, best[0])
+            if budget == 10000:
+                self.assertEqual(cells, [d, b])
+
+    def test_capped_selection_keeps_best_single_and_valid_fractional_bound(
+        self,
+    ) -> None:
+        report = evaluate_change(**inputs())
+        a, b = (event.cell for event in report.events)
+        terms = VerificationTerms(
+            campaign_id="buyer",
+            available_atomic=10**12,
+            deadline_ns=3000,
+            estimates={a: (1, 1, 2000), b: (10**12, 9999, 2000)},
+        )
+        with patch("qvet_autonomy.world.verification_selection.MAX_EXPANSIONS", 1):
+            result = compare_verification(report, terms)
+        self.assertTrue(result.search.cap_hit)
+        self.assertEqual(result.incumbent[0].target_h3_cells, (a,))
+        self.assertEqual(result.candidate[0].target_h3_cells, (b,))
+        self.assertEqual(result.search.upper_bound_bps, 9999)
+
+        # Both legacy priorities truncate to 3. Using that order for the
+        # fractional relaxation would put the bound below the feasible 3 bps.
+        terms = VerificationTerms(
+            campaign_id="buyer",
+            available_atomic=800_000_000_000,
+            deadline_ns=3000,
+            estimates={a: (600_000_000_000, 2, 2000), b: (800_000_000_000, 3, 2000)},
+        )
+        with patch("qvet_autonomy.world.verification_selection.MAX_EXPANSIONS", 1):
+            result = compare_verification(report, terms)
+        self.assertTrue(result.search.cap_hit)
+        self.assertEqual(result.incumbent[0].target_h3_cells, (a,))
+        self.assertEqual(result.candidate[0].target_h3_cells, (b,))
+        self.assertEqual(result.search.upper_bound_bps, 3)
+
     def test_repeated_displacement_and_absence_are_different(self) -> None:
         options = inputs(survey(1, 100), survey(2, 105))
         result = evaluate_change(**options)

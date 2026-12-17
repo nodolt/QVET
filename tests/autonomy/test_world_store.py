@@ -124,6 +124,52 @@ class WorldGraphStoreTests(unittest.TestCase):
             self.assertEqual(feature.source_session_ids, ("session-a", "session-b"))
             self.assertEqual(feature.source_chunk_ids, ("chunk-a", "chunk-b"))
 
+    def test_delayed_capture_preserves_newer_geometry_and_history(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "world.sqlite3"
+            fresh = _tile(session="recent", chunk="fresh", produced_at_ns=400)
+            late = _tile(session="earlier", chunk="late", produced_at_ns=200)
+            late = replace(
+                late,
+                freshness_score=0.1,
+                features=(
+                    replace(
+                        late.features[0],
+                        geometry_xyz_m=((9.0, 0.0, 1.0),),
+                        status="CANDIDATE",
+                    ),
+                ),
+            )
+            with WorldGraphStore(path) as store:
+                original = store.publish(fresh).tile.to_json()
+                merged = store.publish(late, expected_parent_version=1).tile
+            with WorldGraphStore(path) as store:
+                self.assertEqual(store.version(fresh.tile_id, 1).to_json(), original)
+                self.assertTrue(store.publish(late).replayed)
+                self.assertEqual(
+                    store.first_session_version(fresh.tile_id, "earlier"), merged
+                )
+                conflict = _tile(session="conflict", chunk="other", produced_at_ns=400)
+                with self.assertRaisesRegex(ValueError, "conflicting landmark"):
+                    store.publish(
+                        replace(
+                            conflict,
+                            features=(
+                                replace(
+                                    conflict.features[0],
+                                    geometry_xyz_m=((0.0, 0.0, 0.0),),
+                                ),
+                            ),
+                        )
+                    )
+                self.assertEqual(store.latest(fresh.tile_id), merged)
+            feature = merged.features[0]
+            self.assertEqual((feature.first_seen_ns, feature.last_seen_ns), (100, 400))
+            self.assertEqual(feature.geometry_xyz_m, fresh.features[0].geometry_xyz_m)
+            self.assertEqual(feature.status, fresh.features[0].status)
+            self.assertEqual(merged.freshness_score, fresh.freshness_score)
+            self.assertEqual(merged.latest_useful_observation_ns, 400)
+
     def test_duplicate_source_replays_without_creating_a_version(self) -> None:
         with (
             tempfile.TemporaryDirectory() as directory,
