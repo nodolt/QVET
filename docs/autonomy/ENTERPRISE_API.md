@@ -91,6 +91,10 @@ TLS, network access control, and multi-instance rate limiting belong at the depl
 
 The upload boundary accepts out-of-order chunks, rejects overlapping sequence ranges, verifies SHA-256 and declared size, and replays identical retries. Completion requires the declared chunk count and contiguous sequence ranges.
 
+Chunk PUT requests accept `Content-Type: application/json` with no content coding, `identity`, or a single `gzip` member. Send session creation and completion as plain JSON. The API limits both the HTTP body and expanded JSON to 8 MiB. The 4 MiB limit on the binary payload still applies. The server authenticates the writer before decompression and validates the same chunk commitment across encodings.
+
+Unsupported or stacked chunk codings return HTTP 415 with `Accept-Encoding: gzip, identity`. A media type rejection omits this header. Invalid, truncated, concatenated or trailing gzip data returns HTTP 400. Exceeding either request size limit returns HTTP 413.
+
 ## Capture processing
 
 Run the API and worker as separate processes on the same host with the same state paths. Completion moves a session from `OPEN` to `READY`. A worker claims a three-minute lease and moves it to `PROCESSING`. Publication moves it to `PUBLISHED`. An invalid capture moves to `FAILED` and exposes a stable `processing_error` on the capture status endpoint. Temporary storage failures return the session to the queue with backoff. Expired leases are reclaimable for up to three attempts. Add `--once` to process at most one eligible session and exit.
@@ -197,6 +201,16 @@ authoritative for those actions. Suitable independently labeled field data,
 buyer tolerances and evidence-producer admission are required before promoting
 this offline workflow.
 
+With `offline`, `--local-releases` and `--verification-terms`, add
+`--shadow-selection` to compare the original `draft_missions` with a separate
+`shadow_selection.draft_missions` list. Choose at most one list. Each alternative
+uses the full budget ceiling independently. The comparison sums the supplied
+resolution probabilities for distinct eligible cells (10,000 basis points per
+expected resolution). It prefers lower planned spend on equal totals. Only
+cells ready strictly before the deadline qualify. If `cap_hit` is true, use
+`upper_bound_bps` to bound the remaining improvement. Planned spend and
+expected counts establish neither payments nor measured outcomes.
+
 ## Pinned corridor releases
 
 An operator publishes a release from one to 32 exact WorldGraph tile versions. The owner needs an entitlement to every tile. The release stores a canonical manifest and its GeoJSON artifact in the enterprise database. Repeating the same publication returns the original version. Changing inputs, terms, or content requires a higher version under the same owner.
@@ -230,11 +244,21 @@ Run `python -m qvet_autonomy.api reconcile-corridor-purchases --limit 10` with t
 
 For `REVIEW`, retain the purchase and pinned signature, compare the transaction and token balances using an independent RPC read on the same genesis, and resolve the original intent before any new debit. The authenticated buyer still polls the original URL against the same signature. Restore missing or corrupt saved artifacts from a trusted backup; do not delete the finalized entitlement to retry delivery.
 
-The route uses [x402 V2 Exact SVM](https://github.com/x402-foundation/x402/blob/main/specs/schemes/exact/scheme_exact_svm.md) headers and memo terms. The upstream Python x402 2.30.0 client rejected the isolated genesis identifier. QVET's buyer-paid and sponsored local transactions are not claims of upstream facilitator or public-chain compatibility.
+The route uses [x402 V2 Exact SVM](https://github.com/x402-foundation/x402/blob/main/specs/schemes/exact/scheme_exact_svm.md) headers and memo terms. The legacy buyer and sponsor profiles remain the defaults.
 
 For the local hosted-signer test, the service injects a distinct `FeeSponsor` into `LocalCheckout` and the authenticated buyer requests `"sponsored": true` alongside its public `payer` address. The offer pins the buyer, fee payer, recent blockhash and last valid height. The buyer signs the exact legacy message with the sponsor in the fee-payer slot and leaves the sponsor signature empty. The message contains only the checked transfer and the offer memo. The service validates both, checks the fee, and atomically records the exact signed wire transaction, block height and reserved lamports in the existing purchase database before relay.
 
 The fee budget is cumulative for that local genesis, sponsor and database. Do not treat it as a distributed or renewable spending allowance. A retry uses the stored signature and bytes while eligible; expiry stops relay without freeing the fee reservation or replacing the payment. A finalized execution error, conflicting evidence, or unsigned/unresolved attempt does not grant delivery. The reconciliation worker verifies finality and exact token deltas without a signer. Completed delivery reuses the original receipt; the receipt distinguishes the buyer from the actual fee payer.
+
+#### Independent local x402 buyer
+
+Run `pnpm test:marketplace:local --x402` with the [local validator prerequisites](RELEASE.md) and stable host Rust 1.95 or later. This opt-in test builds the locked `native/x402-buyer` binary separately from the API and Anchor programs. The harness uses a disposable six-decimal SPL mint and the actual local genesis. Keep port 8899 free. Use a new directory with `--evidence-dir` to retain the results.
+
+The publisher supplies per-version summaries for the requested bounds. The buyer pins the eligible version, SHA-256, price, merchant, test mint and fee payer before signing. It posts the existing purchase request and gives the approved challenge to the upstream r402 0.22.0 HTTP and SVM clients. The clients handle the 402 exchange, transaction construction and buyer signature. The [offline consumer](../../scripts/corridor_consumer.py) checks the delivered bytes against the manifest and checks point times in the requested bounds at delivery. Summary selection assumes publisher metadata. It establishes neither field accuracy nor a public listing service.
+
+Only the test harness sets `FeeSponsor.profile` to `exact-svm-v0`. It leaves `feePayer` and `memo` in the exact SVM requirement and stores the buyer, relay height cap and release commitment in `extensions.qvet.info`. The sponsor uses the saved policy. The client chooses its blockhash. The service checks that hash on the pinned validator and enforces the offer's separate relay height cap. It recompiles the entire version-0 message with a compute limit of at most 30,000 units, a price of at most one microlamport per unit, the checked transfer and the exact memo. Address lookups, extra instructions, altered account permissions and a populated sponsor signature fail validation.
+
+The sponsor simulates before signing and reserves at most 10,001 lamports in this test. Delivery requires the exact stored wire bytes, fee, finalized signature and both token deltas. The test interrupts the API after relay. Two readers poll the original URL without signing middleware. A second restart checks redelivery with neither signing key. The buyer independently reads the finalized transaction and checks its signers, memo and token movements. A negative control substitutes the previous buyer's genuine transaction and slot for the same release. See [compatibility and remaining limits](RESEARCH_REFERENCES.md#exact-svm-compatibility).
 
 ## Verification
 

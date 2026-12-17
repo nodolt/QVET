@@ -42,6 +42,7 @@
         "qvet_autonomy/perception/synchrony.py",
         "qvet_autonomy/localization/corridor.py",
         "qvet_autonomy/world/corridor_change.py",
+        "qvet_autonomy/world/verification_selection.py",
         "qvet_autonomy/api/corridors.py",
         "scripts/corridor_consumer.py"
       ],
@@ -131,7 +132,9 @@
       "sources": [
         "qvet_autonomy/world/store.py",
         "qvet_autonomy/world/tile_builder.py",
-        "qvet_autonomy/world/corridor_change.py"
+        "qvet_autonomy/world/corridor_change.py",
+        "qvet_autonomy/world/corridor_history.py",
+        "qvet_autonomy/world/verification_selection.py"
       ],
       "docs": [
         "docs/autonomy/INTELLIGENCE.md",
@@ -223,6 +226,10 @@
         "scripts/solana/test_marketplace_svm.py",
         "scripts/solana/test-marketplace-local.ts",
         "scripts/solana/test_corridor_checkout_local.py",
+        "scripts/solana/test_x402_local.py",
+        "scripts/corridor_buyer.py",
+        "native/x402-buyer/src/main.rs",
+        "native/x402-buyer/src/receipt.rs",
         "scripts/verify_capture_value.py"
       ],
       "docs": [
@@ -261,6 +268,11 @@
         {
           "id": "sponsored-retry",
           "rule": "The archived refresh price matches both token deltas. A retry retains the original sale signature and artifact digest.",
+          "profile": "settlement-recovery"
+        },
+        {
+          "id": "exact-svm-fulfillment",
+          "rule": "A version-0 sponsored purchase requires the reserved transaction, fee and both exact token deltas before delivery. Recovery never signs another transfer.",
           "profile": "settlement-recovery"
         },
         {

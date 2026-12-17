@@ -110,15 +110,37 @@ async function main(): Promise<void> {
       "evidence-dir": { type: "string" },
       "device-proof": { type: "boolean" },
       "useful-coverage": { type: "boolean" },
+      x402: { type: "boolean" },
     },
   });
   const deviceProof = values["device-proof"] === true;
   const usefulCoverage = values["useful-coverage"] === true;
+  const machineBuyer = values.x402 === true;
+  assert.ok(
+    !machineBuyer || !deviceProof,
+    "--x402 requires the two-release fixture",
+  );
   assert.ok(
     !usefulCoverage || deviceProof,
     "Useful coverage requires --device-proof",
   );
   const started = performance.now();
+  if (machineBuyer) {
+    const build = spawnSync(
+      "cargo",
+      [
+        "build",
+        "--locked",
+        "--manifest-path",
+        "native/x402-buyer/Cargo.toml",
+        "--target-dir",
+        "native/x402-buyer/target",
+      ],
+      { stdio: "inherit", windowsHide: true },
+    );
+    if (build.error) throw build.error;
+    assert.equal(build.status, 0, "Failed to build the isolated x402 buyer");
+  }
   const paths = resolveValidatorPaths();
   buildMarketplaceProgram(paths);
   if (deviceProof) buildMarketplaceProgram(paths, "qvet_device_registry");
@@ -161,6 +183,7 @@ async function main(): Promise<void> {
         upgradeAuthority,
         deviceProof,
         usefulCoverage,
+        machineBuyer,
       );
       const evidence = JSON.stringify(
         {
@@ -508,6 +531,7 @@ async function runMarketplaceFlow(
   upgradeAuthority: KeyPairSigner,
   deviceProof = false,
   usefulCoverage = false,
+  machineBuyer = false,
 ): Promise<Record<string, unknown>> {
   const rpc = createLocalRpc();
   const sponsor = await generateKeyPairSigner(false);
@@ -1198,8 +1222,21 @@ async function runMarketplaceFlow(
       campaignAccount.owner === QVET_MARKETPLACE_PROGRAM_ADDRESS,
   );
 
+  const machine = machineBuyer
+    ? await runMachinePurchase({
+        rpc,
+        stateDirectory,
+        genesis,
+        mint: mint.address,
+        mintAuthority: sponsor,
+        merchant: treasuryOwner.address,
+        destination: treasuryTokenAccount,
+        digest: requiredText(newSale, "artifact_sha256"),
+      })
+    : undefined;
   return {
     execution_mode: "local-validator",
+    ...(machine ? { x402: machine } : {}),
     source: "synthetic-mcap",
     settlement_compute_units: Number(legacyTx.meta.computeUnitsConsumed),
     settlement_wire_bytes: Buffer.from(legacyTx.transaction[0], "base64")
@@ -1270,6 +1307,117 @@ async function runMarketplaceFlow(
     sponsored_checkout_merchant_after_atomic: merchantAfter.toString(),
     sponsored_checkout_sponsor_before_lamports: sponsorBefore.toString(),
     sponsored_checkout_sponsor_after_lamports: sponsorAfter.toString(),
+  };
+}
+
+async function runMachinePurchase(input: {
+  rpc: LocalRpc;
+  stateDirectory: string;
+  genesis: string;
+  mint: Address;
+  mintAuthority: KeyPairSigner;
+  merchant: Address;
+  destination: Address;
+  digest: string;
+}): Promise<Record<string, unknown>> {
+  const {
+    rpc,
+    stateDirectory,
+    genesis,
+    mint,
+    mintAuthority,
+    merchant,
+    destination,
+  } = input;
+  const directory = path.join(stateDirectory, "machine");
+  mkdirSync(directory);
+  const keys = runPython("scripts.solana.test_corridor_checkout_local", [
+    "keys",
+    directory,
+    genesis,
+    mint,
+    merchant,
+    "local",
+    "--version",
+    "2",
+  ]);
+  const buyer = address(requiredText(keys, "buyer"));
+  const feePayer = address(requiredText(keys, "feePayer"));
+  const [source] = await findCampaignVaultPda({ campaign: buyer, mint });
+  await airdrop(rpc, feePayer, BigInt(1_000_000));
+  // Leave enough tokens for a duplicate charge to succeed if recovery regresses.
+  const funding = CORRIDOR_PRICE_ATOMIC * BigInt(2);
+  await sendInstructions(rpc, mintAuthority, [
+    createAssociatedTokenAccountInstruction({
+      payer: mintAuthority,
+      tokenAccount: source,
+      owner: buyer,
+      mint,
+    }),
+    mintToInstruction({
+      mint,
+      destination: source,
+      authority: mintAuthority,
+      amountAtomic: funding,
+    }),
+  ]);
+  const before = await tokenBalance(rpc, destination);
+  const fees = (
+    await rpc.getBalance(feePayer, { commitment: "confirmed" }).send()
+  ).value;
+  assert.equal(await tokenBalance(rpc, source), funding);
+  assert.equal((await rpc.getBalance(buyer).send()).value, BigInt(0));
+  const result = runPython("scripts.solana.test_x402_local", [
+    stateDirectory,
+    genesis,
+    mint,
+    merchant,
+  ]);
+  const signature = requiredText(result, "signature");
+  assertIsSignature(signature);
+  const tx = await rpc
+    .getTransaction(signature, {
+      commitment: "finalized",
+      encoding: "base64",
+      maxSupportedTransactionVersion: 0,
+    })
+    .send();
+  assert.ok(tx?.meta);
+  assert.equal(tx.meta.err, null);
+  assert.equal(tx.version, 0);
+  assert.equal(tx.slot.toString(), result.finalized_slot);
+  const wire = Buffer.from(tx.transaction[0], "base64");
+  assert.equal(
+    createHash("sha256").update(wire).digest("hex"),
+    result.wire_sha256,
+  );
+  assert.equal(result.artifact_sha256, input.digest);
+  const buyerAfter = await tokenBalance(rpc, source);
+  const merchantAfter = await tokenBalance(rpc, destination);
+  const debit = funding - buyerAfter;
+  const credit = merchantAfter - before;
+  const fee =
+    fees -
+    (await rpc.getBalance(feePayer, { commitment: "finalized" }).send()).value;
+  assert.equal(debit, CORRIDOR_PRICE_ATOMIC);
+  assert.equal(credit, debit);
+  assert.equal(fee, tx.meta.fee);
+  assert.equal(fee, BigInt(10_001));
+  assert.equal((await rpc.getBalance(buyer).send()).value, BigInt(0));
+  return {
+    ...result,
+    test_mint: mint,
+    genesis,
+    network: `solana:${genesis.slice(0, 32)}`,
+    buyer_before_atomic: funding.toString(),
+    buyer_after_atomic: buyerAfter.toString(),
+    buyer_debit_atomic: debit.toString(),
+    merchant_before_atomic: before.toString(),
+    merchant_after_atomic: merchantAfter.toString(),
+    merchant_credit_atomic: credit.toString(),
+    sponsor_fee_lamports: fee.toString(),
+    wire_bytes: wire.length,
+    compute_units: Number(tx.meta.computeUnitsConsumed),
   };
 }
 

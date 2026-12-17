@@ -40,6 +40,18 @@ Run `python -m scripts.verify_capture_value "$review/evidence"` to see the initi
 
 The signed manifest commits to the capture. The archive supplies the mission terms, cell quality and transaction records. Reproducing the arithmetic checks consistency with those inputs. Independent confirmation of the terms or transfers requires the original mission and finalized transaction evidence. Keep the signer key pinned separately when verifying a source outside your control.
 
+### Cost per fresh requested cell
+
+For a two-version review with sponsored checkout recovery, supply the full mission H3 set with repeated `--cell` arguments. The example uses the fixture's one requested cell, a hypothetical six-hour limit and the comparison time followed by a second evaluation six hours later. The purchase receipt does not establish delivery time.
+
+```powershell
+$comparison = Get-Content "$review/evidence/corridor-comparison.json" -Raw | ConvertFrom-Json
+$at = [long]$comparison.as_of_ns
+python -m scripts.corridor_review cost $review --source-sha $sha --cell 872c2aa82ffffff --max-age-seconds 21600 --as-of-ns $at --as-of-ns ($at + 21600000000000)
+```
+
+Each cell counts once if a delivered point falls inside it and its last observation meets the inclusive cutoff and a paid capture window for that tile version. Tile lineage links sessions and chunks. It does not identify an individual return or measure physical accuracy. The numerator includes both finalized local rewards, including treasury fees. A later evaluation leaves that spend unchanged. Zero qualifying cells give an undefined unit cost. The v2 buyer payment and transaction fee remain separate.
+
 ## Reproduce
 
 Use Python 3.12, Node 22, pnpm 11.17.0, Anchor 1.2.0 for IDL generation, and Agave 3.1.10 with its preinstalled SBF platform tools. Native Linux uses its installed Cargo and Agave tools. Windows uses WSL for the validator and the host virtual environment for Python. Set `QVET_PYTHON` if the interpreter is not in `.venv`; set `QVET_WSL_TOOL_PATH` only for a nonstandard WSL tool installation. Reserve loopback port 8899.

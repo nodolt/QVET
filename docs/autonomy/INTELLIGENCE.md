@@ -12,6 +12,20 @@ QVET publishes authenticated capture health after the capture worker validates a
 
 The spool writes signed upload requests to a local SQLite database, verifies checksums, and commits its cursor only after an acknowledgment for the intended session. Retry after timeouts or transport errors from the same queue. An invalid acknowledgment or rejected credential leaves the queue intact. An operator must resolve the rejected head before sending newer entries. Run one uploader per spool. The byte cap measures encoded requests and does not include SQLite pages, journals or free-space overhead. Put the spool on a local disk with headroom and restricted access. Capacity refusals increment counters; I/O failures surface as errors. Verify your host SQLite against the [SQLite WAL recommendations](https://sqlite.org/wal.html) before a pilot.
 
+For a constrained uplink, use `upload-one ORIGIN --encoding gzip` after confirming server support. The default remains `identity`. Compression applies only to chunk PUTs that shrink. The spool retains the original JSON and counts those bytes against its disk budget. A coding rejection (HTTP 415 with an empty or identity-only `Accept-Encoding` header) retries the original bytes once and selects identity for the remaining upload. Other errors preserve the cursor. See [capture ingestion](ENTERPRISE_API.md) for limits.
+
+## Delayed corridor evidence
+
+WorldGraph versions follow admission order. A late capture adds lineage to a new immutable version. For a shared feature ID, the latest observation supplies geometry and status. Different geometry or status at the same observation time stops publication. A late capture that advances one feature need not advance the whole tile's observation window.
+
+Use `scripts.corridor_consumer offline` with the release ID, last delivery version, bounding box, `--local-releases`, `--survey-history` and `--history-sha256`. Keep the trusted history digest separately. The [history model](../../qvet_autonomy/world/corridor_history.py) pins a baseline and up to 32 successive deliveries by manifest SHA-256. Each manifest pins its artifact. Request one baseline GeoJSON point ID per H3 cell. Supply the source, maximum age in nanoseconds and a decision time for each delivery. Selecting an earlier version stops the replay there.
+
+Each upload identifies a new session on the target tile, the receiver's timestamp and a survey observation. The buyer sees it through the published release. Freshness runs from observation time. The trusted survey supplies the association to the baseline landmark and the independence claims. A matching session pin alone establishes neither physical identity nor measurement accuracy. Historical views retain the original evidence and reasons. A contrary supported decision links the previous event. Conflicts within the same freshness window remain unresolved.
+
+One delivery optionally supplies verification terms. Only later uploads within the draft's target and observation window qualify as directed responses via `mission_id`. The replay compares the same buyer clock with and without directed evidence, keeping background uploads in both. Credit a new resolution only before the deadline. This comparison measures the contribution of the supplied observations. It does not establish what a different dispatch policy would have collected. All missions remain drafts.
+
+Run `python -m unittest tests.autonomy.test_corridor_history` for a synthetic example through SQLite publication, pinned releases and the buyer comparison.
+
 ## Evaluation and promotion
 
 `python -m scripts.evaluate_collection` compares FIFO with advisory ranking on 32 held-out synthetic scenarios (seeds 100 through 131). Both policies use a 54,000-byte cap per 15-minute window and a 120,000-atomic-unit scenario cap. The replay separates predicted and observed quality and delays candidate availability. It counts observations six hours old or older as stale. Time to first refresh is the median of scenario medians, excluding cells that never refreshed. These are policy tests, not measurements of radio traffic, hardware accuracy, fleet scale or USDC execution.
