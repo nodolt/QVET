@@ -12,10 +12,64 @@ from zipfile import ZipFile
 
 from qvet_autonomy.contracts._base import JsonValue
 from scripts import autonomy_release, corridor_review
+from scripts.corridor_consumer import PinnedRelease
 from scripts.verify_capture_value import verify_protected_sale, verify_sponsored_sale
 
 
 class CorridorReviewTests(unittest.TestCase):
+    def test_distinct_paid_cells_at_inclusive_cutoff_and_after_expiry(self) -> None:
+        cell = "872c2aa82ffffff"
+        point = {
+            "type": "Feature",
+            "geometry": {"type": "Point", "coordinates": [44.82704, 41.71537, 480.5]},
+            "properties": {
+                "tile_id": "tile",
+                "tile_version": 3,
+                "confidence": 1,
+                "last_seen_ns": "100",
+            },
+        }
+        artifact = json.dumps(
+            {"type": "FeatureCollection", "features": [point, point]}
+        ).encode()
+        manifest = {
+            "schema": "qvet.corridor_release/1",
+            "release_id": "road",
+            "version": 2,
+            "crs": "OGC:CRS84h",
+            "content": "static_radar_landmarks",
+            "artifact_format": "application/geo+json",
+            "artifact_bytes": len(artifact),
+            "artifact_sha256": hashlib.sha256(artifact).hexdigest(),
+            "feature_count": 2,
+        }
+        release = PinnedRelease(2, manifest, artifact)
+        support = {("tile", 3, cell): [(10, 20), (90, 100)]}
+        fresh = corridor_review._qualifying_cells(release, "road", support, 7, 110, 10)
+        self.assertEqual(fresh, {cell})
+        line = corridor_review._coverage_line({cell}, fresh, 7)
+        self.assertIn("v2 coverage 1/1", line)
+        self.assertTrue(line.endswith("(atomic) 7"))
+        for instant, windows in (
+            (111, support),
+            (110, {("tile", 3, cell): [(10, 20)]}),
+            (110, {("tile", 2, cell): [(90, 100)]}),
+            (110, {("tile", 3, "872c2aa83ffffff"): [(90, 100)]}),
+        ):
+            with self.subTest(instant=instant, windows=windows):
+                unmet = corridor_review._qualifying_cells(
+                    release, "road", windows, 7, instant, 10
+                )
+                self.assertEqual(unmet, set())
+                line = corridor_review._coverage_line({cell}, unmet, 7)
+                self.assertIn("v2 coverage 0/1", line)
+                self.assertIn(f"Unmet {cell}", line)
+                self.assertTrue(line.endswith("undefined"))
+        with self.assertRaisesRegex(ValueError, "pinned corridor"):
+            corridor_review._qualifying_cells(
+                PinnedRelease(2, manifest, artifact + b" "), "road", support, 7, 110, 10
+            )
+
     def test_protected_sale_matches_one_release(self) -> None:
         from solders.signature import Signature
 

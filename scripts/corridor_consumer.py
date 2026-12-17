@@ -7,7 +7,7 @@ import hashlib
 import json
 import os
 import re
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass
 from decimal import Decimal
 from pathlib import Path
@@ -104,7 +104,10 @@ def inspect_landmarks(
     as_of_ns: int | None = None,
     max_age_ns: int | None = None,
     minimum_confidence_bps: int = 0,
+    on_fresh_point: Callable[[float, float, dict[str, object]], None] | None = None,
+    on_point: Callable[[float, float, dict[str, object]], None] | None = None,
 ) -> CorridorFreshness:
+    """Visit qualifying points in GeoJSON longitude, latitude order after validation."""
     if (
         (as_of_ns is None) != (max_age_ns is None)
         or (
@@ -177,6 +180,8 @@ def inspect_landmarks(
         if not south <= latitude <= north or not longitude_matches:
             continue
         count += 1
+        if on_point is not None:
+            on_point(longitude, latitude, data)
         if as_of_ns is None or max_age_ns is None:
             continue
         properties = _object(data.get("properties"))
@@ -197,6 +202,8 @@ def inspect_landmarks(
         oldest = seen_ns if oldest is None else min(seen_ns, oldest)
         if as_of_ns - seen_ns <= max_age_ns:
             fresh += 1
+            if on_fresh_point is not None:
+                on_fresh_point(longitude, latitude, properties)
         else:
             stale += 1
     return CorridorFreshness(count, fresh, stale, below, oldest)
@@ -384,6 +391,128 @@ def reflector_summary(
     }
 
 
+def survey_history(
+    raw: bytes,
+    trusted_sha256: str,
+    release_id: str,
+    version: int,
+    bounds: Sequence[float],
+    fetch: Callable[[int, str], bytes],
+) -> dict[str, object]:
+    import h3
+
+    from qvet_autonomy.world.corridor_history import (
+        ReleaseFacts,
+        ReleasePin,
+        SurveyHistory,
+        replay_history,
+    )
+
+    if hashlib.sha256(raw).hexdigest() != trusted_sha256:
+        raise ValueError("survey history digest mismatch")
+    history = SurveyHistory.model_validate_json(raw)
+    if history.release_id != release_id:
+        raise ValueError("unexpected survey history release")
+
+    def load(pin: ReleasePin) -> ReleaseFacts:
+        manifest = fetch(pin.version, "")
+        if hashlib.sha256(manifest).hexdigest() != pin.manifest_sha256:
+            raise ValueError("survey history manifest digest mismatch")
+        details = _object(json.loads(manifest))
+        if (
+            details.get("source") != history.source
+            or details.get("content") != "static_radar_landmarks"
+        ):
+            raise ValueError("expected matching static landmark releases")
+        artifact = fetch(pin.version, "/artifact")
+
+        def timestamp(key: str) -> int:
+            value = details.get(key)
+            if (
+                not isinstance(value, str)
+                or not re.fullmatch(r"0|[1-9][0-9]{0,18}", value)
+                or int(value) >= 2**63
+            ):
+                raise ValueError("invalid release timestamp")
+            return int(value)
+
+        start, end, published = map(
+            timestamp, ("observation_from_ns", "observation_to_ns", "published_at_ns")
+        )
+        if not start <= end <= published:
+            raise ValueError("invalid survey release window")
+        tiles = details.get("tiles")
+        if not isinstance(tiles, list):
+            raise TypeError("missing tile pins")
+        sessions: dict[str, frozenset[str]] = {}
+        versions: dict[str, int] = {}
+        for raw_tile in tiles:
+            tile = _object(raw_tile)
+            tile_id, inputs = tile.get("tile_id"), tile.get("input_session_ids")
+            tile_version = tile.get("version")
+            if (
+                not isinstance(tile_id, str)
+                or tile_id in sessions
+                or type(tile_version) is not int
+                or tile_version <= 0
+                or not isinstance(inputs, list)
+                or not inputs
+                or not all(isinstance(item, str) for item in inputs)
+            ):
+                raise ValueError("invalid tile lineage")
+            sessions[tile_id] = frozenset(inputs)
+            versions[tile_id] = tile_version
+        targets: dict[str, str] = {}
+        cells = {point: cell for cell, point in history.landmarks.items()}
+
+        def anchor(lon: float, lat: float, point: dict[str, object]) -> None:
+            name = point.get("id")
+            if not isinstance(name, str) or name not in cells:
+                return
+            cell = cells[name]
+            properties = _object(point.get("properties"))
+            tile_id = properties.get("tile_id")
+            if (
+                cell in targets
+                or not isinstance(tile_id, str)
+                or tile_id not in sessions
+                or properties.get("tile_version") != versions[tile_id]
+                or not h3.is_valid_cell(cell)
+                or h3.latlng_to_cell(lat, lon, h3.get_resolution(cell)) != cell
+            ):
+                raise ValueError(
+                    "baseline landmark does not match requested cell or tile"
+                )
+            targets[cell] = tile_id
+
+        inspect_landmarks(
+            details,
+            artifact,
+            release_id,
+            pin.version,
+            bounds,
+            as_of_ns=published,
+            max_age_ns=history.max_age_ns,
+            on_point=anchor if pin == history.baseline else None,
+        )
+        if pin == history.baseline and targets.keys() != history.landmarks.keys():
+            raise ValueError("missing baseline landmark within requested bounds")
+        return ReleaseFacts(
+            hashlib.sha256(artifact).hexdigest(),
+            published,
+            start,
+            end,
+            sessions,
+            targets,
+        )
+
+    return {
+        "landmarks": history.landmarks,
+        "baseline_manifest_sha256": history.baseline.manifest_sha256,
+        "deliveries": replay_history(history, version, load),
+    }
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("origin")
@@ -393,6 +522,12 @@ def main() -> None:
     parser.add_argument("--as-of-ns", type=int)
     parser.add_argument("--max-age-seconds", type=int)
     parser.add_argument("--min-confidence-bps", type=int, default=0)
+    parser.add_argument(
+        "--survey-history", type=Path, help="offline delayed survey and revisit history"
+    )
+    parser.add_argument(
+        "--history-sha256", help="trusted SHA-256 of the survey history"
+    )
     parser.add_argument("--compare-version", type=int, help="earlier pinned version")
     parser.add_argument(
         "--reflector-proof", type=Path, help="local two-mount survey directory"
@@ -414,6 +549,11 @@ def main() -> None:
         type=Path,
         help="emit advisory resurvey drafts using supplied terms",
     )
+    parser.add_argument(
+        "--shadow-selection",
+        action="store_true",
+        help="compare bounded expected yield with the original offline drafts",
+    )
     parser.add_argument("--ray-proof", type=Path, help="local shadow ray proof JSON")
     parser.add_argument(
         "--ray-proof-sha256", help="trusted digest of the local shadow proof"
@@ -433,6 +573,21 @@ def main() -> None:
     )
     args = parser.parse_args()
     origin = urlsplit(args.origin)
+    if bool(args.survey_history) != bool(args.history_sha256) or (
+        args.survey_history
+        and (
+            not args.local_releases
+            or args.compare_version is not None
+            or args.as_of_ns is not None
+            or args.max_age_seconds is not None
+            or args.min_confidence_bps
+            or args.reflector_proof
+            or args.survey_packet
+        )
+    ):
+        parser.error(
+            "survey history requires offline releases, a trusted digest and its own decision times"
+        )
     if bool(args.reflector_proof) != bool(args.reflector_proof_sha256) or (
         args.reflector_proof
         and (
@@ -448,6 +603,8 @@ def main() -> None:
         )
     if args.local_releases and args.origin != "offline":
         parser.error("local releases require origin 'offline'")
+    if args.shadow_selection and not (args.local_releases and args.verification_terms):
+        parser.error("shadow selection requires local releases and verification terms")
     if (
         not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", args.release_id)
         or not 1 <= args.version < 2**31
@@ -515,6 +672,21 @@ def main() -> None:
             raise ValueError("corridor response exceeds its size limit")
         return payload
 
+    if args.survey_history:
+        print(
+            json.dumps(
+                survey_history(
+                    evidence_bytes(args.survey_history),
+                    args.history_sha256,
+                    args.release_id,
+                    args.version,
+                    args.bbox,
+                    fetch,
+                ),
+                sort_keys=True,
+            )
+        )
+        return
     current = PinnedRelease(
         args.version,
         json.loads(fetch(args.version, "")),
@@ -601,6 +773,7 @@ def main() -> None:
                 ChangeReport,
                 SurveyPacket,
                 VerificationTerms,
+                compare_verification,
                 evaluate_change,
                 plan_verification,
             )
@@ -661,14 +834,45 @@ def main() -> None:
                 terms = VerificationTerms.model_validate_json(
                     evidence_bytes(args.verification_terms)
                 )
-                drafts = plan_verification(
-                    report,
-                    terms.campaign_id,
-                    terms.estimates,
-                    available_atomic=terms.available_atomic,
-                    now_ns=report.as_of_ns,
-                    deadline_ns=terms.deadline_ns,
-                )
+                if args.shadow_selection:
+                    from qvet_autonomy.contracts.mission import MappingMissionV1
+
+                    def totals(plan: tuple[MappingMissionV1, ...]) -> dict[str, int]:
+                        spend = sum(draft.budget_atomic for draft in plan)
+                        return {
+                            "planned_atomic": spend,
+                            "unused_atomic": terms.available_atomic - spend,
+                            "expected_resolutions_bps": sum(
+                                terms.estimates[draft.target_h3_cells[0]][1]
+                                for draft in plan
+                            ),
+                        }
+
+                    selection = compare_verification(report, terms)
+                    drafts = selection.incumbent
+                    search = selection.search
+                    shadow["shadow_selection"] = {
+                        "eligible_cells": selection.eligible_count,
+                        "available_atomic": terms.available_atomic,
+                        "incumbent": totals(drafts),
+                        "bounded": totals(selection.candidate),
+                        "upper_bound_bps": search.upper_bound_bps,
+                        "cap_hit": search.cap_hit,
+                        "peak_states": search.peak_states,
+                        "expansions": search.expansions,
+                        "draft_missions": [
+                            draft.to_dict() for draft in selection.candidate
+                        ],
+                    }
+                else:
+                    drafts = plan_verification(
+                        report,
+                        terms.campaign_id,
+                        terms.estimates,
+                        available_atomic=terms.available_atomic,
+                        now_ns=report.as_of_ns,
+                        deadline_ns=terms.deadline_ns,
+                    )
                 print(
                     json.dumps(
                         {

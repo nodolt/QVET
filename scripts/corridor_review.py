@@ -8,11 +8,17 @@ import json
 import re
 import shutil
 import tempfile
+from fractions import Fraction
 from pathlib import Path
 from zipfile import BadZipFile, ZipFile
 
+import h3  # type: ignore[import-untyped]
+
+from qvet_autonomy.api.device_proof import SignedCapture
+from qvet_autonomy.contracts import MAX_CORRIDOR_ARTIFACT_BYTES
 from qvet_autonomy.contracts._base import JsonValue
 from scripts import autonomy_release, verify_capture_value
+from scripts.corridor_consumer import PinnedRelease, evidence_bytes, inspect_landmarks
 
 RECEIPT = "local-validator-evidence.json"
 SHARED = (RECEIPT, "corridor-manifest.json", "corridor.geojson")
@@ -136,14 +142,9 @@ def verify(root: Path, source_sha: str) -> str:
     return report
 
 
-def walkthrough(root: Path, source_sha: str, protected: Path | None) -> str:
-    """Keep the purchased versions, the registry run and geometry controls separate."""
-    from scripts.reflector_benchmark import CASES, trial
-
-    report = verify(root, source_sha)
-    evidence = root / "evidence"
-    receipt = json.loads((evidence / RECEIPT).read_bytes())
-    manifest = json.loads((evidence / "corridor-refresh-manifest.json").read_bytes())
+def _checkout(evidence: Path) -> tuple[dict[str, JsonValue], dict[str, JsonValue], int]:
+    receipt = json.loads(evidence_bytes(evidence / RECEIPT))
+    manifest = json.loads(evidence_bytes(evidence / "corridor-refresh-manifest.json"))
     price = verify_capture_value.verify_sponsored_sale(receipt, manifest)
     if (
         receipt["sponsored_checkout_recovery"]
@@ -156,6 +157,200 @@ def walkthrough(root: Path, source_sha: str, protected: Path | None) -> str:
         or "admission" in receipt
     ):
         raise ValueError("expected legacy contribution and checkout recovery evidence")
+    return receipt, manifest, price
+
+
+def _cell_list(cells: set[str]) -> str:
+    return ", ".join(sorted(cells)) or "none"
+
+
+_PaidWindows = dict[tuple[str, int, str], list[tuple[int, int]]]
+
+
+def _paid_windows(
+    manifest: dict[str, JsonValue], requested: set[str], *proofs: dict[str, JsonValue]
+) -> _PaidWindows:
+    """Match verified rewards to release tiles. The refreshed tile also includes an unpaid repeat."""
+    tiles, provenance = manifest["tiles"], manifest["capture_provenance"]
+    if not isinstance(tiles, list) or not isinstance(provenance, dict):
+        raise TypeError("missing release lineage")
+    support: _PaidWindows = {}
+    for proof in proofs:
+        capture = SignedCapture.model_validate(proof["signed_capture"]).manifest
+        session = capture.session_id
+        chunks = {chunk.chunk_id for chunk in capture.chunks}
+        value = proof["value"]
+        if not isinstance(value, dict) or not isinstance(value["cells"], list):
+            raise TypeError("invalid reward coverage")
+        source = provenance[session]
+        if (
+            not isinstance(source, dict)
+            or source["data_sha256"] != value["dataset_sha256"]
+            or source["capture_manifest_sha256"] != value["capture_manifest_sha256"]
+        ):
+            raise ValueError("release and reward reference different captures")
+        window = (int(capture.observation_from_ns), int(capture.observation_to_ns))
+        linked = False
+        for tile in tiles:
+            if not isinstance(tile, dict):
+                raise TypeError("invalid release tile")
+            tile_id, version = tile["tile_id"], tile["version"]
+            sessions, inputs = tile["input_session_ids"], tile["input_chunk_ids"]
+            if (
+                not isinstance(tile_id, str)
+                or type(version) is not int
+                or not isinstance(sessions, list)
+                or not isinstance(inputs, list)
+            ):
+                raise TypeError("invalid tile lineage")
+            if session in sessions and chunks.issubset(inputs):
+                linked = True
+                for row in value["cells"]:
+                    if (
+                        not isinstance(row, dict)
+                        or str(row["h3_cell"]) not in requested
+                    ):
+                        raise ValueError("paid cell outside requested mission")
+                    support.setdefault(
+                        (tile_id, version, str(row["h3_cell"])), []
+                    ).append(window)
+        if not linked:
+            raise ValueError("release lacks a paid session and its input chunks")
+    return support
+
+
+def _qualifying_cells(
+    release: PinnedRelease,
+    release_id: str,
+    support: _PaidWindows,
+    resolution: int,
+    instant: int,
+    age_ns: int,
+) -> set[str]:
+    qualifying: set[str] = set()
+
+    def count_point(lon: float, lat: float, properties: dict[str, object]) -> None:
+        cell = str(h3.latlng_to_cell(lat, lon, resolution))
+        tile_id, version = properties["tile_id"], properties["tile_version"]
+        if not isinstance(tile_id, str) or type(version) is not int:
+            raise TypeError("invalid delivered tile reference")
+        seen = int(str(properties["last_seen_ns"]))
+        windows = support.get((tile_id, version, cell), ())
+        if any(start <= seen <= end for start, end in windows):
+            qualifying.add(cell)
+
+    # The requested H3 cells define the extent. The comparison box only
+    # describes the archived point-count demonstration.
+    inspect_landmarks(
+        release.manifest,
+        release.artifact,
+        release_id,
+        release.version,
+        (-180, -90, 180, 90),
+        as_of_ns=instant,
+        max_age_ns=age_ns,
+        on_fresh_point=count_point,
+    )
+    return qualifying
+
+
+def _coverage_line(requested: set[str], qualifying: set[str], spend: int) -> str:
+    cost = str(Fraction(spend, len(qualifying))) if qualifying else "undefined"
+    return (
+        f"v2 coverage {len(qualifying)}/{len(requested)} | Qualifying {_cell_list(qualifying)}"
+        f" | Unmet {_cell_list(requested - qualifying)} | Cost per qualifying cell (atomic) {cost}"
+    )
+
+
+def mission_cost(
+    root: Path,
+    source_sha: str,
+    cells: list[str],
+    max_age_seconds: int,
+    evaluations: list[int],
+) -> str:
+    """Evaluate one complete mission against the purchased v2, keeping payouts fixed."""
+    verify(root, source_sha)
+    evidence = root / "evidence"
+    receipt, manifest, price = _checkout(evidence)
+    first = json.loads(evidence_bytes(evidence / "signed-capture-evidence.json"))
+    refresh = json.loads(evidence_bytes(evidence / "capture-refresh-value.json"))
+    demand = first["demand"]
+    requested = set(cells)
+    targets = [row["h3_cell"] for row in demand["cells"]]
+    if (
+        not requested
+        or any(not h3.is_valid_cell(cell) for cell in requested)
+        or len({h3.get_resolution(cell) for cell in requested}) != 1
+        or sorted(targets) != sorted(requested)
+        or demand["basis"] != "finalized_contributions"
+        or demand["mission_id"] != first["quote"]["mission_id"]
+        or len(requested) != first["value"]["target_cell_count"]
+        or not evaluations
+        or type(max_age_seconds) is not int
+        or max_age_seconds <= 0
+    ):
+        raise ValueError(
+            "expected the complete mission target set and a positive age limit"
+        )
+    resolution = h3.get_resolution(targets[0])
+    prior = json.loads(evidence_bytes(evidence / "corridor-manifest.json"))
+    release_id = str(prior["release_id"])
+    before = PinnedRelease(
+        1,
+        prior,
+        evidence_bytes(evidence / "corridor.geojson", MAX_CORRIDOR_ARTIFACT_BYTES),
+    )
+    after = PinnedRelease(
+        2,
+        manifest,
+        evidence_bytes(
+            evidence / "corridor-refresh.geojson", MAX_CORRIDOR_ARTIFACT_BYTES
+        ),
+    )
+    baseline = _paid_windows(prior, requested, first)
+    refreshed = _paid_windows(manifest, requested, first, refresh)
+    initial_fee = int(str(receipt["treasury_fee_atomic"]))
+    refresh_fee = int(str(receipt["refresh_treasury_fee_atomic"]))
+    initial = int(str(receipt["contributor_payout_atomic"])) + initial_fee
+    revisit = int(str(receipt["refresh_contributor_payout_atomic"])) + refresh_fee
+    spend = initial + revisit
+    fees = initial_fee + refresh_fee
+    lines = [
+        "Synthetic local-validator fixture | Six-decimal test tokens | Hypothetical buyer terms",
+        f"Mission {demand['mission_id']} | Campaign {receipt['campaign_id']} | Requested {_cell_list(requested)}",
+        f"{release_id} v2 | {len(after.artifact)} bytes | SHA-256 {manifest['artifact_sha256']}",
+        f"Sponsor spend {spend} atomic = {initial} initial + {revisit} refresh (finalized in local harness)",
+        f"Includes {spend - fees} to contributor and {fees} to treasury",
+        f"Separate v2 checkout {price} atomic to merchant | Fee payer spent {receipt['refresh_corridor_sponsor_fee_lamports']} test lamports",
+        "Harness recorded one debit across retries with the same receipt and bytes",
+        f"Maximum landmark age {max_age_seconds} seconds inclusive | Physical accuracy unknown",
+        "No receipt ties delivery to a time. Each scenario uses the supplied time.",
+    ]
+    age_ns = max_age_seconds * 1_000_000_000
+    for instant in evaluations:
+        if instant < int(str(manifest["published_at_ns"])):
+            raise ValueError("evaluation precedes release publication")
+        previous = _qualifying_cells(
+            before, release_id, baseline, resolution, instant, age_ns
+        )
+        qualifying = _qualifying_cells(
+            after, release_id, refreshed, resolution, instant, age_ns
+        )
+        lines.append(f"As of {instant} ns | Cutoff {instant - age_ns} ns")
+        lines.append(
+            f"v1 coverage {len(previous)}/{len(requested)} | "
+            + _coverage_line(requested, qualifying, spend)
+        )
+    return "\n".join(lines)
+
+
+def walkthrough(root: Path, source_sha: str, protected: Path | None) -> str:
+    """Keep the purchased versions, the registry run and geometry controls separate."""
+    from scripts.reflector_benchmark import CASES, trial
+
+    report = verify(root, source_sha)
+    receipt, manifest, price = _checkout(root / "evidence")
     lines = [
         f"Legacy local validator | A sponsor funded {receipt['campaign_id']} for stale landmark points.",
         f"Signed fixture | A contributor supplied {receipt['refresh_session_id']}. The worker published a new WorldGraph corridor version. Sensor data stayed off-chain.",
@@ -222,7 +417,18 @@ def main() -> None:
     reader.add_argument(
         "--protected", type=Path, help="separate protected useful-coverage export"
     )
-    for command in (writer, commands.add_parser("verify"), reader):
+    cost = commands.add_parser(
+        "cost", help="evaluate mission spend against purchased v2 cells"
+    )
+    cost.add_argument(
+        "--cell",
+        action="append",
+        required=True,
+        help="repeat for each requested H3 cell",
+    )
+    cost.add_argument("--max-age-seconds", type=int, required=True)
+    cost.add_argument("--as-of-ns", type=int, action="append", required=True)
+    for command in (writer, commands.add_parser("verify"), reader, cost):
         command.add_argument("directory", type=Path)
         command.add_argument("--source-sha", required=True)
     args = parser.parse_args()
@@ -230,6 +436,16 @@ def main() -> None:
         if args.command == "stage":
             print(
                 stage(args.directory, args.archive, args.evidence_dir, args.source_sha)
+            )
+        elif args.command == "cost":
+            print(
+                mission_cost(
+                    args.directory,
+                    args.source_sha,
+                    args.cell,
+                    args.max_age_seconds,
+                    args.as_of_ns,
+                )
             )
         elif args.command == "walkthrough":
             print(walkthrough(args.directory, args.source_sha, args.protected))
