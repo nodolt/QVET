@@ -398,6 +398,8 @@ def survey_history(
     version: int,
     bounds: Sequence[float],
     fetch: Callable[[int, str], bytes],
+    *,
+    prior_checkpoint_sha256: str | None = None,
 ) -> dict[str, object]:
     import h3
 
@@ -506,10 +508,16 @@ def survey_history(
             targets,
         )
 
+    deliveries = replay_history(history, version, load)
+    if prior_checkpoint_sha256 is not None and not any(
+        delivery["checkpoint_sha256"] == prior_checkpoint_sha256
+        for delivery in deliveries[:-1]
+    ):
+        raise ValueError("history does not extend the buyer's prior checkpoint")
     return {
         "landmarks": history.landmarks,
         "baseline_manifest_sha256": history.baseline.manifest_sha256,
-        "deliveries": replay_history(history, version, load),
+        "deliveries": deliveries,
     }
 
 
@@ -527,6 +535,10 @@ def main() -> None:
     )
     parser.add_argument(
         "--history-sha256", help="trusted SHA-256 of the survey history"
+    )
+    parser.add_argument(
+        "--prior-checkpoint-sha256",
+        help="require survey history to extend this earlier buyer checkpoint",
     )
     parser.add_argument("--compare-version", type=int, help="earlier pinned version")
     parser.add_argument(
@@ -573,6 +585,11 @@ def main() -> None:
     )
     args = parser.parse_args()
     origin = urlsplit(args.origin)
+    if args.prior_checkpoint_sha256 is not None and (
+        not args.survey_history
+        or not re.fullmatch(r"[0-9a-f]{64}", args.prior_checkpoint_sha256)
+    ):
+        parser.error("supply a prior checkpoint SHA-256 with survey history")
     if bool(args.survey_history) != bool(args.history_sha256) or (
         args.survey_history
         and (
@@ -673,19 +690,23 @@ def main() -> None:
         return payload
 
     if args.survey_history:
-        print(
-            json.dumps(
-                survey_history(
-                    evidence_bytes(args.survey_history),
-                    args.history_sha256,
-                    args.release_id,
-                    args.version,
-                    args.bbox,
-                    fetch,
-                ),
-                sort_keys=True,
+        from pydantic import ValidationError
+
+        try:
+            history_result = survey_history(
+                evidence_bytes(args.survey_history),
+                args.history_sha256,
+                args.release_id,
+                args.version,
+                args.bbox,
+                fetch,
+                prior_checkpoint_sha256=args.prior_checkpoint_sha256,
             )
-        )
+        except ValidationError:
+            parser.error("invalid survey history contract")
+        except (TypeError, ValueError) as error:
+            parser.error(str(error))
+        print(json.dumps(history_result, sort_keys=True))
         return
     current = PinnedRelease(
         args.version,

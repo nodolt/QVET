@@ -38,7 +38,9 @@ def digest(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def replay(root: Path, history: SurveyHistory, version: int) -> list[dict[str, object]]:
+def replay(
+    root: Path, history: SurveyHistory, version: int, prior: str | None = None
+) -> list[dict[str, object]]:
     raw = history.model_dump_json().encode()
 
     def fetch(number: int, suffix: str) -> bytes:
@@ -47,13 +49,23 @@ def replay(root: Path, history: SurveyHistory, version: int) -> list[dict[str, o
         name = f"v{number}.geojson" if suffix else f"v{number}-manifest.json"
         return (root / name).read_bytes()
 
-    result = survey_history(raw, digest(raw), "route-a", version, BOUNDS, fetch)
+    result = survey_history(
+        raw,
+        digest(raw),
+        "route-a",
+        version,
+        BOUNDS,
+        fetch,
+        prior_checkpoint_sha256=prior,
+    )
     deliveries = result["deliveries"]
     assert isinstance(deliveries, list)
     return deliveries
 
 
-def fixture(root: Path) -> SurveyHistory:
+def fixture(
+    root: Path, *, late_background: bool = False, response_shift: int = 3
+) -> SurveyHistory:
     """Freeze the decision before adding the directed response."""
     db = root / "access.db"
     with (
@@ -161,17 +173,87 @@ def fixture(root: Path) -> SurveyHistory:
             and len(drafts) == 1
             and drafts[0]["status"] == "DRAFT"
         )
-        response = upload(10, 1, 235, 3, 240, drafts[0]["mission_id"])
+        response = upload(10, 1, 235, response_shift, 240, drafts[0]["mission_id"])
+        # Captured before the draft, delivered after the directed response.
+        background = (upload(11, 1, 210, 1, 241),) if late_background else ()
         followup = Delivery(
             version=4,
             manifest_sha256=publish(4, 245),
             as_of_ns=250,
-            uploads=(response,),
+            uploads=(response, *background),
         )
     return history.model_copy(update={"deliveries": (*history.deliveries, followup)})
 
 
 class CorridorHistoryTests(unittest.TestCase):
+    def test_checkpoint_binds_even_inputs_missing_from_the_earlier_report(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            history = fixture(root)
+            first, second, last = history.deliveries
+            original = history.model_copy(update={"deliveries": (first,)})
+            yesterday = replay(root, original, 2)[0]
+            pin = str(yesterday["checkpoint_sha256"])
+            self.assertRegex(pin, "^[a-f0-9]{64}$")
+            delivered = replay(root, history, 4, pin)
+            self.assertEqual(delivered[0], yesterday)
+            draft_pin = str(delivered[1]["checkpoint_sha256"])
+            self.assertEqual(replay(root, history, 4, draft_pin), delivered)
+            for wrong in ("0" * 64, str(delivered[-1]["checkpoint_sha256"])):
+                with self.assertRaisesRegex(ValueError, "prior checkpoint"):
+                    replay(root, history, 4, wrong)
+
+            # Only one observation exists for B. Its operator is invisible in
+            # yesterday's answer but determines independence at the next visit.
+            rows = list(first.uploads)
+            same_operator = rows[2].survey.model_copy(
+                update={"operator": last.uploads[0].survey.operator}
+            )
+            rows[2] = rows[2].model_copy(update={"survey": same_operator})
+            rewritten = first.model_copy(update={"uploads": tuple(rows)})
+            changed = history.model_copy(
+                update={"deliveries": (rewritten, second, last)}
+            )
+            unpinned = replay(root, changed, 4)
+            self.assertEqual(unpinned[0]["report"], yesterday["report"])
+            self.assertEqual(unpinned[-1]["resolved"], 2)
+            for checkpoint in (pin, draft_pin):
+                with self.assertRaisesRegex(ValueError, "prior checkpoint"):
+                    replay(root, changed, 4, checkpoint)
+
+            # Increasing the budget by one unit leaves the selected draft intact.
+            # The first checkpoint predates those terms, the second freezes them.
+            terms = second.verification_terms
+            assert terms is not None
+            adjusted = second.model_copy(
+                update={
+                    "verification_terms": terms.model_copy(
+                        update={"available_atomic": terms.available_atomic + 1}
+                    )
+                }
+            )
+            revised = history.model_copy(update={"deliveries": (first, adjusted, last)})
+            self.assertEqual(
+                replay(root, revised, 4, pin)[1]["draft_missions"],
+                delivered[1]["draft_missions"],
+            )
+            with self.assertRaisesRegex(ValueError, "prior checkpoint"):
+                replay(root, revised, 4, draft_pin)
+
+    def test_redundant_and_conflicting_revisits_with_late_background(self) -> None:
+        for shift, delta in ((3, 0), (110, -1)):
+            with self.subTest(shift=shift), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                history = fixture(root, late_background=True, response_shift=shift)
+                last = replay(root, history, 4)[-1]
+                self.assertEqual(last["resolved_without_revisits"], 3)
+                self.assertEqual(last["resolved"], 3 + delta)
+                revisits = last["revisits"]
+                assert isinstance(revisits, list)
+                self.assertEqual(len(revisits), 1)
+                self.assertEqual(revisits[0]["resolution_delta"], delta)
+                self.assertFalse(revisits[0]["resolved_by_revisit"])
+
     def test_late_revision_and_revisit_against_same_time_control(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -216,6 +298,7 @@ class CorridorHistoryTests(unittest.TestCase):
                 return dict(results[0])
 
             self.assertTrue(impact(last)["resolved_by_revisit"])
+            self.assertEqual(impact(last)["resolution_delta"], 1)
             row = last.uploads[0]
 
             def changed(item: Upload) -> Delivery:
@@ -226,9 +309,10 @@ class CorridorHistoryTests(unittest.TestCase):
                     "resolved_by_revisit"
                 ]
             )
-            self.assertFalse(
-                impact(last.model_copy(update={"as_of_ns": 260}))["resolved_by_revisit"]
-            )
+            expired = impact(last.model_copy(update={"as_of_ns": 260}))
+            self.assertEqual(expired["resolution_delta"], 1)
+            self.assertFalse(expired["within_deadline"])
+            self.assertFalse(expired["resolved_by_revisit"])
             hidden = row.model_copy(
                 update={"survey": row.survey.model_copy(update={"observable": False})}
             )

@@ -8,6 +8,7 @@ from typing import Annotated
 
 from pydantic import Field
 
+from qvet_autonomy.contracts._base import deterministic_id, serialize_value
 from qvet_autonomy.contracts.mission import MappingMissionV1
 from qvet_autonomy.world.corridor_change import (
     ChangeContract,
@@ -78,6 +79,13 @@ def replay_history(
     sessions = baseline.sessions
     results: list[dict[str, object]] = []
     planned = False
+    # Bind only the common request and the prefix available at each decision.
+    # A report alone omits observations that have yet to find a second witness.
+    checkpoint = deterministic_id(
+        "qvet.corridor_history/1",
+        history.model_dump(mode="json", exclude={"deliveries"}),
+        length=64,
+    )
 
     def snapshot(
         step: Delivery,
@@ -196,27 +204,33 @@ def replay_history(
             # Age both alternatives to the same buyer clock and retain all
             # background arrivals, including delayed evidence for a draft cell.
             control = snapshot(step, release, None, include_directed=False)
-            before = {e.cell: e.conclusion for e in control.events}
-            after = {e.cell: e.conclusion for e in report.events}
+            before = {e.cell: e for e in control.events}
+            after = {e.cell: e for e in report.events}
             responses = {item.mission_id for item in known.values() if item.mission_id}
             result["resolved_without_revisits"] = sum(
-                value != "insufficient_observation" for value in before.values()
+                e.conclusion != "insufficient_observation" for e in control.events
             )
             revisits: list[dict[str, object]] = []
             for key, draft in missions.items():
                 cell = draft.target_h3_cells[0]
+                background, actual = before[cell], after[cell]
+                delta = int(actual.conclusion != "insufficient_observation") - int(
+                    background.conclusion != "insufficient_observation"
+                )
+                within_deadline = step.as_of_ns < draft.valid_until_ns
                 revisits.append(
                     {
                         "mission_id": key,
                         "cell": cell,
                         "response_available": key in responses,
-                        "without_revisit": before[cell],
-                        "with_revisit": after[cell],
+                        "without_revisit": background.conclusion,
+                        "without_revisit_reason": background.reason,
+                        "with_revisit": actual.conclusion,
+                        "with_revisit_reason": actual.reason,
+                        "resolution_delta": delta,
+                        "within_deadline": within_deadline,
                         "resolved_by_revisit": (
-                            key in responses
-                            and step.as_of_ns < draft.valid_until_ns
-                            and before[cell] == "insufficient_observation"
-                            and after[cell] != "insufficient_observation"
+                            key in responses and within_deadline and delta == 1
                         ),
                     }
                 )
@@ -236,6 +250,12 @@ def replay_history(
             )
             missions = {m.mission_id: m for m in drafts}
             result["draft_missions"] = [m.to_dict() for m in drafts]
+        checkpoint = deterministic_id(
+            "qvet.corridor_delivery/1",
+            [checkpoint, step.model_dump(mode="json"), serialize_value(result)],
+            length=64,
+        )
+        result["checkpoint_sha256"] = checkpoint
         results.append(result)
         if step.version == through_version:
             return results
