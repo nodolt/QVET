@@ -15,6 +15,7 @@ from typing import Annotated
 from fastapi import Depends, FastAPI, Header, Query, Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
@@ -332,12 +333,14 @@ def create_app(
             },
         )
 
+    bearer = HTTPBearer(auto_error=False, scheme_name="EnterpriseBearer")
+
     def principal(
-        authorization: Annotated[str | None, Header()] = None,
+        auth: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
     ) -> Principal:
-        if authorization is None or not authorization.startswith("Bearer "):
+        if auth is None or auth.scheme != "Bearer":
             raise ApiError(401, "UNAUTHORIZED", "A valid bearer credential is required")
-        token = authorization[7:]
+        token = auth.credentials
         try:
             with EnterpriseStore(
                 settings.enterprise_database_path, settings.capture_root
@@ -367,7 +370,11 @@ def create_app(
     def live() -> dict[str, str]:
         return {"status": "ok"}
 
-    @app.get("/health/ready", tags=["operations"])
+    @app.get(
+        "/health/ready",
+        tags=["operations"],
+        responses={503: {"description": "Required store unavailable"}},
+    )
     def ready() -> dict[str, str]:
         try:
             with EnterpriseStore(
@@ -384,9 +391,44 @@ def create_app(
             ) from error
         return {"status": "ready"}
 
+    # All subsequent routes go through principal and a scope check. Replace
+    # FastAPI's default validation shape with the service's error envelope.
+    app.router.responses.update(
+        {
+            401: {"description": "Missing or invalid bearer credential"},
+            403: {"description": "Required scope or device access missing"},
+            413: {"description": "Request body too large"},
+            422: {
+                "description": "Invalid request",
+                "content": {
+                    "application/json": {
+                        "schema": {
+                            "type": "object",
+                            "required": ["error"],
+                            "properties": {
+                                "error": {
+                                    "type": "object",
+                                    "required": ["code", "message"],
+                                    "properties": {
+                                        "code": {"type": "string"},
+                                        "message": {"type": "string"},
+                                    },
+                                }
+                            },
+                        }
+                    }
+                },
+            },
+            429: {"description": "Credential request limit exceeded"},
+        }
+    )
     world_reader = require_scope("world:read")
 
-    @app.get("/api/autonomy/v1/world/datasets/{session_id}", tags=["world"])
+    @app.get(
+        "/api/autonomy/v1/world/datasets/{session_id}",
+        tags=["world"],
+        responses={404: {"description": "Unavailable dataset"}},
+    )
     def get_capture_dataset(
         session_id: str,
         identity: Annotated[Principal, Depends(world_reader)],
@@ -399,7 +441,11 @@ def create_app(
             raise ApiError(404, "DATASET_NOT_FOUND", "Capture dataset was not found")
         return JSONResponse(dataset, headers={"Cache-Control": "private, no-store"})
 
-    @app.get("/api/autonomy/v1/world/tiles/{tile_id}", tags=["world"])
+    @app.get(
+        "/api/autonomy/v1/world/tiles/{tile_id}",
+        tags=["world"],
+        responses={404: {"description": "Unavailable tile"}},
+    )
     def get_tile(
         tile_id: str,
         identity: Annotated[Principal, Depends(world_reader)],
@@ -421,7 +467,17 @@ def create_app(
         )
 
     @app.post(
-        "/api/autonomy/v1/corridors/{release_id}/{version}/purchase", tags=["corridors"]
+        "/api/autonomy/v1/corridors/{release_id}/{version}/purchase",
+        tags=["corridors"],
+        status_code=402,
+        responses={
+            402: {
+                "description": "Payment required",
+                "headers": {"PAYMENT-REQUIRED": {"schema": {"type": "string"}}},
+            },
+            404: {"description": "Unavailable release"},
+            503: {"description": "Checkout unavailable"},
+        },
     )
     def offer_corridor(
         release_id: str,
@@ -455,7 +511,28 @@ def create_app(
         return _corridor_payment_required(challenge)
 
     @app.get(
-        "/api/autonomy/v1/corridor-purchases/{purchase_id}/artifact", tags=["corridors"]
+        "/api/autonomy/v1/corridor-purchases/{purchase_id}/artifact",
+        tags=["corridors"],
+        response_class=Response,
+        responses={
+            200: {
+                "description": "Finalized delivery",
+                "content": {"application/geo+json": {}},
+                "headers": {"PAYMENT-RESPONSE": {"schema": {"type": "string"}}},
+            },
+            202: {
+                "description": "Pending finality, retry the original URL",
+                "headers": {"Retry-After": {"schema": {"type": "integer"}}},
+                "content": {"application/json": {}},
+            },
+            402: {
+                "description": "Payment required",
+                "headers": {"PAYMENT-REQUIRED": {"schema": {"type": "string"}}},
+                "content": {"application/json": {}},
+            },
+            404: {"description": "Unavailable purchase"},
+            503: {"description": "Unavailable artifact"},
+        },
     )
     def purchased_corridor(
         purchase_id: str,
@@ -511,9 +588,27 @@ def create_app(
             },
         )
 
-    @app.get("/api/autonomy/v1/corridors/{release_id}/{version}", tags=["corridors"])
+    release_errors: dict[int | str, dict[str, object]] = {
+        404: {"description": "Unavailable release"},
+        503: {"description": "Unavailable artifact"},
+    }
+
     @app.get(
-        "/api/autonomy/v1/corridors/{release_id}/{version}/artifact", tags=["corridors"]
+        "/api/autonomy/v1/corridors/{release_id}/{version}",
+        tags=["corridors"],
+        responses=release_errors,
+    )
+    @app.get(
+        "/api/autonomy/v1/corridors/{release_id}/{version}/artifact",
+        tags=["corridors"],
+        response_class=Response,
+        responses={
+            200: {
+                "description": "Pinned release",
+                "content": {"application/geo+json": {}},
+            },
+            **release_errors,
+        },
     )
     def get_corridor(
         release_id: str,
@@ -599,6 +694,10 @@ def create_app(
     @app.post(
         "/api/autonomy/v1/campaigns/{campaign_id}/missions",
         tags=["campaigns"],
+        responses={
+            404: {"description": "Unavailable campaign"},
+            409: {"description": "Mission conflicts with campaign state"},
+        },
         status_code=status.HTTP_201_CREATED,
     )
     def create_mission(
@@ -662,7 +761,11 @@ def create_app(
             headers={"Cache-Control": "private, no-store"},
         )
 
-    @app.get("/api/autonomy/v1/missions/{mission_id}/coverage", tags=["campaigns"])
+    @app.get(
+        "/api/autonomy/v1/missions/{mission_id}/coverage",
+        tags=["campaigns"],
+        responses={404: {"description": "Unavailable mission"}},
+    )
     def mission_coverage(
         mission_id: str,
         identity: Annotated[Principal, Depends(campaign_reader)],
@@ -714,7 +817,9 @@ def create_app(
         )
 
     @app.post(
-        "/api/autonomy/v1/missions/{mission_id}/collection-advice", tags=["campaigns"]
+        "/api/autonomy/v1/missions/{mission_id}/collection-advice",
+        tags=["campaigns"],
+        responses={404: {"description": "Unavailable mission"}},
     )
     def collection_advice(
         mission_id: str,
@@ -767,7 +872,11 @@ def create_app(
             headers={"Cache-Control": "private, no-store"},
         )
 
-    @app.get("/api/autonomy/v1/devices/{device_id}/health", tags=["captures"])
+    @app.get(
+        "/api/autonomy/v1/devices/{device_id}/health",
+        tags=["captures"],
+        responses={404: {"description": "Unavailable device health report"}},
+    )
     def latest_device_health(
         device_id: str,
         identity: Annotated[Principal, Depends(capture_reader)],
@@ -791,6 +900,7 @@ def create_app(
     @app.post(
         "/api/autonomy/v1/campaigns",
         tags=["campaigns"],
+        responses={409: {"description": "Campaign conflict"}},
         status_code=status.HTTP_201_CREATED,
     )
     def create_campaign(
@@ -817,7 +927,11 @@ def create_app(
             raise ApiError(409, "CAMPAIGN_CONFLICT", str(error)) from error
         return JSONResponse(campaign.to_dict(), status_code=status.HTTP_201_CREATED)
 
-    @app.get("/api/autonomy/v1/campaigns/{campaign_id}", tags=["campaigns"])
+    @app.get(
+        "/api/autonomy/v1/campaigns/{campaign_id}",
+        tags=["campaigns"],
+        responses={404: {"description": "Unavailable campaign"}},
+    )
     def get_campaign(
         campaign_id: str,
         identity: Annotated[Principal, Depends(campaign_reader)],
@@ -846,6 +960,7 @@ def create_app(
     @app.post(
         "/api/autonomy/v1/captures/sessions",
         tags=["captures"],
+        responses={409: {"description": "Capture conflict"}},
         status_code=status.HTTP_201_CREATED,
     )
     def create_capture_session(
@@ -877,7 +992,11 @@ def create_app(
             raise ApiError(409, "CAPTURE_CONFLICT", str(error)) from error
         return _capture_payload(session)
 
-    @app.get("/api/autonomy/v1/captures/sessions/{session_id}", tags=["captures"])
+    @app.get(
+        "/api/autonomy/v1/captures/sessions/{session_id}",
+        tags=["captures"],
+        responses={404: {"description": "Unavailable capture session"}},
+    )
     def get_capture_session(
         session_id: str,
         identity: Annotated[Principal, Depends(capture_reader)],
@@ -913,6 +1032,10 @@ def create_app(
         "/api/autonomy/v1/captures/sessions/{session_id}/chunks/{chunk_id}",
         tags=["captures"],
         status_code=status.HTTP_201_CREATED,
+        responses={
+            400: {"description": "Malformed compressed body"},
+            415: {"description": "Unsupported chunk encoding"},
+        },
         openapi_extra={
             "requestBody": {
                 "required": True,
@@ -955,6 +1078,7 @@ def create_app(
     @app.post(
         "/api/autonomy/v1/captures/sessions/{session_id}/complete",
         tags=["captures"],
+        responses={409: {"description": "Incomplete capture"}},
     )
     def complete_capture_session(
         session_id: str,
