@@ -1,0 +1,408 @@
+"""Open-loop signed upload and buyer-read drill. All durable state is disposable."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import platform
+import sqlite3
+import time
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack, closing
+from dataclasses import asdict, dataclass
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from threading import Event
+from typing import NamedTuple
+
+from qvet_autonomy.api.app import ApiSettings
+from qvet_autonomy.api.capture_worker import CaptureWorker
+from qvet_autonomy.api.recovery import settings_at
+from qvet_autonomy.api.store import EnterpriseStore
+from qvet_autonomy.world.landmark_revision import NS
+from qvet_autonomy.world.store import WorldGraphStore
+from scripts.pilot_recovery import (
+    Device,
+    LostReply,
+    api,
+    enroll,
+    process,
+    reader,
+    release,
+    stage,
+    upload,
+)
+from scripts.worldgraph_capture import OWNER, digest, encode, profile, write_once
+from scripts.worldgraph_delivery import ROUTE
+from scripts.worldgraph_scene import PINS, START
+
+
+class Scenario(NamedTuple):
+    name: str
+    seconds: int
+    captures_s: int
+    reads_s: int
+    pause_s: float
+
+
+CASES = (
+    Scenario("quiet", 8, 1, 2, 0),
+    Scenario("pilot", 10, 2, 5, 0),
+    Scenario("burst", 5, 12, 12, 0),
+    Scenario("stalled", 5, 2, 2, 2.25),
+)
+ARTIFACT = f"/api/autonomy/v1/corridors/{ROUTE}/1/artifact"
+
+
+@dataclass(frozen=True)
+class Queue:
+    ready: int
+    processing: int
+    oldest_s: float
+    failed: int
+
+
+def queue(db: sqlite3.Connection) -> Queue:
+    """Use server receipt, not the device's historical observation timestamp."""
+    rows = db.execute("""SELECT s.status, MAX(c.received_at_ns) FROM capture_sessions s
+       JOIN capture_chunks c USING(session_id) WHERE s.status IN ('READY','PROCESSING','FAILED')
+       GROUP BY s.session_id,s.status""").fetchall()
+    ages = [(time.time_ns() - t) / 1e9 for status, t in rows if status != "FAILED"]
+    states = [r[0] for r in rows]
+    return Queue(
+        states.count("READY"),
+        states.count("PROCESSING"),
+        max(ages, default=0.0),
+        states.count("FAILED"),
+    )
+
+
+def pct(values: list[float], q: float) -> float:
+    return sorted(values)[math.ceil(len(values) * q) - 1]
+
+
+def run(out: Path, case: Scenario) -> dict[str, object]:
+    with TemporaryDirectory(dir=out) as temp:
+        root = Path(temp)
+        settings = settings_at(root / "service")
+        devices = [enroll(settings, f"rig{i}") for i in range(4)]
+        headers = reader(settings, OWNER)
+        count = case.seconds * case.captures_s
+        offset = int(time.time()) - START // NS - 600
+        first = stage(root, devices[0], "warm", offset, PINS)
+        inputs = [
+            stage(
+                root,
+                devices[i % 4],
+                f"sample{i}",
+                offset + 2 + i,
+                PINS[: (1, 1, 3, 4)[i % 4]],
+                23 + i,
+            )
+            for i in range(count)
+        ]
+        sizes = [
+            (
+                p.with_suffix(".mcap").stat().st_size,
+                (p.parent / p.stem / "chunk-000000.json").stat().st_size,
+            )
+            for p in inputs
+        ]
+        write_once(
+            out / f"{case.name}-inputs.json",
+            encode({"sizes_mcap_chunk": sizes, "order": "four rigs round robin"}),
+        )
+        with api(settings) as client:
+            origin = str(client.base_url)
+            upload(origin, devices[0], first)
+            process(settings, devices[0], first.with_suffix(".mcap"), time.time_ns())
+            release(settings, "warm", 1, time.time_ns())
+            expected = digest(
+                client.get(ARTIFACT, headers=headers).raise_for_status().content
+            )
+            return drive(
+                out, case, settings, devices, inputs, origin, headers, expected
+            )
+
+
+def drive(
+    out: Path,
+    case: Scenario,
+    settings: ApiSettings,
+    devices: list[Device],
+    inputs: list[Path],
+    origin: str,
+    headers: dict[str, str],
+    expected: str,
+) -> dict[str, object]:
+    import httpx2 as httpx
+    import psutil  # type: ignore[import-untyped]
+
+    host = psutil.Process()
+    work_done = Event()
+    events: list[dict[str, object]] = []
+    publications: dict[str, float] = {}
+    statuses: list[int] = []
+    worker_errors: list[str] = []
+    started = time.perf_counter()
+
+    def elapsed() -> float:
+        return time.perf_counter() - started
+
+    def send(i: int, due: float) -> None:
+        begin = elapsed()
+        device = devices[i % 4]
+        retries = 0
+        try:
+            if i % 5 == 0:
+                try:
+                    upload(origin, device, inputs[i], True)
+                except LostReply:
+                    retries += 1
+            upload(origin, device, inputs[i])
+            events.append(
+                {
+                    "type": "upload",
+                    "index": i,
+                    "due": due,
+                    "start": begin,
+                    "done": elapsed(),
+                    "retries": retries,
+                }
+            )
+        except OSError as error:
+            events.append(
+                {
+                    "type": "upload_error",
+                    "index": i,
+                    "done": elapsed(),
+                    "class": type(error).__name__,
+                    "retries": retries,
+                }
+            )
+
+    def read(i: int, due: float) -> None:
+        begin = elapsed()
+        try:
+            response = reader_client.get(ARTIFACT, headers=headers)
+            status = response.status_code
+            if status == 200 and digest(response.content) != expected:
+                raise ValueError("immutable historical delivery changed")
+        except httpx.HTTPError:
+            status = 0
+        statuses.append(status)
+        events.append(
+            {
+                "type": "read",
+                "index": i,
+                "due": due,
+                "start": begin,
+                "done": elapsed(),
+                "status": status,
+            }
+        )
+
+    def work() -> None:
+        with (
+            EnterpriseStore(
+                settings.enterprise_database_path, settings.capture_root
+            ) as access,
+            WorldGraphStore(settings.worldgraph_database_path) as world,
+        ):
+            profiles = {
+                (OWNER, d.name, "sha256:" + profile(d.name).sha256): profile(d.name)
+                for d in devices
+            }
+            worker = CaptureWorker(access, world, calibrations=profiles)
+            published = 1
+            while elapsed() < case.seconds + 100:
+                if elapsed() < case.pause_s:
+                    time.sleep(0.02)
+                    continue
+                try:
+                    result = worker.run_once()
+                except sqlite3.OperationalError as exc:
+                    worker_errors.append(exc.sqlite_errorname)
+                    break
+                if result is None:
+                    if work_done.is_set():
+                        return
+                    time.sleep(0.01)
+                    continue
+                if result != "PUBLISHED":
+                    worker_errors.append(result)
+                    break
+                published += 1
+                # Get the new session from the worker's committed tile lineage.
+                tile = world.latest(
+                    str(access.capture_session(OWNER, "warm").published_tile_id)
+                )
+                added = set(tile.input_session_ids) - publications.keys() - {"warm"}
+                if len(added) != 1:
+                    raise ValueError("unexpected worker publication")
+                name = added.pop()
+                release(settings, name, published, time.time_ns())
+                publications[name] = elapsed()
+                events.append(
+                    {
+                        "type": "release",
+                        "index": int(name[6:]),
+                        "done": publications[name],
+                    }
+                )
+            if not worker_errors:
+                worker_errors.append("drain_timeout")
+
+    samples = []
+    alerts = []
+    firing = False
+    schedule = sorted(
+        [(i / case.captures_s, "upload", i) for i in range(len(inputs))]
+        + [(i / case.reads_s, "read", i) for i in range(case.reads_s * case.seconds)]
+    )
+    with ExitStack() as stack:
+        reader_client = stack.enter_context(
+            httpx.Client(base_url=origin, timeout=15, trust_env=False)
+        )
+        monitor = stack.enter_context(
+            closing(
+                sqlite3.connect(
+                    settings.enterprise_database_path.as_uri() + "?mode=ro", uri=True
+                )
+            )
+        )
+        writers = [stack.enter_context(ThreadPoolExecutor(1)) for _ in devices]
+        readers = stack.enter_context(ThreadPoolExecutor(4))
+        runner = stack.enter_context(ThreadPoolExecutor(1))
+        cpu = time.process_time()
+        io = host.io_counters()
+        started = time.perf_counter()
+        worker_task = runner.submit(work)
+        pos = 0
+        futures = []
+        next_sample = 0.0
+        while True:
+            now = elapsed()
+            while pos < len(schedule) and schedule[pos][0] <= now:
+                due, kind, i = schedule[pos]
+                futures.append(
+                    writers[i % 4].submit(send, i, due)
+                    if kind == "upload"
+                    else readers.submit(read, i, due)
+                )
+                pos += 1
+            if now >= next_sample:
+                sample = queue(monitor)
+                samples.append(
+                    {"t": now, "rss": host.memory_info().rss, **asdict(sample)}
+                )
+                # A short dip after a lease completes should not close the incident.
+                if (sample.oldest_s >= (0.5 if firing else 1.0)) != firing:
+                    firing = not firing
+                    alerts.append(
+                        {
+                            "t": now,
+                            "event": "queue_age",
+                            "state": "firing" if firing else "cleared",
+                        }
+                    )
+                next_sample = now + 0.1
+            if now >= case.seconds and all(f.done() for f in futures):
+                work_done.set()
+                if worker_task.done():
+                    break
+            time.sleep(0.005)
+        for future in futures:
+            future.result()
+        worker_task.result()
+        wall = elapsed()
+        cpu_s = time.process_time() - cpu
+        writes = host.io_counters().write_bytes - io.write_bytes
+        if (
+            digest(
+                reader_client.get(ARTIFACT, headers=headers).raise_for_status().content
+            )
+            != expected
+        ):
+            raise ValueError("post-load history mismatch")
+    events.sort(key=lambda x: float(str(x["done"])))
+    raw = {
+        "events": events,
+        "samples": samples,
+        "alerts": alerts,
+        "worker_errors": worker_errors,
+    }
+    write_once(out / f"{case.name}-raw.json", encode(raw))
+    times = [
+        (t - int(name[6:]) / case.captures_s) * 1000 for name, t in publications.items()
+    ]
+    reads = [
+        1000 * (float(str(e["done"])) - float(str(e["due"])))
+        for e in events
+        if e["type"] == "read" and e["status"] == 200
+    ]
+    if not reads or not times:
+        raise RuntimeError("no successful samples")
+    if case.pause_s and (not alerts or alerts[-1]["state"] != "cleared"):
+        raise RuntimeError("stall alert failed")
+    return {
+        "case": case.name,
+        "duration_s": wall,
+        "drain_s": max(0, max(publications.values()) - case.seconds),
+        "offered": len(inputs),
+        "published": len(times),
+        "published_in_window": sum(t <= case.seconds for t in publications.values()),
+        "achieved_s": len(times) / wall,
+        "read_ok": len(reads),
+        "read_n": len(statuses),
+        "read_rate_s": len(reads) / wall,
+        "publication_ms_p50": pct(times, 0.5),
+        "publication_ms_p95": pct(times, 0.95),
+        "read_ms_p95": pct(reads, 0.95),
+        "retries": sum(int(str(e.get("retries", 0))) for e in events),
+        "upload_errors": sum(e["type"] == "upload_error" for e in events),
+        "worker_errors": worker_errors,
+        "max_oldest_s": max(r["oldest_s"] for r in samples),
+        "max_ready": max(r["ready"] for r in samples),
+        "cpu_s": cpu_s,
+        "peak_rss": max(r["rss"] for r in samples),
+        "process_write_bytes": writes,
+        "alerts": alerts,
+        "history_verified": True,
+    }
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("output", type=Path)
+    args = parser.parse_args()
+    out = args.output.resolve()
+    out.mkdir()
+    import psutil
+
+    plan = {
+        "cases": [c._asdict() for c in CASES],
+        "cpu": platform.processor(),
+        "os": platform.platform(),
+        "ram": psutil.virtual_memory().total,
+        "logical_cpus": psutil.cpu_count(),
+        "python": platform.python_version(),
+        "sqlite": sqlite3.sqlite_version,
+        "psutil": psutil.__version__,
+        "queue_age_s": {"fire": 1.0, "clear_below": 0.5},
+        "provisional": {"publication_p95_ms": 2000, "read_p95_ms": 500, "errors": 0},
+        "traffic": "One warmup signed upload and read. Fixed spacing. Four rigs. Every fifth chunk loses acknowledgment. 1,1,3,4 targets. New release per capture. Pilot assumes 4 rigs each sending a small clip every 2 s and five 1 Hz readers. Burst six times uploads. All synthetic.",
+        "source": digest(Path(__file__).read_bytes()),
+    }
+    write_once(out / "plan.json", encode(plan))
+    summary = []
+    for case in CASES:
+        row = run(out, case)
+        summary.append(row)
+        print(json.dumps(row), flush=True)
+    write_once(out / "summary.json", encode(summary))
+
+
+if __name__ == "__main__":
+    main()

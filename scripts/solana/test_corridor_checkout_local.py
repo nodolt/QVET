@@ -6,6 +6,7 @@ import argparse
 import base64
 import hashlib
 import json
+import os
 import sqlite3
 import time
 from collections.abc import Sequence
@@ -450,6 +451,18 @@ def recover_sponsored_checkout(
             raise RuntimeError(
                 "retained authenticated intent did not restore entitlement"
             )
+    if pilot := os.environ.get("QVET_PILOT_RUN"):
+        from scripts.pilot_recovery import rehearse
+
+        rehearse(
+            Path(pilot),
+            settings,
+            replace(checkout, sponsor=None),
+            resource,
+            headers,
+            delivery.content,
+            delivery.headers["PAYMENT-RESPONSE"],
+        )
     return {
         "recovery": "accepted-response-lost-process-killed-two-retries",
         "recovery_signature": str(signature),
