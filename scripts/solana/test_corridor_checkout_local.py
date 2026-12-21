@@ -473,6 +473,37 @@ def recover_sponsored_checkout(
     }
 
 
+def partial_payment(
+    buyer: Keypair, mint: Pubkey, merchant: Pubkey, terms: dict[str, object]
+) -> str:
+    extra = terms["extra"]
+    if not isinstance(extra, dict):
+        raise TypeError("missing payment terms")
+    transfer = Instruction(
+        TOKEN,
+        b"\x0c" + int(str(terms["amount"])).to_bytes(8, "little") + b"\x06",
+        [
+            AccountMeta(associated_token(buyer.pubkey(), mint), False, True),
+            AccountMeta(mint, False, False),
+            AccountMeta(associated_token(merchant, mint), False, True),
+            AccountMeta(buyer.pubkey(), True, False),
+        ],
+    )
+    message = Message.new_with_blockhash(
+        [transfer, Instruction(MEMO, extra["memo"].encode(), [])],
+        Pubkey.from_string(extra["feePayer"]),
+        Hash.from_string(extra["blockhash"]),
+    )
+    partial = Transaction.populate(
+        message,
+        [
+            Signature.default(),
+            buyer.sign_message(bytes(message)),
+        ],
+    )
+    return base64.b64encode(bytes(partial)).decode()
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("phase", choices=("keys", "offer", "pay"))
@@ -527,35 +558,9 @@ def main() -> None:
             state = json.loads(
                 (root / f"corridor-checkout-{args.version}.json").read_text()
             )
-            terms = state["challenge"]["accepts"][0]
-            extra = terms["extra"]
-            transfer = Instruction(
-                TOKEN,
-                b"\x0c" + int(terms["amount"]).to_bytes(8, "little") + b"\x06",
-                [
-                    AccountMeta(
-                        associated_token(buyer.pubkey(), args.mint), False, True
-                    ),
-                    AccountMeta(args.mint, False, False),
-                    AccountMeta(
-                        associated_token(args.merchant, args.mint), False, True
-                    ),
-                    AccountMeta(buyer.pubkey(), True, False),
-                ],
+            transaction = partial_payment(
+                buyer, args.mint, args.merchant, state["challenge"]["accepts"][0]
             )
-            message = Message.new_with_blockhash(
-                [transfer, Instruction(MEMO, extra["memo"].encode(), [])],
-                Pubkey.from_string(extra["feePayer"]),
-                Hash.from_string(extra["blockhash"]),
-            )
-            partial = Transaction.populate(
-                message,
-                [
-                    Signature.default(),
-                    buyer.sign_message(bytes(message)),
-                ],
-            )
-            transaction = base64.b64encode(bytes(partial)).decode()
         result = pay(
             root,
             settings,

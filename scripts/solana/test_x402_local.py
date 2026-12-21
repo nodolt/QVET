@@ -20,7 +20,7 @@ from multiprocessing.connection import Connection
 from pathlib import Path
 from typing import TypedDict
 
-import httpx
+import httpx2 as httpx
 import uvicorn
 from fastapi import Request, Response
 from solders.keypair import Keypair

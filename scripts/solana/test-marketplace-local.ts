@@ -1222,6 +1222,60 @@ async function runMarketplaceFlow(
       campaignAccount.owner === QVET_MARKETPLACE_PROGRAM_ADDRESS,
   );
 
+  if (process.env.QVET_PILOT_RUN) {
+    const folder = mkdtempSync(path.join(stateDirectory, "revisions-"));
+    const params = [folder, genesis, mint.address, treasuryOwner.address];
+    const keys = runPython(salesScript, [
+      "keys",
+      ...params,
+      "local",
+      "--version",
+      "2",
+    ]);
+    const purchaser = address(requiredText(keys, "buyer"));
+    const payer = address(requiredText(keys, "feePayer"));
+    const [source] = await findCampaignVaultPda({
+      campaign: purchaser,
+      mint: mint.address,
+    });
+    await airdrop(rpc, payer, BigInt(1_000_000));
+    await sendInstructions(rpc, sponsor, [
+      createAssociatedTokenAccountInstruction({
+        payer: sponsor,
+        tokenAccount: source,
+        owner: purchaser,
+        mint: mint.address,
+      }),
+      mintToInstruction({
+        mint: mint.address,
+        destination: source,
+        authority: sponsor,
+        amountAtomic: CORRIDOR_PRICE_ATOMIC * BigInt(2),
+      }),
+    ]);
+    const before = await tokenBalance(rpc, treasuryTokenAccount);
+    const fees = (
+      await rpc.getBalance(payer, { commitment: "confirmed" }).send()
+    ).value;
+    const proof = runPython("scripts.pilot_purchase", params);
+    const after = await tokenBalance(rpc, treasuryTokenAccount);
+    const spent =
+      fees -
+      (await rpc.getBalance(payer, { commitment: "finalized" }).send()).value;
+    assert.equal(await tokenBalance(rpc, source), BigInt(0));
+    assert.equal(after - before, CORRIDOR_PRICE_ATOMIC * BigInt(2));
+    assert.equal(spent, BigInt(20000));
+    writeFileSync(
+      path.join(process.env.QVET_PILOT_RUN, "purchase.json"),
+      JSON.stringify({
+        ...proof,
+        merchant_delta_atomic: String(after - before),
+        buyer_delta_atomic: String(-(after - before)),
+        fee_lamports: String(spent),
+      }),
+      { flag: "wx" },
+    );
+  }
   const machine = machineBuyer
     ? await runMachinePurchase({
         rpc,
