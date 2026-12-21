@@ -12,7 +12,7 @@ from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from types import TracebackType
-from typing import Self
+from typing import TYPE_CHECKING, Self
 from urllib.error import HTTPError
 from urllib.parse import quote, urlsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
@@ -20,6 +20,9 @@ from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_ope
 from qvet_autonomy.api.device_proof import SignedCapture, chunk_commitment
 from qvet_autonomy.contracts._base import JsonValue, canonical_json, serialize_value
 from qvet_autonomy.contracts.observation_chunk import ObservationChunkV1
+
+if TYPE_CHECKING:
+    from qvet_autonomy.api.protection import Custody
 
 _SESSION_PATH = "/api/autonomy/v1/captures/sessions"
 _MAX_REQUEST_BYTES = 8 * 1024 * 1024
@@ -73,6 +76,10 @@ class CaptureSpool:
                 payload BLOB NOT NULL, payload_sha256 TEXT NOT NULL,
                 PRIMARY KEY(session_id, step)
             );
+            CREATE TABLE IF NOT EXISTS custody (
+                session_id TEXT PRIMARY KEY REFERENCES sealed_captures(session_id),
+                state TEXT NOT NULL, generation TEXT, digest TEXT
+            );
         """)
 
     def __enter__(self) -> Self:
@@ -91,19 +98,19 @@ class CaptureSpool:
             SELECT (SELECT COUNT(*) FROM sealed_captures WHERE next_step <= final_step),
                    (SELECT COALESCE(SUM(wire_bytes), 0) FROM sealed_captures WHERE next_step <= final_step),
                    refused, refused_bytes, completed,
-                   (SELECT COUNT(*) FROM sealed_captures WHERE next_step > final_step),
+                   (SELECT COUNT(*) FROM sealed_captures WHERE next_step > final_step AND wire_bytes>0),
                    (SELECT COALESCE(SUM(wire_bytes), 0) FROM sealed_captures WHERE next_step > final_step)
             FROM spool_meta WHERE id = 1
         """).fetchone()
         return SpoolStats(*(int(value) for value in status))
 
-    def enqueue(
-        self,
+    @staticmethod
+    def requests_for(
         signed: SignedCapture,
         chunks: tuple[ObservationChunkV1, ...],
         *,
         public_key: str,
-    ) -> bool:
+    ) -> list[tuple[str, str, bytes]]:
         signed.verify(public_key)
         manifest = signed.manifest
         if not chunks or len(chunks) != len(manifest.chunks):
@@ -169,6 +176,18 @@ class CaptureSpool:
                 _json({"completed_at_ns": manifest.observation_to_ns}),
             )
         )
+        return requests
+
+    def enqueue(
+        self,
+        signed: SignedCapture,
+        chunks: tuple[ObservationChunkV1, ...],
+        *,
+        public_key: str,
+    ) -> bool:
+        requests = self.requests_for(signed, chunks, public_key=public_key)
+        manifest = signed.manifest
+        ident = manifest.session_id
         count = sum(len(payload) for _, _, payload in requests)
         envelope = hashlib.sha256(requests[0][2]).hexdigest()
         with self._db:
@@ -226,8 +245,7 @@ class CaptureSpool:
             )
         return True
 
-    def replay(self, ident: str, send: Send) -> None:
-        """Replay from step zero. No credential, timestamp or payload substitution."""
+    def retained(self, ident: str) -> list[tuple[str, str, bytes]]:
         rows = self._db.execute(
             """
             SELECT r.*, c.final_step FROM upload_requests r JOIN sealed_captures c
@@ -243,11 +261,105 @@ class CaptureSpool:
                 or hashlib.sha256(row["payload"]).hexdigest() != row["payload_sha256"]
             ):
                 raise ValueError("invalid retained request")
-        for row in rows:
-            if send(row["method"], row["path"], row["payload"]) != ident:
+        return [(r["method"], r["path"], r["payload"]) for r in rows]
+
+    def replay(self, ident: str, send: Send) -> None:
+        """Replay from step zero. No credential, timestamp or payload substitution."""
+        for method, path, body in self.retained(ident):
+            if send(method, path, body) != ident:
                 raise ValueError("replay acknowledgment mismatch")
 
-    def upload_one(self, send: Send) -> str | None:
+    def protection(self, ident: str) -> str:
+        row = self._db.execute(
+            "SELECT state FROM custody WHERE session_id=?", (ident,)
+        ).fetchone()
+        return str(row[0]) if row else "unknown"
+
+    def protection_metrics(self) -> dict[str, int]:
+        result = {
+            "reclaimable_bytes": 0,
+            "blocked": 0,
+            "unknown": 0,
+            "pending": 0,
+            "reclaimed": 0,
+            "verified": 0,
+            "reclaimable": 0,
+        }
+        for (
+            state,
+            count,
+            size,
+        ) in self._db.execute("""SELECT coalesce(state,'unknown'),count(*),sum(wire_bytes)
+            FROM sealed_captures LEFT JOIN custody USING(session_id)
+            WHERE next_step>final_step GROUP BY state"""):
+            result[state] = count
+            if state == "reclaimable":
+                result["reclaimable_bytes"] = size
+        return result
+
+    def protect(self, ident: str, custody: Custody, *, reclaim: bool = False) -> int:
+        """Retry durable completed requests. Only the local independent verifier authorizes release."""
+        if self.protection(ident) == "reclaimed":
+            return 0
+        requests = self.retained(ident)
+        try:
+            proof = custody.protect(ident, requests)
+            with self._db:
+                self._db.execute(
+                    """INSERT INTO custody VALUES(?,?,?,?)
+                    ON CONFLICT(session_id) DO UPDATE SET state=excluded.state,
+                    generation=excluded.generation,digest=excluded.digest WHERE custody.state!='reclaimed'""",
+                    (ident, "verified", proof.generation, proof.digest),
+                )
+            if not reclaim:
+                custody.permit(proof, requests)
+                with self._db:
+                    self._db.execute(
+                        "UPDATE custody SET state='reclaimable' WHERE session_id=? AND state='verified'",
+                        (ident,),
+                    )
+                return 0
+            with custody.archive.guard(), self._db:
+                self._db.execute("BEGIN IMMEDIATE")
+                if self.protection(ident) == "reclaimed":
+                    return 0
+                custody.permit(proof, self.retained(ident))
+                if (
+                    self._db.execute(
+                        """UPDATE custody SET state='reclaimed'
+                    WHERE session_id=? AND generation=? AND digest=? AND state='verified'""",
+                        (ident, proof.generation, proof.digest),
+                    ).rowcount
+                    != 1
+                ):
+                    raise ValueError("custody changed during reclaim")
+                self._db.execute(
+                    "DELETE FROM upload_requests WHERE session_id=?", (ident,)
+                )
+                self._db.execute(
+                    "UPDATE sealed_captures SET wire_bytes=0 WHERE session_id=?",
+                    (ident,),
+                )
+                return sum(len(body) for _, _, body in requests)
+        except (ValueError, OSError, sqlite3.Error):
+            with self._db:
+                self._db.execute(
+                    "UPDATE custody SET state='blocked' WHERE session_id=? AND state!='reclaimed'",
+                    (ident,),
+                )
+            raise
+
+    def upload_one(self, send: Send, *, custody: Custody | None = None) -> str | None:
+        ident = self._upload(send)
+        if custody is not None:
+            pending = self._db.execute(
+                """SELECT session_id FROM custody WHERE state IN ('pending','blocked','verified') ORDER BY rowid LIMIT 1"""
+            ).fetchone()
+            if pending:
+                self.protect(str(pending[0]), custody)
+        return ident
+
+    def _upload(self, send: Send) -> str | None:
         """Advance one capture in chronological order after verified acknowledgments."""
         first = self._db.execute(
             "SELECT session_id FROM sealed_captures WHERE next_step <= final_step ORDER BY observed_from_ns LIMIT 1"
@@ -287,6 +399,10 @@ class CaptureSpool:
                     ).rowcount:
                         self._db.execute(
                             "UPDATE spool_meta SET completed = completed + 1 WHERE id=1"
+                        )
+                        self._db.execute(
+                            "INSERT INTO custody(session_id,state) VALUES(?,'pending')",
+                            (ident,),
                         )
                     return ident
                 self._db.execute(
@@ -421,7 +537,15 @@ def main() -> None:
     upload = commands.add_parser("upload-one")
     upload.add_argument("origin")
     upload.add_argument("--encoding", choices=("identity", "gzip"), default="identity")
+    protect = commands.add_parser("protect")
+    protect.add_argument("session")
+    protect.add_argument("--service-db", type=Path, required=True)
+    protect.add_argument("--objects", type=Path, required=True)
+    protect.add_argument("--trust", type=Path, required=True)
+    protect.add_argument("--key-file", type=Path, required=True)
+    protect.add_argument("--reclaim", action="store_true")
     commands.add_parser("status")
+    commands.add_parser("protection-status")
     args = parser.parse_args()
     try:
         with CaptureSpool(args.db, byte_limit=args.limit_bytes) as spool:
@@ -439,6 +563,15 @@ def main() -> None:
                     chunks.append(ObservationChunkV1.from_json(data.decode()))
                 if not spool.enqueue(signed, tuple(chunks), public_key=args.public_key):
                     parser.exit(1, "Spool full; capture was not queued.\n")
+            elif args.action == "protect":
+                from qvet_autonomy.api.protection import Custody, Reader, RecoverySet
+
+                archive = RecoverySet(Reader(args.objects, args.key_file), args.trust)
+                spool.protect(
+                    args.session,
+                    Custody(args.service_db, archive),
+                    reclaim=args.reclaim,
+                )
             elif args.action == "upload-one":
                 spool.upload_one(
                     http_transport(
@@ -447,7 +580,14 @@ def main() -> None:
                         coding=args.encoding,
                     )
                 )
-            print(json.dumps(asdict(spool.stats()), sort_keys=True))
+            print(
+                json.dumps(
+                    spool.protection_metrics()
+                    if args.action == "protection-status"
+                    else asdict(spool.stats()),
+                    sort_keys=True,
+                )
+            )
     except (OSError, sqlite3.Error, TypeError, ValueError) as error:
         parser.error(str(error))
 

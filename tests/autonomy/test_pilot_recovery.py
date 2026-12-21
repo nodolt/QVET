@@ -59,7 +59,7 @@ class PilotRecoveryTests(unittest.TestCase):
             )
             self.assertEqual(
                 fingerprint(contract),
-                "1cf053511d328cce7c4ea42901560aadaec4dd481ff1d5b91209bfa032e1a31a",
+                "c5b87035d3222903171385e1991b19673138e300dbaeb5d817f47452ca95413c",
             )
             paths = contract["paths"]
             for path, methods in paths.items():
@@ -81,6 +81,10 @@ class PilotRecoveryTests(unittest.TestCase):
                 {"200", "202", "402", "404", "503"} <= paid["responses"].keys()
             )
             self.assertIn("application/geo+json", paid["responses"]["200"]["content"])
+            self.assertEqual(
+                set(paid["responses"]["200"]["headers"]), {"ETag", "PAYMENT-RESPONSE"}
+            )
+            self.assertIn("Retry-After", paid["responses"]["202"]["headers"])
             actual = client.get("/api/autonomy/v1/corridor-purchases/missing/artifact")
             self.assertEqual(actual.status_code, 401)
             self.assertEqual(actual.json()["error"]["code"], "UNAUTHORIZED")

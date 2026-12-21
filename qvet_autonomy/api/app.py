@@ -316,6 +316,7 @@ class ChunkReply(CaptureReply):
 
 
 class CaptureDetails(CaptureReply):
+    protection: str
     capture_manifest_sha256: str | None
     processing_error: str | None = None
 
@@ -546,7 +547,13 @@ def create_app(
             200: {
                 "description": "Finalized delivery",
                 "content": {"application/geo+json": {}},
-                "headers": {"PAYMENT-RESPONSE": {"schema": {"type": "string"}}},
+                "headers": {
+                    "PAYMENT-RESPONSE": {"schema": {"type": "string"}},
+                    "ETag": {
+                        "schema": {"type": "string"},
+                        "description": "Quoted SHA-256 of the returned GeoJSON bytes",
+                    },
+                },
             },
             202: {
                 "description": "Pending finality, retry the original URL",
@@ -1044,6 +1051,9 @@ def create_app(
                 ):
                     raise ValueError("capture belongs to another device")
                 result = _capture_payload(session)
+                result["protection"] = store.protection_status(
+                    identity.tenant_id, session_id
+                )
                 proof = store.capture_attestation(identity.tenant_id, session_id)
                 result["capture_manifest_sha256"] = proof[0].sha256 if proof else None
                 processing_error = store.capture_processing_error(

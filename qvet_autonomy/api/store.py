@@ -799,7 +799,20 @@ class EnterpriseStore:
                    WHERE session_id = ? AND tenant_id = ? AND status = 'OPEN' """,
                 (completed_at_ns, session_id, tenant_id),
             )
+            if attestation is not None:
+                self._connection.execute(
+                    "INSERT INTO capture_protection(session_id,manifest,accepted_ns) VALUES(?,?,?)",
+                    (session_id, attestation[0].sha256, time.time_ns()),
+                )
         return self.capture_session(tenant_id, session_id)
+
+    def protection_status(self, tenant: str, session: str) -> str:
+        row = self._connection.execute(
+            """SELECT p.state FROM capture_protection p JOIN capture_sessions s USING(session_id)
+               WHERE s.tenant_id=? AND s.session_id=?""",
+            (tenant, session),
+        ).fetchone()
+        return str(row[0]) if row else "unknown"
 
     last_claim_begin_ns: int = 0
 
@@ -1230,6 +1243,14 @@ class EnterpriseStore:
                     published_tile_id TEXT,
                     published_tile_version INTEGER
                 );
+                CREATE TABLE IF NOT EXISTS capture_protection (
+                    session_id TEXT PRIMARY KEY REFERENCES capture_sessions(session_id),
+                    manifest TEXT NOT NULL, accepted_ns INTEGER NOT NULL,
+                    state TEXT NOT NULL DEFAULT 'pending',
+                    generation TEXT, verified_ns INTEGER
+                );
+                CREATE INDEX IF NOT EXISTS protection_queue
+                    ON capture_protection(state,accepted_ns);
                 CREATE TABLE IF NOT EXISTS device_signing_keys (
                     device_id TEXT NOT NULL REFERENCES devices(device_id),
                     epoch INTEGER NOT NULL,
