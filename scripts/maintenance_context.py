@@ -105,6 +105,8 @@ PROFILES = {
             "tests.autonomy.test_corridor_change.CorridorChangeTests.test_revisit_with_stale_and_occluded_evidence_does_not_replace_prior",
             "tests.autonomy.test_corridor_change.CorridorChangeTests.test_correction_keeps_previous_record_and_requires_new_evidence",
             "tests.autonomy.test_corridor_history.CorridorHistoryTests.test_late_revision_and_revisit_against_same_time_control",
+            "tests.autonomy.test_landmark_revision.LandmarkRevisionTests.test_restart_receipts_and_sealed_draft",
+            "tests.autonomy.test_landmark_revision.LandmarkRevisionTests.test_clock_boundary_order_cross_cell_alias_and_shared_echo",
             "tests.autonomy.test_world_store.WorldGraphStoreTests.test_delayed_capture_preserves_newer_geometry_and_history",
             "tests.autonomy.test_corridor_change.CorridorChangeTests.test_shadow_selection_matches_exhaustive_spend_and_yield",
             "tests.autonomy.test_corridor_change.CorridorChangeTests.test_capped_selection_keeps_best_single_and_valid_fractional_bound",

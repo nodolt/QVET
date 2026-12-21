@@ -134,6 +134,10 @@
         "qvet_autonomy/world/tile_builder.py",
         "qvet_autonomy/world/corridor_change.py",
         "qvet_autonomy/world/corridor_history.py",
+        "qvet_autonomy/world/landmark_revision.py",
+        "qvet_autonomy/world/revisit_slot.py",
+        "scripts/worldgraph_delivery.py",
+        "scripts/worldgraph_trial.py",
         "qvet_autonomy/world/verification_selection.py"
       ],
       "docs": [
