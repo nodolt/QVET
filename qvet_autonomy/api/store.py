@@ -801,11 +801,15 @@ class EnterpriseStore:
             )
         return self.capture_session(tenant_id, session_id)
 
+    last_claim_begin_ns: int = 0
+
     def claim_capture(self, *, now_ns: int, lease_ns: int) -> CaptureLease | None:
         if now_ns < 0 or lease_ns <= 0:
             raise ValueError("capture lease requires a positive duration")
         with self._connection:
+            started = time.monotonic_ns()
             self._connection.execute("BEGIN IMMEDIATE")
+            self.last_claim_begin_ns = time.monotonic_ns() - started
             self._connection.execute(
                 """UPDATE capture_sessions SET status = 'FAILED'
                    WHERE status = 'PROCESSING' AND session_id IN (

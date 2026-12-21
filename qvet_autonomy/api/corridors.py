@@ -4,11 +4,13 @@ import hashlib
 import json
 import re
 import sqlite3
+import time
 from dataclasses import dataclass, replace
 from pathlib import Path
 from types import TracebackType
 from typing import Self
 
+from qvet_autonomy.api.export_policy import ExportPolicy, check_properties
 from qvet_autonomy.api.store import EnterpriseStore
 from qvet_autonomy.contracts import MAX_CORRIDOR_ARTIFACT_BYTES
 from qvet_autonomy.contracts._base import JsonValue, canonical_json
@@ -97,7 +99,7 @@ class CorridorStore:
         self, buyer: str, release_id: str, version: int
     ) -> tuple[str, bytes, str] | None:
         row = self.connection.execute(
-            """SELECT r.manifest_json, r.artifact, r.artifact_sha256
+            """SELECT r.manifest_json, r.artifact, r.artifact_sha256, r.policy
                FROM corridor_releases AS r
                WHERE r.release_id = ? AND r.version = ?
                AND (r.owner = ? OR EXISTS (
@@ -108,6 +110,14 @@ class CorridorStore:
         ).fetchone()
         if row is None:
             return None
+        if row["policy"] == "commercial":
+            try:
+                doc = json.loads(row["manifest_json"])
+                ExportPolicy.model_validate(doc["export_policy"]).validate_use(
+                    doc["rights_reference"], time.time_ns()
+                )
+            except (KeyError, TypeError, ValueError):
+                return None
         artifact = bytes(row["artifact"])
         digest = str(row["artifact_sha256"])
         if hashlib.sha256(artifact).hexdigest() != digest:
@@ -133,7 +143,16 @@ def publish_corridor(
     spec: CorridorSpec,
     *,
     now_ns: int,
+    approval: ExportPolicy | None = None,
 ) -> dict[str, object]:
+    if spec.policy == "commercial":
+        if approval is None:
+            raise ValueError("commercial release needs approved export settings")
+        approval.validate_use(spec.rights_reference, now_ns)
+    elif approval is not None:
+        raise ValueError(
+            "commercial settings cannot override private or fixture policy"
+        )
     refs = sorted(spec.tiles)
     if (
         not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", spec.release_id)
@@ -332,6 +351,12 @@ def publish_corridor(
         "artifact_sha256": digest,
         "artifact_bytes": len(artifact),
     }
+    if approval is not None:
+        for item in features:
+            if not isinstance(item, dict) or not isinstance(item["properties"], dict):
+                raise TypeError("invalid feature")
+            check_properties(dict(item["properties"]))
+        manifest["export_policy"] = normalize_json_value(approval.model_dump())
     request_digest = hashlib.sha256(canonical_json(manifest).encode()).hexdigest()
     manifest["published_at_ns"] = str(now_ns)
     with CorridorStore(access.path) as store, store.connection:

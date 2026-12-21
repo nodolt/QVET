@@ -15,6 +15,7 @@ from typing import Annotated
 from fastapi import Depends, FastAPI, Header, Query, Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
+from fastapi.routing import APIRoute
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
@@ -295,6 +296,30 @@ class _RequestBodyLimitMiddleware:
         await response(scope, receive, send)
 
 
+class CaptureReply(BaseModel):
+    session_id: str
+    device_id: str
+    status: str
+    expected_chunk_count: int
+    received_chunk_count: int
+    sensor_config_hash: str
+    firmware_version: str
+    created_at_ns: int
+    completed_at_ns: int | None
+    processed_at_ns: int | None
+    published_tile_id: str | None
+    published_tile_version: int | None
+
+
+class ChunkReply(CaptureReply):
+    replayed: bool
+
+
+class CaptureDetails(CaptureReply):
+    capture_manifest_sha256: str | None
+    processing_error: str | None = None
+
+
 def create_app(
     settings: ApiSettings, *, checkout: LocalCheckout | None = None
 ) -> FastAPI:
@@ -356,6 +381,8 @@ def create_app(
             )
         return identity
 
+    scopes: dict[Callable[[Principal], Principal], str] = {}
+
     def require_scope(scope: str) -> Callable[[Principal], Principal]:
         def dependency(identity: Annotated[Principal, Depends(principal)]) -> Principal:
             if scope not in identity.scopes:
@@ -364,6 +391,7 @@ def create_app(
                 )
             return identity
 
+        scopes[dependency] = scope
         return dependency
 
     @app.get("/health/live", tags=["operations"])
@@ -962,6 +990,8 @@ def create_app(
         tags=["captures"],
         responses={409: {"description": "Capture conflict"}},
         status_code=status.HTTP_201_CREATED,
+        response_model=CaptureReply,
+        response_model_exclude_unset=True,
     )
     def create_capture_session(
         payload: CaptureSessionRequest,
@@ -996,6 +1026,8 @@ def create_app(
         "/api/autonomy/v1/captures/sessions/{session_id}",
         tags=["captures"],
         responses={404: {"description": "Unavailable capture session"}},
+        response_model=CaptureDetails,
+        response_model_exclude_unset=True,
     )
     def get_capture_session(
         session_id: str,
@@ -1046,6 +1078,8 @@ def create_app(
                 },
             }
         },
+        response_model=ChunkReply,
+        response_model_exclude_unset=True,
     )
     def upload_capture_chunk(
         session_id: str,
@@ -1079,6 +1113,8 @@ def create_app(
         "/api/autonomy/v1/captures/sessions/{session_id}/complete",
         tags=["captures"],
         responses={409: {"description": "Incomplete capture"}},
+        response_model=CaptureReply,
+        response_model_exclude_unset=True,
     )
     def complete_capture_session(
         session_id: str,
@@ -1103,6 +1139,14 @@ def create_app(
             raise ApiError(409, "CAPTURE_INCOMPLETE", str(error)) from error
         return _capture_payload(session)
 
+    for route in app.routes:
+        if isinstance(route, APIRoute):
+            for dependency in route.dependant.dependencies:
+                if dependency.call in scopes:
+                    route.openapi_extra = {
+                        **(route.openapi_extra or {}),
+                        "x-qvet-scope": scopes[dependency.call],
+                    }
     return app
 
 

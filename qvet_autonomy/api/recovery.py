@@ -5,9 +5,10 @@ from __future__ import annotations
 import json
 import shutil
 import sqlite3
-from contextlib import closing
+from contextlib import ExitStack, closing
 from hashlib import file_digest, sha256
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import NamedTuple
 
 from qvet_autonomy.api.app import ApiSettings
@@ -81,7 +82,7 @@ def _chunk(root: Path, relative: str) -> Path:
     return path
 
 
-def snapshot(settings: ApiSettings, destination: Path) -> Snapshot:
+def _copy(settings: ApiSettings, destination: Path) -> Snapshot:
     """Require stopped API, worker and reconciliation writers for the whole call."""
     destination = destination.resolve()
     destination.mkdir(mode=0o700)
@@ -120,8 +121,8 @@ def snapshot(settings: ApiSettings, destination: Path) -> Snapshot:
     )
 
 
-def restore(source: Path, destination: Path, trusted_sha256: str) -> ApiSettings:
-    """Rebuild in a new directory only. Supply a manifest pin held outside the backup."""
+def verify(source: Path, trusted_sha256: str) -> dict[str, str]:
+    """Check the exact generation against the externally retained digest."""
     source = source.resolve()
     raw = (source / "manifest.json").read_bytes()
     if sha256(raw).hexdigest() != trusted_sha256:
@@ -129,9 +130,6 @@ def restore(source: Path, destination: Path, trusted_sha256: str) -> ApiSettings
     hashes = json.loads(raw)
     if not isinstance(hashes, dict) or not set(DATABASES) <= hashes.keys():
         raise ValueError("invalid snapshot inventory")
-    destination = destination.resolve()
-    if destination.exists():
-        raise FileExistsError("restore requires an unused path")
     for name, expected in hashes.items():
         path = source / name
         if (
@@ -142,12 +140,119 @@ def restore(source: Path, destination: Path, trusted_sha256: str) -> ApiSettings
             or _hash(path) != expected
         ):
             raise ValueError("backup component mismatch")
-    destination.mkdir(mode=0o700)
-    (destination / "chunks").mkdir()
-    for name in hashes:
-        target = destination / name
-        target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(source / name, target)
-    if _check(destination) != hashes:
-        raise ValueError("restored inventory mismatch")
+    actual = {
+        p.relative_to(source).as_posix()
+        for p in source.rglob("*")
+        if p.is_file() or p.is_symlink()
+    }
+    if actual != set(hashes) | {"manifest.json"}:
+        raise ValueError("unexpected snapshot component")
+    return hashes
+
+
+def snapshot(settings: ApiSettings, destination: Path) -> Snapshot:
+    """Drain first. Fail on a busy store and exclude commits across the full copy."""
+    destination = destination.absolute()
+    if destination.exists() or destination.is_symlink():
+        raise FileExistsError("generation already exists")
+    with ExitStack() as stack:
+        for source in (
+            settings.enterprise_database_path,
+            settings.workflow_database_path,
+            settings.worldgraph_database_path,
+        ):
+            guard = stack.enter_context(
+                closing(
+                    sqlite3.connect(
+                        source.resolve().as_uri() + "?mode=rw", uri=True, timeout=0
+                    )
+                )
+            )
+            guard.execute("BEGIN IMMEDIATE")
+        temp = stack.enter_context(TemporaryDirectory(dir=destination.parent))
+        pending = Path(temp) / "generation"
+        result = _copy(settings, pending)
+        verify(pending, result.sha256)
+        pending.rename(destination)
+        return result
+
+
+def authority(path: Path) -> str:
+    """Pin the latest access decisions separately. Divergence requires reconciliation."""
+    with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+        db.execute("BEGIN")
+        rows = []
+        for table, columns in (
+            (
+                "api_keys",
+                "key_id,tenant_id,role,scopes_json,revoked_at_ns,hex(secret_hash)",
+            ),
+            ("device_signing_keys", "*"),
+            ("device_api_keys", "*"),
+            ("tile_entitlements", "*"),
+            ("corridor_releases", "release_id,version,withdrawn"),
+        ):
+            if db.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)
+            ).fetchone():
+                rows.append(
+                    (
+                        table,
+                        sorted(map(repr, db.execute(f"SELECT {columns} FROM {table}"))),
+                    )
+                )
+        return sha256(json.dumps(rows).encode()).hexdigest()
+
+
+def restore(
+    source: Path,
+    destination: Path,
+    trusted_sha256: str,
+    *,
+    current_authority: str | None = None,
+    checkpoint: tuple[str, int, str] | None = None,
+    deleted_sessions: frozenset[str] = frozenset(),
+) -> ApiSettings:
+    """Stage and verify before promotion. Supply current external controls for service use."""
+    destination = destination.absolute()
+    if destination.exists() or destination.is_symlink():
+        raise FileExistsError("restore requires an unused path")
+    hashes = verify(source, trusted_sha256)
+    with TemporaryDirectory(dir=destination.parent) as folder:
+        temp = Path(folder).resolve() / "restore"
+        temp.mkdir(mode=0o700)
+        (temp / "chunks").mkdir()
+        for name in hashes:
+            target = temp / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(source / name, target)
+        if _check(temp) != hashes:
+            raise ValueError("restored inventory mismatch")
+        dbpath = temp / DATABASES[0]
+        with closing(
+            sqlite3.connect(dbpath.as_uri() + "?mode=ro", uri=True)
+        ) as auth_db:
+            if (
+                current_authority is None
+                and auth_db.execute("SELECT 1 FROM api_keys LIMIT 1").fetchone()
+            ):
+                raise ValueError("current external authority required")
+        if current_authority is not None and authority(dbpath) != current_authority:
+            raise ValueError("stale authority, quarantine restore")
+        with closing(sqlite3.connect(dbpath.as_uri() + "?mode=ro", uri=True)) as db:
+            if checkpoint is not None:
+                release, version, expected = checkpoint
+                if db.execute(
+                    "SELECT artifact_sha256 FROM corridor_releases WHERE release_id=? AND version=?",
+                    (release, version),
+                ).fetchone() != (expected,):
+                    raise ValueError("stale buyer checkpoint")
+            if any(
+                db.execute(
+                    "SELECT 1 FROM capture_sessions WHERE session_id=?", (s,)
+                ).fetchone()
+                for s in deleted_sessions
+            ):
+                raise ValueError("deletion conflict, quarantine restore")
+        temp.rename(destination)
     return settings_at(destination)

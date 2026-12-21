@@ -34,6 +34,8 @@ class SpoolStats:
     refused_captures: int
     refused_bytes: int
     completed_captures: int
+    retained_captures: int
+    retained_bytes: int
 
 
 def _json(value: dict[str, JsonValue]) -> bytes:
@@ -86,9 +88,12 @@ class CaptureSpool:
 
     def stats(self) -> SpoolStats:
         status = self._db.execute("""
-            SELECT (SELECT COUNT(*) FROM sealed_captures),
-                   (SELECT COALESCE(SUM(wire_bytes), 0) FROM sealed_captures),
-                   refused, refused_bytes, completed FROM spool_meta WHERE id = 1
+            SELECT (SELECT COUNT(*) FROM sealed_captures WHERE next_step <= final_step),
+                   (SELECT COALESCE(SUM(wire_bytes), 0) FROM sealed_captures WHERE next_step <= final_step),
+                   refused, refused_bytes, completed,
+                   (SELECT COUNT(*) FROM sealed_captures WHERE next_step > final_step),
+                   (SELECT COALESCE(SUM(wire_bytes), 0) FROM sealed_captures WHERE next_step > final_step)
+            FROM spool_meta WHERE id = 1
         """).fetchone()
         return SpoolStats(*(int(value) for value in status))
 
@@ -190,7 +195,8 @@ class CaptureSpool:
             )
             if saved["through_ns"] is not None and start <= saved["through_ns"]:
                 raise ValueError("sealed capture is older than the spool watermark")
-            if self.stats().queued_bytes + count > self.byte_limit:
+            stats = self.stats()
+            if stats.queued_bytes + stats.retained_bytes + count > self.byte_limit:
                 self._db.execute(
                     "UPDATE spool_meta SET refused = refused + 1, refused_bytes = refused_bytes + ? WHERE id=1",
                     (count,),
@@ -220,10 +226,31 @@ class CaptureSpool:
             )
         return True
 
+    def replay(self, ident: str, send: Send) -> None:
+        """Replay from step zero. No credential, timestamp or payload substitution."""
+        rows = self._db.execute(
+            """
+            SELECT r.*, c.final_step FROM upload_requests r JOIN sealed_captures c
+            USING(session_id) WHERE session_id=? AND next_step > final_step ORDER BY step
+        """,
+            (ident,),
+        ).fetchall()
+        if not rows or len(rows) != rows[0]["final_step"] + 1:
+            raise ValueError("missing retained capture")
+        for step, row in enumerate(rows):
+            if (
+                step != row["step"]
+                or hashlib.sha256(row["payload"]).hexdigest() != row["payload_sha256"]
+            ):
+                raise ValueError("invalid retained request")
+        for row in rows:
+            if send(row["method"], row["path"], row["payload"]) != ident:
+                raise ValueError("replay acknowledgment mismatch")
+
     def upload_one(self, send: Send) -> str | None:
         """Advance one capture in chronological order after verified acknowledgments."""
         first = self._db.execute(
-            "SELECT session_id FROM sealed_captures ORDER BY observed_from_ns LIMIT 1"
+            "SELECT session_id FROM sealed_captures WHERE next_step <= final_step ORDER BY observed_from_ns LIMIT 1"
         ).fetchone()
         if first is None:
             return None
@@ -239,7 +266,13 @@ class CaptureSpool:
                 (ident,),
             ).fetchone()
             if request is None:
-                return ident
+                done = self._db.execute(
+                    "SELECT 1 FROM sealed_captures WHERE session_id=? AND next_step > final_step",
+                    (ident,),
+                ).fetchone()
+                if done:
+                    return ident
+                raise ValueError("incomplete spooled request sequence")
             payload = bytes(request["payload"])
             if hashlib.sha256(payload).hexdigest() != request["payload_sha256"]:
                 raise ValueError("spooled request checksum mismatch")
@@ -249,7 +282,7 @@ class CaptureSpool:
                 step = int(request["step"])
                 if step == request["final_step"]:
                     if self._db.execute(
-                        "DELETE FROM sealed_captures WHERE session_id = ? AND next_step = ?",
+                        "UPDATE sealed_captures SET next_step = final_step + 1 WHERE session_id = ? AND next_step = ?",
                         (ident, step),
                     ).rowcount:
                         self._db.execute(
