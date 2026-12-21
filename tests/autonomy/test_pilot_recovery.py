@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 from qvet_autonomy.api.app import create_app
 from qvet_autonomy.api.recovery import restore, settings_at, snapshot
 from qvet_autonomy.api.store import EnterpriseStore
+from scripts.pilot_contract import fingerprint
 
 
 class PilotRecoveryTests(unittest.TestCase):
@@ -55,6 +56,10 @@ class PilotRecoveryTests(unittest.TestCase):
             self.assertEqual(
                 contract["components"]["securitySchemes"]["EnterpriseBearer"]["scheme"],
                 "bearer",
+            )
+            self.assertEqual(
+                fingerprint(contract),
+                "1cf053511d328cce7c4ea42901560aadaec4dd481ff1d5b91209bfa032e1a31a",
             )
             paths = contract["paths"]
             for path, methods in paths.items():

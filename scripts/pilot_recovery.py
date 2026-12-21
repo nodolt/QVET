@@ -10,7 +10,7 @@ import time
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Thread
@@ -24,7 +24,7 @@ from qvet_autonomy.api.capture_worker import CaptureWorker
 from qvet_autonomy.api.corridor_checkout import LocalCheckout
 from qvet_autonomy.api.corridors import CorridorSpec, CorridorStore, publish_corridor
 from qvet_autonomy.api.device_proof import enrollment_message
-from qvet_autonomy.api.recovery import restore, snapshot
+from qvet_autonomy.api.recovery import authority, restore, snapshot
 from qvet_autonomy.api.store import EnterpriseStore
 from qvet_autonomy.collection.field_capture import prepare_capture, queue_capture
 from qvet_autonomy.collection.spool import CaptureSpool, http_transport
@@ -32,6 +32,7 @@ from qvet_autonomy.replay.session_reader import SessionReader
 from qvet_autonomy.world.landmark_revision import NS, Echo, RevisionIndex, Visit
 from qvet_autonomy.world.revisit_slot import choices, draft
 from qvet_autonomy.world.store import WorldGraphStore
+from scripts.pilot_repair import Accounting, loopback, replay
 from scripts.worldgraph_capture import OWNER, digest, encode, profile, write_once
 from scripts.worldgraph_delivery import ROUTE, Proof, checkpoint, files
 from scripts.worldgraph_scene import START, Point, generate
@@ -150,7 +151,7 @@ class LostReply(OSError):
 
 
 def upload(origin: str, device: Device, path: Path, drop: bool = False) -> None:
-    send = http_transport(origin.rstrip("/"), device.token)
+    send = http_transport(loopback(origin), device.token)
 
     def relay(method: str, route: str, data: bytes) -> str:
         session = send(method, route, data)
@@ -319,18 +320,25 @@ def rehearse(
     with TemporaryDirectory(dir=root) as temp:
         private = Path(temp)
         seed = snapshot(source, private / "seed")
-        live = restore(private / "seed", private / "live", seed.sha256)
+        live = restore(
+            private / "seed",
+            private / "live",
+            seed.sha256,
+            current_authority=authority(source.enterprise_database_path),
+        )
         devices = [enroll(live, f"rig{i}") for i in range(8)]
         read = reader(live, OWNER)
         outsider = reader(live, "outside")
         offset = int(time.time()) - START // NS - 150
         epoch = START + offset * NS
         visits = []
+        acknowledged: set[str] = set()
         with api(live, checkout) as c:
             origin = str(c.base_url)
             for i, t, pts in initial()[:-1]:
                 spool = stage(private, devices[i], f"sample{i}", offset + t, pts)
                 upload(origin, devices[i], spool)
+                acknowledged.add(spool.stem)
                 visits.append(
                     process(
                         live,
@@ -378,8 +386,10 @@ def rehearse(
         with api(live, checkout) as c:
             pause = time.perf_counter() - cutoff
             upload(str(c.base_url), devices[7], post)
+            acknowledged.add(post.stem)
             ack_after = time.perf_counter() - cutoff
-            write_once(private / "acknowledged.json", encode(["aftercut"]))
+            write_once(private / "acknowledged.json", encode(sorted(acknowledged)))
+        current = authority(live.enterprise_database_path)
         (private / "live").rename(private / "unavailable")
         start = time.perf_counter()
         wrong = private / "backup" / "workflow.sqlite3"
@@ -393,7 +403,13 @@ def rehearse(
         else:
             raise ValueError("accepted mixed snapshot")
         wrong.write_bytes(saved_bytes)
-        restored = restore(private / "backup", private / "fresh", backup.sha256)
+        restored = restore(
+            private / "backup",
+            private / "fresh",
+            backup.sha256,
+            current_authority=current,
+            checkpoint=(ROUTE, 1, digest(first)),
+        )
         with CorridorStore(restored.enterprise_database_path) as db:
             reconciliation = checkout.reconcile_batch(db, now=int(time.time()))
         with api(restored, checkout) as c:
@@ -443,14 +459,21 @@ def rehearse(
             write_once(out / "responses.json", encode(statuses))
             missing = []
             for name in json.loads((private / "acknowledged.json").read_bytes()):
-                if (
-                    c.get(
-                        "/api/autonomy/v1/captures/sessions/" + name,
-                        headers={"Authorization": "Bearer " + devices[7].token},
-                    ).status_code
-                    == 404
-                ):
+                device = (
+                    devices[7]
+                    if name == post.stem
+                    else devices[int(name.removeprefix("sample"))]
+                )
+                status = c.get(
+                    "/api/autonomy/v1/captures/sessions/" + name,
+                    headers={"Authorization": "Bearer " + device.token},
+                )
+                if status.status_code == 404:
                     missing.append(name)
+                elif status.raise_for_status().json()["status"] != "PUBLISHED":
+                    raise ValueError("unexpected pre-cut acknowledgement state")
+            total = len(acknowledged)
+            covered = total - len(missing)
             if missing != ["aftercut"]:
                 raise ValueError("post-cut acknowledgement not identified")
             upload(str(c.base_url), devices[6], late)
@@ -468,13 +491,77 @@ def rehearse(
                 != first
             ):
                 raise ValueError("original release changed")
+            # Negative control has neither server state nor a replayable device file.
+            if (
+                replay(
+                    str(c.base_url), devices[7].token, private / "absent", "aftercut"
+                )
+                != "missing"
+            ):
+                raise ValueError("missing input must remain unresolved")
+            if (
+                replay(str(c.base_url), devices[6].token, post, "aftercut")
+                != "quarantined"
+            ):
+                raise ValueError("wrong credential accepted")
+            if (
+                replay(str(c.base_url), devices[7].token, post, "aftercut")
+                != "accepted"
+            ):
+                raise ValueError("replay failed")
+        # Stop after durable acceptance. Restart and replay the identical requests.
+        with api(restored, checkout) as c:
+            if (
+                replay(str(c.base_url), devices[7].token, post, "aftercut")
+                != "accepted"
+            ):
+                raise ValueError("repeat replay failed")
+            with EnterpriseStore(
+                restored.enterprise_database_path, restored.capture_root
+            ) as access:
+                if access.claim_capture(now_ns=time.time_ns(), lease_ns=1) is None:
+                    raise ValueError("missing repair lease")
+            with (
+                EnterpriseStore(
+                    restored.enterprise_database_path, restored.capture_root
+                ) as access,
+                WorldGraphStore(restored.worldgraph_database_path) as world,
+            ):
+                rig = devices[7].name
+                cal = profile(rig)
+                worker = CaptureWorker(
+                    access,
+                    world,
+                    calibrations={(OWNER, rig, "sha256:" + cal.sha256): cal},
+                )
+                if worker.run_once() != "PUBLISHED":
+                    raise ValueError("repair publication failed")
+                if (
+                    access.claim_capture(now_ns=time.time_ns(), lease_ns=1) is not None
+                    or access.capture_session(OWNER, post.stem).published_tile_version
+                    != 8
+                ):
+                    raise ValueError("repair must publish exactly once")
+            if (
+                c.get(
+                    f"/api/autonomy/v1/corridors/{ROUTE}/2/artifact", headers=read
+                ).content
+                != second
+            ):
+                raise ValueError("repair changed pinned version")
         result = {
             "snapshot": backup._asdict(),
             "drain_snapshot_restart_s": pause,
             "restore_to_verified_read_s": recovery,
             "through_revision_s": time.perf_counter() - start,
             "pre_cut_chunks_restored": ack["received_chunk_count"],
-            "post_cut_manual": len(missing),
+            "post_cut_manual": 0,
+            "identified_after_cut": len(missing),
+            "recovery_counts": asdict(Accounting(total, covered, 1, 0, 0)),
+            "missing_control": asdict(Accounting(total, covered, 0, 0, 1)),
+            "wrong_device_control": asdict(Accounting(total, covered, 0, 1, 0)),
+            "replay_attempts": 2,
+            "repaired_tile_version": 8,
             "post_cut_ack_s": ack_after,
             "mismatched_component": "rejected",
             "other_tenant": denied,

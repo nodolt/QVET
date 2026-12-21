@@ -44,6 +44,8 @@ class Scenario(NamedTuple):
     captures_s: int
     reads_s: int
     pause_s: float
+    points: int = 0
+    fresh: bool = False
 
 
 CASES = (
@@ -51,6 +53,12 @@ CASES = (
     Scenario("pilot", 10, 2, 5, 0),
     Scenario("burst", 5, 12, 12, 0),
     Scenario("stalled", 5, 2, 2, 2.25),
+)
+EXTENDED = (
+    Scenario("fresh", 10, 2, 5, 0, 0, True),
+    Scenario("soak", 40, 1, 2, 0),
+    Scenario("small", 6, 2, 2, 0, 1),
+    Scenario("large", 6, 2, 2, 0, 4),
 )
 ARTIFACT = f"/api/autonomy/v1/corridors/{ROUTE}/1/artifact"
 
@@ -82,14 +90,14 @@ def pct(values: list[float], q: float) -> float:
     return sorted(values)[math.ceil(len(values) * q) - 1]
 
 
-def run(out: Path, case: Scenario) -> dict[str, object]:
+def run(out: Path, case: Scenario, epoch: int) -> dict[str, object]:
     with TemporaryDirectory(dir=out) as temp:
         root = Path(temp)
         settings = settings_at(root / "service")
         devices = [enroll(settings, f"rig{i}") for i in range(4)]
         headers = reader(settings, OWNER)
         count = case.seconds * case.captures_s
-        offset = int(time.time()) - START // NS - 600
+        offset = epoch - START // NS - 600
         first = stage(root, devices[0], "warm", offset, PINS)
         inputs = [
             stage(
@@ -97,7 +105,7 @@ def run(out: Path, case: Scenario) -> dict[str, object]:
                 devices[i % 4],
                 f"sample{i}",
                 offset + 2 + i,
-                PINS[: (1, 1, 3, 4)[i % 4]],
+                PINS[: case.points or (1, 1, 3, 4)[i % 4]],
                 23 + i,
             )
             for i in range(count)
@@ -111,7 +119,16 @@ def run(out: Path, case: Scenario) -> dict[str, object]:
         ]
         write_once(
             out / f"{case.name}-inputs.json",
-            encode({"sizes_mcap_chunk": sizes, "order": "four rigs round robin"}),
+            encode(
+                {
+                    "sizes_mcap_chunk": sizes,
+                    "order": "four rigs round robin",
+                    "seeds": [23 + i for i in range(count)],
+                    "mcap": [
+                        digest(p.with_suffix(".mcap").read_bytes()) for p in inputs
+                    ],
+                }
+            ),
         )
         with api(settings) as client:
             origin = str(client.base_url)
@@ -145,6 +162,8 @@ def drive(
     publications: dict[str, float] = {}
     statuses: list[int] = []
     worker_errors: list[str] = []
+    waits: list[int] = []
+    verified: list[float] = []
     started = time.perf_counter()
 
     def elapsed() -> float:
@@ -221,7 +240,10 @@ def drive(
                     time.sleep(0.02)
                     continue
                 try:
+                    start_work = elapsed()
                     result = worker.run_once()
+                    tile_done = elapsed()
+                    waits.append(access.last_claim_begin_ns)
                 except sqlite3.OperationalError as exc:
                     worker_errors.append(exc.sqlite_errorname)
                     break
@@ -242,6 +264,7 @@ def drive(
                 if len(added) != 1:
                     raise ValueError("unexpected worker publication")
                 name = added.pop()
+                publish_started = elapsed()
                 release(settings, name, published, time.time_ns())
                 publications[name] = elapsed()
                 events.append(
@@ -249,8 +272,34 @@ def drive(
                         "type": "release",
                         "index": int(name[6:]),
                         "done": publications[name],
+                        "worker_start": start_work,
+                        "tile_done": tile_done,
+                        "release_start": publish_started,
+                        "claim_begin_ns": waits[-1],
                     }
                 )
+                if case.fresh:
+                    base = f"/api/autonomy/v1/corridors/{ROUTE}/{published}"
+                    wanted = (
+                        fresh_client.get(base, headers=headers)
+                        .raise_for_status()
+                        .json()["artifact_sha256"]
+                    )
+                    got = fresh_client.get(
+                        base + "/artifact", headers=headers
+                    ).raise_for_status()
+                    if digest(got.content) != wanted:
+                        raise ValueError("new version mismatch")
+                    done = elapsed()
+                    verified.append(1000 * (done - publications[name]))
+                    events.append(
+                        {
+                            "type": "verified",
+                            "index": int(name[6:]),
+                            "done": done,
+                            "version": published,
+                        }
+                    )
             if not worker_errors:
                 worker_errors.append("drain_timeout")
 
@@ -263,6 +312,9 @@ def drive(
     )
     with ExitStack() as stack:
         reader_client = stack.enter_context(
+            httpx.Client(base_url=origin, timeout=15, trust_env=False)
+        )
+        fresh_client = stack.enter_context(
             httpx.Client(base_url=origin, timeout=15, trust_env=False)
         )
         monitor = stack.enter_context(
@@ -370,19 +422,48 @@ def drive(
         "process_write_bytes": writes,
         "alerts": alerts,
         "history_verified": True,
+        "verified_new": len(verified),
+        "new_read_ms_p95": pct(verified, 0.95) if verified else None,
+        "claim_begin_ms": sum(waits) / 1e6,
+        "claim_calls": len(waits),
+        "ready_by_cutoff": sum(
+            e["type"] == "upload" and float(str(e["done"])) <= case.seconds
+            for e in events
+        ),
+        "read_by_cutoff": sum(
+            e["type"] == "read"
+            and e["status"] == 200
+            and float(str(e["done"])) <= case.seconds
+            for e in events
+        ),
+        "new_by_cutoff": sum(
+            e["type"] == "verified" and float(str(e["done"])) <= case.seconds
+            for e in events
+        ),
     }
 
 
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("output", type=Path)
+    parser.add_argument("--extended", action="store_true")
+    parser.add_argument("--burst-only", action="store_true")
+    parser.add_argument("--epoch", type=int, default=int(time.time()))
     args = parser.parse_args()
+    cases = (
+        (CASES[2],) if args.burst_only else CASES + (EXTENDED if args.extended else ())
+    )
     out = args.output.resolve()
     out.mkdir()
     import psutil
 
     plan = {
-        "cases": [c._asdict() for c in CASES],
+        "cases": [c._asdict() for c in cases],
+        "epoch": args.epoch,
+        "workers": 1,
+        "writer_threads": 4,
+        "read_threads": 4,
+        "fresh_reader": "separate synchronous manifest and artifact GETs after publication only for fresh case",
         "cpu": platform.processor(),
         "os": platform.platform(),
         "ram": psutil.virtual_memory().total,
@@ -397,8 +478,8 @@ def main() -> None:
     }
     write_once(out / "plan.json", encode(plan))
     summary = []
-    for case in CASES:
-        row = run(out, case)
+    for case in cases:
+        row = run(out, case, args.epoch)
         summary.append(row)
         print(json.dumps(row), flush=True)
     write_once(out / "summary.json", encode(summary))
