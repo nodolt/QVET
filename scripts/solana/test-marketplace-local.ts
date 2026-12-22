@@ -164,6 +164,19 @@ async function main(): Promise<void> {
       ? `${paths.sbfOutputDirectory}/qvet_device_registry.so`
       : undefined,
   );
+  const mark = (stage: string) => {
+    if (process.env.QVET_PILOT_RUN) {
+      writeFileSync(
+        path.join(process.env.QVET_PILOT_RUN, "stages.jsonl"),
+        JSON.stringify({
+          stage,
+          elapsed_ms: performance.now() - started,
+          utc_ms: Date.now(),
+        }) + "\n",
+        { flag: "a", flush: true },
+      );
+    }
+  };
   let validatorOutput = "";
   validator.stdout.on("data", (chunk: Buffer) => {
     validatorOutput = appendBounded(validatorOutput, chunk.toString("utf8"));
@@ -173,7 +186,9 @@ async function main(): Promise<void> {
   });
 
   try {
+    mark("starting");
     await waitForValidator(validator, () => validatorOutput);
+    mark("ready");
     const stateDirectory = mkdtempSync(
       path.join(tmpdir(), "qvet-marketplace-capture-"),
     );
@@ -283,7 +298,12 @@ async function main(): Promise<void> {
       rmSync(stateDirectory, { recursive: true, force: true });
     }
   } finally {
-    await stopValidator(validator, ledgerPath);
+    try {
+      mark("terminal");
+    } finally {
+      await stopValidator(validator, ledgerPath);
+      mark("stopped");
+    }
   }
 }
 

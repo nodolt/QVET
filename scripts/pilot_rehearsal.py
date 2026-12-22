@@ -8,8 +8,66 @@ import os
 import subprocess
 import sys
 import time
+from http.client import HTTPConnection, HTTPException
 from pathlib import Path
 from tempfile import mkdtemp
+from threading import Event, Thread
+
+
+def monitor(root: Path, stop: Event) -> None:
+    import psutil  # type: ignore[import-untyped]
+
+    parent = psutil.Process()
+    with (root / "pressure.jsonl").open("a", encoding="utf8") as out:
+        while not stop.is_set():
+            row: dict[str, object] = {
+                "utc_ms": time.time_ns() // 10**6,
+                "available": psutil.virtual_memory().available,
+                "host_cpu": psutil.cpu_percent(),
+            }
+            rss = 0
+            for proc in [parent, *parent.children(recursive=True)]:
+                try:
+                    rss += proc.memory_info().rss
+                except (psutil.NoSuchProcess, psutil.AccessDenied):
+                    row["partial"] = True
+            row["host_tree_rss"] = rss
+            if (root / "stages.jsonl").exists():
+                connection = HTTPConnection("127.0.0.1", 8899, timeout=1)
+                try:
+                    payload = [
+                        {"jsonrpc": "2.0", "method": "getHealth", "id": 0},
+                        *[
+                            {
+                                "jsonrpc": "2.0",
+                                "method": "getSlot",
+                                "params": [{"commitment": mode}],
+                                "id": i,
+                            }
+                            for i, mode in enumerate(("processed", "finalized"), 1)
+                        ],
+                    ]
+                    connection.request(
+                        "POST",
+                        "/",
+                        json.dumps(payload),
+                        {"Content-Type": "application/json"},
+                    )
+                    values = {
+                        item["id"]: item.get("result")
+                        for item in json.loads(connection.getresponse().read())
+                    }
+                    row.update(
+                        healthy=values[0] == "ok",
+                        processed=values[1],
+                        finalized=values[2],
+                    )
+                except (HTTPException, OSError, ValueError, KeyError, TypeError):
+                    row["healthy"] = False
+                finally:
+                    connection.close()
+            print(json.dumps(row), file=out, flush=True)
+            stop.wait(2)
 
 
 def main() -> None:
@@ -67,9 +125,16 @@ def main() -> None:
     ]
     for command in commands:
         start = time.monotonic()
-        result = subprocess.run(
-            command, env=env, stdout=subprocess.DEVNULL, check=False
-        )
+        stop = Event()
+        sampler = Thread(target=monitor, args=(root, stop))
+        sampler.start()
+        try:
+            result = subprocess.run(
+                command, env=env, stdout=subprocess.DEVNULL, check=False
+            )
+        finally:
+            stop.set()
+            sampler.join()
         print(
             json.dumps(
                 {

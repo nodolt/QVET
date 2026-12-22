@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import base64
 import json
+import subprocess
 import sys
 import time
+from contextlib import nullcontext
 from dataclasses import replace
 from pathlib import Path
 
@@ -30,7 +32,13 @@ from scripts.pilot_recovery import (
     stage,
     upload,
 )
-from scripts.protected_capture import cutover, deny_originals, generation, provision
+from scripts.protected_capture import (
+    cutover,
+    deny_originals,
+    generation,
+    provision,
+    supervised,
+)
 from scripts.solana.test_corridor_checkout_local import (
     ORIGIN,
     PRICE,
@@ -106,7 +114,11 @@ def main() -> None:
                 (SALE, 1, digest(paid[0][1])),
             )
             visits = [visit]
-        with api(live, checkout) as c:
+            live = replace(live, protected_checkout=True)
+        with (
+            supervised(live, archive) if version == 2 else nullcontext(),
+            api(live, checkout) as c,
+        ):
             for i, t, points in arrivals:
                 path = stage(
                     folder_device, devices[i], f"sample{i}", offset + t, points
@@ -154,8 +166,6 @@ def main() -> None:
                 or c.get(base + "/artifact", headers=headers).status_code != 404
             ):
                 raise ValueError("unpaid or wrong version")
-            if version == 2:
-                archive.hold()
             challenge = c.post(
                 base + "/purchase",
                 headers=headers,
@@ -192,6 +202,28 @@ def main() -> None:
                 if submitted == 202 and retry_after != "1":
                     raise ValueError("missing polling interval")
             readonly = replace(checkout, sponsor=None)
+            with CorridorStore(live.enterprise_database_path) as db:
+                pinned = db.connection.execute(
+                    "SELECT signature FROM corridor_purchases WHERE purchase_id=? AND buyer=?",
+                    (resource.split("/")[-2], "local-buyer"),
+                ).fetchone()
+            if not pinned or not pinned[0]:
+                raise ValueError("missing submitted intent")
+            watcher = subprocess.run(
+                [sys.executable, "-B", "-m", "scripts.pilot_finality"],
+                input=json.dumps(
+                    {"signature": pinned[0], "version": version, "start": sent}
+                ),
+                text=True,
+                check=False,
+            )
+            if watcher.returncode != (73 if version == 2 else 0):
+                raise RuntimeError("payment observer failed")
+            if version == 2:
+                if not archive.grant().review:
+                    raise ValueError("independent purchase interlock missing")
+                evidence["observer_exit_after_finality"] = watcher.returncode
+                evidence["protected_checkout_hold"] = True
             while True:
                 with CorridorStore(live.enterprise_database_path) as db:
                     readonly.reconcile_batch(db, now=int(time.time()))
@@ -199,10 +231,10 @@ def main() -> None:
                         "SELECT purchase_id,signature,finalized_slot FROM corridor_purchases WHERE release_id=? AND version=? AND buyer=?",
                         (SALE, version, "local-buyer"),
                     ).fetchone()
-                if decision and decision[2] is not None:
-                    break
                 if time.monotonic() - sent > 65:
                     raise TimeoutError("unresolved payment")
+                if decision and decision[2] is not None:
+                    break
                 time.sleep(0.5)
             if not decision[1] or decision[0] != resource.split("/")[-2]:
                 raise ValueError("intent mismatch")

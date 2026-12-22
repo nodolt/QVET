@@ -29,7 +29,7 @@ jobs:
       - run: python -m scripts.autonomy_context --verify-profile settlement-recovery
       - run: python -m scripts.autonomy_context --verify-profile sensor-evidence
       - run: python -m scripts.evaluate_collection
-      - run: python -m unittest tests.autonomy.test_pilot_controls tests.autonomy.test_pilot_recovery
+      - run: python -m unittest tests.autonomy.test_pilot_controls tests.autonomy.test_pilot_recovery tests.autonomy.test_protection_lifecycle
       - run: python -m unittest discover -s tests/autonomy -t .
       - run: pnpm format:check && pnpm lint && pnpm typecheck && pnpm test:solana
       - run: pnpm build
