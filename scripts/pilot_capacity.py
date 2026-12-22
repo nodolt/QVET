@@ -18,8 +18,10 @@ from typing import NamedTuple
 
 from qvet_autonomy.api.app import ApiSettings
 from qvet_autonomy.api.capture_worker import CaptureWorker
+from qvet_autonomy.api.protection import Custody
 from qvet_autonomy.api.recovery import settings_at
 from qvet_autonomy.api.store import EnterpriseStore
+from qvet_autonomy.collection.spool import CaptureSpool
 from qvet_autonomy.world.landmark_revision import NS
 from qvet_autonomy.world.store import WorldGraphStore
 from scripts.pilot_recovery import (
@@ -33,6 +35,7 @@ from scripts.pilot_recovery import (
     stage,
     upload,
 )
+from scripts.protected_capture import generation, provision
 from scripts.worldgraph_capture import OWNER, digest, encode, profile, write_once
 from scripts.worldgraph_delivery import ROUTE
 from scripts.worldgraph_scene import PINS, START
@@ -90,12 +93,15 @@ def pct(values: list[float], q: float) -> float:
     return sorted(values)[math.ceil(len(values) * q) - 1]
 
 
-def run(out: Path, case: Scenario, epoch: int) -> dict[str, object]:
+def run(
+    out: Path, case: Scenario, epoch: int, protect: bool = False
+) -> dict[str, object]:
     with TemporaryDirectory(dir=out) as temp:
         root = Path(temp)
         settings = settings_at(root / "service")
         devices = [enroll(settings, f"rig{i}") for i in range(4)]
         headers = reader(settings, OWNER)
+        consumer = reader(settings, OWNER) if case.fresh else headers
         count = case.seconds * case.captures_s
         offset = epoch - START // NS - 600
         first = stage(root, devices[0], "warm", offset, PINS)
@@ -138,8 +144,23 @@ def run(out: Path, case: Scenario, epoch: int) -> dict[str, object]:
             expected = digest(
                 client.get(ARTIFACT, headers=headers).raise_for_status().content
             )
+        custody = None
+        if protect:
+            archive = provision(root)
+            generation(settings, archive)
+            custody = Custody(settings.enterprise_database_path, archive)
+        with api(settings) as service:
             return drive(
-                out, case, settings, devices, inputs, origin, headers, expected
+                out,
+                case,
+                settings,
+                devices,
+                inputs,
+                str(service.base_url),
+                headers,
+                expected,
+                consumer,
+                custody,
             )
 
 
@@ -152,6 +173,8 @@ def drive(
     origin: str,
     headers: dict[str, str],
     expected: str,
+    consumer: dict[str, str],
+    custody: Custody | None,
 ) -> dict[str, object]:
     import httpx2 as httpx
     import psutil  # type: ignore[import-untyped]
@@ -168,6 +191,24 @@ def drive(
 
     def elapsed() -> float:
         return time.perf_counter() - started
+
+    def protect_one(i: int) -> None:
+        if custody is None:
+            return
+        with CaptureSpool(inputs[i], byte_limit=32 * 1024**2) as spool:
+            begin = elapsed()
+            freed = spool.protect(inputs[i].stem, custody, reclaim=True)
+            if freed <= 0 or spool.stats().retained_bytes:
+                raise ValueError("unsafe capacity result")
+        events.append(
+            {
+                "type": "protected",
+                "index": i,
+                "start": begin,
+                "done": elapsed(),
+                "bytes": freed,
+            }
+        )
 
     def send(i: int, due: float) -> None:
         begin = elapsed()
@@ -190,6 +231,21 @@ def drive(
                     "retries": retries,
                 }
             )
+            if custody is not None:
+                if (
+                    case.name == "outage"
+                    and not (custody.archive.reader.objects / "identity").is_file()
+                ):
+                    try:
+                        protect_one(i)
+                    except (ValueError, OSError):
+                        events.append(
+                            {"type": "deferred", "index": i, "done": elapsed()}
+                        )
+                    else:
+                        raise ValueError("failed to isolate sink")
+                else:
+                    protect_one(i)
         except OSError as error:
             events.append(
                 {
@@ -281,12 +337,12 @@ def drive(
                 if case.fresh:
                     base = f"/api/autonomy/v1/corridors/{ROUTE}/{published}"
                     wanted = (
-                        fresh_client.get(base, headers=headers)
+                        fresh_client.get(base, headers=consumer)
                         .raise_for_status()
                         .json()["artifact_sha256"]
                     )
                     got = fresh_client.get(
-                        base + "/artifact", headers=headers
+                        base + "/artifact", headers=consumer
                     ).raise_for_status()
                     if digest(got.content) != wanted:
                         raise ValueError("new version mismatch")
@@ -329,6 +385,14 @@ def drive(
         runner = stack.enter_context(ThreadPoolExecutor(1))
         cpu = time.process_time()
         io = host.io_counters()
+        before = 0
+        storage = out
+        outage = case.name == "outage" and custody is not None
+        if custody is not None:
+            storage = custody.archive.reader.objects
+            before = sum(p.stat().st_size for p in storage.iterdir())
+            if outage:
+                (storage / "identity").rename(storage / "offline")
         started = time.perf_counter()
         worker_task = runner.submit(work)
         pos = 0
@@ -344,6 +408,13 @@ def drive(
                     else readers.submit(read, i, due)
                 )
                 pos += 1
+            if outage and now >= 7 and all(f.done() for f in futures):
+                (storage / "offline").rename(storage / "identity")
+                outage = False
+                for j in [
+                    int(str(e["index"])) for e in events if e["type"] == "deferred"
+                ]:
+                    futures.append(writers[j % 4].submit(protect_one, j))
             if now >= next_sample:
                 sample = queue(monitor)
                 samples.append(
@@ -378,6 +449,18 @@ def drive(
             != expected
         ):
             raise ValueError("post-load history mismatch")
+    if custody is not None:
+        if len(custody.archive.pending()) != len(inputs) or sum(
+            e["type"] == "protected" for e in events
+        ) != len(inputs):
+            raise ValueError("protection backlog did not drain")
+        events.append(
+            {
+                "type": "storage",
+                "done": wall,
+                "bytes": sum(p.stat().st_size for p in storage.iterdir()) - before,
+            }
+        )
     events.sort(key=lambda x: float(str(x["done"])))
     raw = {
         "events": events,
@@ -449,10 +532,16 @@ def main() -> None:
     parser.add_argument("--extended", action="store_true")
     parser.add_argument("--burst-only", action="store_true")
     parser.add_argument("--epoch", type=int, default=int(time.time()))
+    parser.add_argument("--protect", action="store_true")
+    parser.add_argument("--cycles", action="store_true")
     args = parser.parse_args()
     cases = (
         (CASES[2],) if args.burst_only else CASES + (EXTENDED if args.extended else ())
     )
+    if args.cycles:
+        if not args.protect:
+            parser.error("cycles require --protect")
+        cases = (EXTENDED[0], Scenario("outage", 22, 2, 5, 0, 0, True))
     out = args.output.resolve()
     out.mkdir()
     import psutil
@@ -460,6 +549,9 @@ def main() -> None:
     plan = {
         "cases": [c._asdict() for c in cases],
         "epoch": args.epoch,
+        "protect": args.protect,
+        "custody_source": digest(Path("qvet_autonomy/api/protection.py").read_bytes()),
+        "queue_source": digest(Path("qvet_autonomy/collection/spool.py").read_bytes()),
         "workers": 1,
         "writer_threads": 4,
         "read_threads": 4,
@@ -479,7 +571,7 @@ def main() -> None:
     write_once(out / "plan.json", encode(plan))
     summary = []
     for case in cases:
-        row = run(out, case, args.epoch)
+        row = run(out, case, args.epoch, args.protect)
         summary.append(row)
         print(json.dumps(row), flush=True)
     write_once(out / "summary.json", encode(summary))

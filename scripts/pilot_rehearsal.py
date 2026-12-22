@@ -47,6 +47,7 @@ def main() -> None:
             *python,
             "unittest",
             "tests.autonomy.test_pilot_controls",
+            "tests.autonomy.test_capture_protection",
             "tests.autonomy.test_pilot_recovery",
         ],
         [*python, "scripts.pilot_service", str(root / "service")],

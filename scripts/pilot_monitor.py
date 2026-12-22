@@ -6,10 +6,9 @@ import argparse
 import sqlite3
 import time
 from contextlib import closing
-from datetime import UTC, datetime
 from pathlib import Path
-from uuid import uuid4
 
+from qvet_autonomy.api.incidents import record_alerts
 from qvet_autonomy.api.recovery import DATABASES
 from scripts.pilot_backup import command
 
@@ -51,6 +50,17 @@ def metrics(service: Path, trust: Path) -> dict[str, float]:
             pending = db.execute(
                 "SELECT COUNT(*) FROM corridor_purchase_checks WHERE state IN ('PENDING','CONFIRMED','REVIEW')"
             ).fetchone()[0]
+        protection = db.execute("""SELECT count(*),min(accepted_ns) FROM capture_protection
+            WHERE state='pending'""").fetchone()
+        result.update(
+            protection_pending=protection[0],
+            oldest_unprotected_seconds=max(0.0, now - protection[1] / 1e9)
+            if protection[1]
+            else 0.0,
+            verified_captures=db.execute(
+                "SELECT COUNT(*) FROM capture_protection WHERE state='verified'"
+            ).fetchone()[0],
+        )
     for bound in buckets:
         result[f'publication_seconds_bucket{{le="{bound}"}}'] = cumulative[bound]
     result['publication_seconds_bucket{le="+Inf"}'] = latency_count
@@ -110,27 +120,7 @@ def observe(
         "purchase_pending": values["reconciliation_pending"] > 0,
         "acknowledgements": values["unresolved_acknowledgements"] != 0,
     }
-    with closing(sqlite3.connect(receiver)) as log, log:
-        log.execute(
-            "CREATE TABLE IF NOT EXISTS events(utc TEXT,category TEXT,status TEXT,latency_ms REAL,reference TEXT)"
-        )
-        log.execute("BEGIN IMMEDIATE")
-        for name, firing in alerts.items():
-            last = log.execute(
-                "SELECT status,reference FROM events WHERE category=? ORDER BY rowid DESC LIMIT 1",
-                (name,),
-            ).fetchone()
-            if bool(last and last[0] == "firing") != firing:
-                log.execute(
-                    "INSERT INTO events VALUES(?,?,?,?,?)",
-                    (
-                        datetime.now(UTC).isoformat(),
-                        name,
-                        "firing" if firing else "resolved",
-                        round((time.monotonic() - start) * 1000, 3),
-                        uuid4().hex if firing else last[1],
-                    ),
-                )
+    record_alerts(receiver, alerts, start)
     return values
 
 

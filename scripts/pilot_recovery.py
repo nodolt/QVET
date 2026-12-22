@@ -164,8 +164,10 @@ def upload(origin: str, device: Device, path: Path, drop: bool = False) -> None:
             raise RuntimeError("missing upload receipt")
 
 
-def process(settings: ApiSettings, device: Device, path: Path, received: int) -> Visit:
-    rig = device.name
+def process(
+    settings: ApiSettings, device: Device | str, path: Path, received: int
+) -> Visit:
+    rig = device if isinstance(device, str) else device.name
     cal = profile(rig)
     with (
         EnterpriseStore(settings.enterprise_database_path, settings.capture_root) as db,
