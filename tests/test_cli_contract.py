@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import unittest
+from pathlib import Path
 
 from qvet_demo.cli.qvet import build_parser
 from qvet_demo.simulation.scenario_loader import load_scenario
@@ -131,7 +132,7 @@ class CliContractTests(unittest.TestCase):
 
         self.assertTrue(preflight.field)
         self.assertTrue(preflight.simulated_sensor)
-        self.assertEqual(str(preflight.output), "outputs\\preflight_report.json")
+        self.assertEqual(preflight.output, Path("outputs/preflight_report.json"))
         self.assertEqual(stream.port, 8765)
         self.assertEqual(stream.scenario, "4x4")
         self.assertTrue(stream.simulated_sensor)

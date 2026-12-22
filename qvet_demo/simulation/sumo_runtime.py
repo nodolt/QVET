@@ -111,6 +111,9 @@ def ensure_writable_tempdir(min_free_mb: int = 500) -> Path:
 
 def _valid_sumo_home(path: Path) -> bool:
     bin_dir = path / "bin"
+    # A virtual environment also has bin/sumo, but only the installation has tools.
+    if not (path / "tools").is_dir():
+        return False
     return bin_dir.is_dir() and (
         (bin_dir / "sumo.exe").is_file()
         or (bin_dir / "sumo").is_file()
@@ -142,7 +145,7 @@ def ensure_sumo_home() -> Path:
         import sumo as sumo_pkg
 
         candidate = Path(sumo_pkg.__file__).resolve().parent
-        if (candidate / "bin").exists():
+        if _valid_sumo_home(candidate):
             return set_sumo_home(candidate)
     except ImportError:
         pass
@@ -152,7 +155,7 @@ def ensure_sumo_home() -> Path:
         Path(sys.prefix) / "lib" / "site-packages" / "sumo",
     ]
     for candidate in python_site_candidates:
-        if (candidate / "bin").exists():
+        if _valid_sumo_home(candidate):
             return set_sumo_home(candidate)
 
     windows_candidates = [
@@ -161,7 +164,7 @@ def ensure_sumo_home() -> Path:
         Path.home() / "AppData" / "Local" / "sumo",
     ]
     for candidate in windows_candidates:
-        if (candidate / "bin").exists():
+        if _valid_sumo_home(candidate):
             return set_sumo_home(candidate)
 
     raise RuntimeError(
