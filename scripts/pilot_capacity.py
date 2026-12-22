@@ -8,7 +8,7 @@ import math
 import platform
 import sqlite3
 import time
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import ExitStack, closing
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -18,7 +18,7 @@ from typing import NamedTuple
 
 from qvet_autonomy.api.app import ApiSettings
 from qvet_autonomy.api.capture_worker import CaptureWorker
-from qvet_autonomy.api.protection import Custody
+from qvet_autonomy.api.protection import Custody, Receipt, Requests
 from qvet_autonomy.api.recovery import settings_at
 from qvet_autonomy.api.store import EnterpriseStore
 from qvet_autonomy.collection.spool import CaptureSpool
@@ -36,6 +36,7 @@ from scripts.pilot_recovery import (
     upload,
 )
 from scripts.protected_capture import generation, provision
+from scripts.protection_worker import serve
 from scripts.worldgraph_capture import OWNER, digest, encode, profile, write_once
 from scripts.worldgraph_delivery import ROUTE
 from scripts.worldgraph_scene import PINS, START
@@ -94,7 +95,11 @@ def pct(values: list[float], q: float) -> float:
 
 
 def run(
-    out: Path, case: Scenario, epoch: int, protect: bool = False
+    out: Path,
+    case: Scenario,
+    epoch: int,
+    protect: bool = False,
+    independent: bool = False,
 ) -> dict[str, object]:
     with TemporaryDirectory(dir=out) as temp:
         root = Path(temp)
@@ -111,7 +116,9 @@ def run(
                 devices[i % 4],
                 f"sample{i}",
                 offset + 2 + i,
-                PINS[: case.points or (1, 1, 3, 4)[i % 4]],
+                PINS * (24 + i % 4)
+                if case.name == "dense"
+                else PINS[: case.points or (1, 1, 3, 4)[i % 4]],
                 23 + i,
             )
             for i in range(count)
@@ -149,6 +156,7 @@ def run(
             archive = provision(root)
             generation(settings, archive)
             custody = Custody(settings.enterprise_database_path, archive)
+            custody.recover_pending(settings.capture_root, "warm")
         with api(settings) as service:
             return drive(
                 out,
@@ -161,6 +169,7 @@ def run(
                 expected,
                 consumer,
                 custody,
+                independent,
             )
 
 
@@ -175,12 +184,14 @@ def drive(
     expected: str,
     consumer: dict[str, str],
     custody: Custody | None,
+    independent: bool = False,
 ) -> dict[str, object]:
     import httpx2 as httpx
     import psutil  # type: ignore[import-untyped]
 
     host = psutil.Process()
     work_done = Event()
+    rotating = Event()
     events: list[dict[str, object]] = []
     publications: dict[str, float] = {}
     statuses: list[int] = []
@@ -192,12 +203,43 @@ def drive(
     def elapsed() -> float:
         return time.perf_counter() - started
 
+    class Timed(Custody):
+        def protect(self, session: str, requests: Requests) -> Receipt:
+            start = elapsed()
+            proof = super().protect(session, requests)
+            events.append(
+                {
+                    "type": "readback",
+                    "index": int(session[6:]),
+                    "start": start,
+                    "done": elapsed(),
+                }
+            )
+            return proof
+
+        def permit(self, proof: Receipt, requests: Requests) -> None:
+            start = elapsed()
+            super().permit(proof, requests)
+            events.append(
+                {
+                    "type": "permission",
+                    "index": int(proof.session[6:]),
+                    "start": start,
+                    "done": elapsed(),
+                }
+            )
+
+    if custody:
+        custody = Timed(custody.service, custody.archive)
+
     def protect_one(i: int) -> None:
         if custody is None:
             return
         with CaptureSpool(inputs[i], byte_limit=32 * 1024**2) as spool:
             begin = elapsed()
-            freed = spool.protect(inputs[i].stem, custody, reclaim=True)
+            freed = spool.protect(
+                inputs[i].stem, custody, reclaim=True, existing=independent
+            )
             if freed <= 0 or spool.stats().retained_bytes:
                 raise ValueError("unsafe capacity result")
         events.append(
@@ -231,7 +273,7 @@ def drive(
                     "retries": retries,
                 }
             )
-            if custody is not None:
+            if custody is not None and not independent:
                 if (
                     case.name == "outage"
                     and not (custody.archive.reader.objects / "identity").is_file()
@@ -292,7 +334,7 @@ def drive(
             worker = CaptureWorker(access, world, calibrations=profiles)
             published = 1
             while elapsed() < case.seconds + 100:
-                if elapsed() < case.pause_s:
+                if rotating.is_set() or elapsed() < case.pause_s:
                     time.sleep(0.02)
                     continue
                 try:
@@ -393,13 +435,52 @@ def drive(
             before = sum(p.stat().st_size for p in storage.iterdir())
             if outage:
                 (storage / "identity").rename(storage / "offline")
+        stop = Event()
+        cleaned: set[int] = set()
+        if independent and custody:
+            agent = stack.enter_context(ThreadPoolExecutor(1))
+            maintenance = stack.enter_context(ThreadPoolExecutor(1))
+            stack.callback(stop.set)
         started = time.perf_counter()
+        if independent and custody:
+            protection = agent.submit(serve, custody, settings.capture_root, stop, 4)
         worker_task = runner.submit(work)
         pos = 0
-        futures = []
+        futures: list[Future[None]] = []
         next_sample = 0.0
+        rotations = 0
         while True:
             now = elapsed()
+            if (
+                case.name == "rotation"
+                and independent
+                and custody
+                and rotations < 2
+                and now >= 8 * (rotations + 1)
+                and all(f.done() for f in futures)
+                and len(cleaned)
+                == len(publications)
+                == sum(e["type"] == "upload" for e in events)
+            ):
+                rotating.set()
+                stop.set()
+                protection.result(timeout=15)
+                g = generation(settings, custody.archive)
+                stop.clear()
+                protection = agent.submit(
+                    serve, custody, settings.capture_root, stop, 4
+                )
+                rotating.clear()
+                rotations += 1
+                events.append(
+                    {
+                        "type": "rotation",
+                        "index": rotations,
+                        "start": now,
+                        "done": elapsed(),
+                        "generation": g.generation,
+                    }
+                )
             while pos < len(schedule) and schedule[pos][0] <= now:
                 due, kind, i = schedule[pos]
                 futures.append(
@@ -408,7 +489,21 @@ def drive(
                     else readers.submit(read, i, due)
                 )
                 pos += 1
-            if outage and now >= 7 and all(f.done() for f in futures):
+            if independent and custody:
+                if protection.done():
+                    protection.result()
+                    raise RuntimeError("protection stopped")
+                if now > case.seconds + 100:
+                    raise TimeoutError("protection drain timeout")
+                if now >= next_sample:
+                    for (name,) in monitor.execute(
+                        "SELECT session_id FROM capture_protection WHERE state='verified' AND session_id!='warm'"
+                    ):
+                        idx = int(name[6:])
+                        if idx not in cleaned:
+                            cleaned.add(idx)
+                            futures.append(maintenance.submit(protect_one, idx))
+            if outage and now >= 7 and (independent or all(f.done() for f in futures)):
                 (storage / "offline").rename(storage / "identity")
                 outage = False
                 for j in [
@@ -417,8 +512,17 @@ def drive(
                     futures.append(writers[j % 4].submit(protect_one, j))
             if now >= next_sample:
                 sample = queue(monitor)
+                pending, oldest = monitor.execute(
+                    "SELECT count(*),min(accepted_ns) FROM capture_protection WHERE state='pending' AND session_id!='warm'"
+                ).fetchone()
                 samples.append(
-                    {"t": now, "rss": host.memory_info().rss, **asdict(sample)}
+                    {
+                        "t": now,
+                        "rss": host.memory_info().rss,
+                        "pending": pending,
+                        "pending_age": (time.time_ns() - oldest) / 1e9 if oldest else 0,
+                        **asdict(sample),
+                    }
                 )
                 # A short dip after a lease completes should not close the incident.
                 if (sample.oldest_s >= (0.5 if firing else 1.0)) != firing:
@@ -433,7 +537,12 @@ def drive(
                 next_sample = now + 0.1
             if now >= case.seconds and all(f.done() for f in futures):
                 work_done.set()
-                if worker_task.done():
+                if worker_task.done() and (
+                    not independent or len(cleaned) == len(inputs)
+                ):
+                    if independent and custody:
+                        stop.set()
+                        protection.result(timeout=20)
                     break
             time.sleep(0.005)
         for future in futures:
@@ -450,9 +559,12 @@ def drive(
         ):
             raise ValueError("post-load history mismatch")
     if custody is not None:
-        if len(custody.archive.pending()) != len(inputs) or sum(
-            e["type"] == "protected" for e in events
-        ) != len(inputs):
+        if case.name == "rotation" and independent and rotations != 2:
+            raise ValueError("missing rotation")
+        if (
+            not rotations
+            and len(set(custody.archive.pending()) - {"warm"}) != len(inputs)
+        ) or sum(e["type"] == "protected" for e in events) != len(inputs):
             raise ValueError("protection backlog did not drain")
         events.append(
             {
@@ -534,6 +646,8 @@ def main() -> None:
     parser.add_argument("--epoch", type=int, default=int(time.time()))
     parser.add_argument("--protect", action="store_true")
     parser.add_argument("--cycles", action="store_true")
+    parser.add_argument("--independent", action="store_true")
+    parser.add_argument("--payload", action="store_true")
     args = parser.parse_args()
     cases = (
         (CASES[2],) if args.burst_only else CASES + (EXTENDED if args.extended else ())
@@ -541,7 +655,15 @@ def main() -> None:
     if args.cycles:
         if not args.protect:
             parser.error("cycles require --protect")
-        cases = (EXTENDED[0], Scenario("outage", 22, 2, 5, 0, 0, True))
+        cases = (
+            EXTENDED[0],
+            Scenario("outage", 22, 2, 5, 0, 0, True),
+            Scenario("rotation", 30, 1, 2, 0),
+        )
+    if args.independent and not args.protect:
+        parser.error("independent requires protection")
+    if args.payload:
+        cases = (Scenario("dense", 8, 1, 2, 0),)
     out = args.output.resolve()
     out.mkdir()
     import psutil
@@ -550,9 +672,12 @@ def main() -> None:
         "cases": [c._asdict() for c in cases],
         "epoch": args.epoch,
         "protect": args.protect,
+        "independent": args.independent,
         "custody_source": digest(Path("qvet_autonomy/api/protection.py").read_bytes()),
         "queue_source": digest(Path("qvet_autonomy/collection/spool.py").read_bytes()),
         "workers": 1,
+        "maintenance_threads": int(args.independent),
+        "protection_threads": int(args.independent),
         "writer_threads": 4,
         "read_threads": 4,
         "fresh_reader": "separate synchronous manifest and artifact GETs after publication only for fresh case",
@@ -571,7 +696,7 @@ def main() -> None:
     write_once(out / "plan.json", encode(plan))
     summary = []
     for case in cases:
-        row = run(out, case, args.epoch, args.protect)
+        row = run(out, case, args.epoch, args.protect, args.independent)
         summary.append(row)
         print(json.dumps(row), flush=True)
     write_once(out / "summary.json", encode(summary))

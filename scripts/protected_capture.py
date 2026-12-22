@@ -11,6 +11,7 @@ import time
 from collections.abc import Iterator
 from contextlib import ExitStack, closing, contextmanager
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
@@ -144,6 +145,41 @@ def deny_originals(root: Path, folders: tuple[Path, ...]) -> Iterator[list[str]]
         yield denied
 
 
+@contextmanager
+def supervised(live: ApiSettings, archive: RecoverySet) -> Iterator[None]:
+    """Separate process with no source spool, uploader or HTTP credentials."""
+    with TemporaryDirectory(dir=archive.trust) as private:
+        stop = Path(private) / "stop"
+        command = [
+            sys.executable,
+            "-B",
+            "-m",
+            "scripts.protection_worker",
+            "serve",
+            str(live.enterprise_database_path.parent),
+            "--objects",
+            str(archive.reader.objects),
+            "--trust",
+            str(archive.trust),
+            "--key-file",
+            str(archive.reader.key_file),
+            "--stop-file",
+            str(stop),
+        ]
+        with subprocess.Popen(command, stdout=subprocess.DEVNULL) as worker:
+            try:
+                yield
+            finally:
+                stop.touch()
+                try:
+                    status = worker.wait(timeout=20)
+                except subprocess.TimeoutExpired:
+                    worker.terminate()
+                    raise
+                if status:
+                    raise RuntimeError("protection worker failed")
+
+
 def cutover(
     root: Path,
     live: ApiSettings,
@@ -175,6 +211,15 @@ def cutover(
     baseline = publications(live)
     if baseline != {f"sample{j}": j + 1 for j in range(6)}:
         raise ValueError("unexpected baseline")
+    from scripts.protection_worker import health
+
+    generation(live, archive, checkpoint)
+    with supervised(live, archive):
+        deadline = time.monotonic() + 35
+        while health(live.enterprise_database_path)["pending"]:
+            if time.monotonic() > deadline:
+                raise TimeoutError("pre-cutover protection failed")
+            time.sleep(0.2)
     start = time.perf_counter()
     head = generation(live, archive, checkpoint)
     pause = time.perf_counter() - start
@@ -186,16 +231,15 @@ def cutover(
     (storage / "identity").rename(storage / "offline")
     with CaptureSpool(late, byte_limit=32 * 1024**2) as spool:
         retained = spool.stats().retained_bytes
-        try:
-            spool.protect("sample6", custody, reclaim=True)
-        except ValueError:
-            if (
-                spool.stats().retained_bytes != retained
-                or spool.protection("sample6") != "blocked"
-            ):
-                raise
-        else:
-            raise ValueError("released without storage")
+    if archive.pending():
+        raise ValueError("unexpected prior exposure")
+    with supervised(live, archive):
+        deadline = time.monotonic() + 30
+        while health(custody.service)["state"] != "unavailable":
+            if time.monotonic() > deadline:
+                raise TimeoutError("outage not observed")
+            time.sleep(0.15)
+    offline = health(custody.service)
     negative = archive.pending()
     if negative != {"sample6": "pending"}:
         raise ValueError("missing witness")
@@ -212,12 +256,45 @@ def cutover(
     (storage / "offline").rename(storage / "identity")
     # The original MCAP is additional provenance for the separate buyer proof.
     # HTTP publication itself uses only the signed requests.
-    proof = custody.recover_pending(live.capture_root, "sample6")
+    with api(live) as client, supervised(live, archive):
+        url = "/api/autonomy/v1/captures/sessions/sample6"
+        headers = {"Authorization": "Bearer " + devices[i].token}
+        manifest = (
+            client.get(url, headers=headers)
+            .raise_for_status()
+            .json()["capture_manifest_sha256"]
+        )
+        deadline = time.monotonic() + 35
+        while True:
+            result = (
+                client.get(url, headers=headers, params={"durability": manifest})
+                .raise_for_status()
+                .json()["durability"]
+            )
+            if result["state"] == "verified":
+                break
+            if time.monotonic() > deadline:
+                raise TimeoutError("no protected receipt")
+            time.sleep(0.3)
+        again = (
+            client.get(url, headers=headers, params={"durability": manifest})
+            .raise_for_status()
+            .json()["durability"]
+        )
+        proof, _ = archive.read_capture("sample6")
+        if (
+            again["receipt"] != proof.digest
+            or result["receipt"] != proof.digest
+            or proof.manifest != manifest
+        ):
+            raise ValueError("inconsistent protected receipt")
+        restart = health(custody.service)
+        result_receipt = result
     mcap = late.with_suffix(".mcap").read_bytes()
     provenance = AppendOnly(archive.reader).put(proof.digest.encode(), mcap)
     disk_before = late.stat().st_size
     with CaptureSpool(late, byte_limit=32 * 1024**2) as spool:
-        freed = spool.protect("sample6", custody, reclaim=True)
+        freed = spool.protect("sample6", custody, reclaim=True, existing=True)
         if freed != retained or freed <= 0:
             raise ValueError("logical reclaim mismatch")
     lag = time.perf_counter() - ack
@@ -267,6 +344,10 @@ def cutover(
             mcap=visit.mcap,
             increment=proof.digest,
             offline_denied=offline_denied,
+            worker_offline=offline,
+            worker_restarted=restart,
+            receipt_retry=again,
+            receipt_first=result_receipt,
             unresolved=negative,
             unwitnessed="unknown",
             witness=archive.pending(),

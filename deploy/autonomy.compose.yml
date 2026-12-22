@@ -1,0 +1,115 @@
+# Offline, pre-provisioned private pilot only. Refuse floating image tags.
+name: qvet-autonomy
+x-service: &base
+  profiles: [autonomy]
+  image: "qvet-autonomy@sha256:${QVET_IMAGE_DIGEST:?supply verified local manifest digest}"
+  pull_policy: never
+  read_only: true
+  user: "10001:10001"
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  init: true
+  restart: "on-failure:3"
+  pids_limit: 80
+  mem_limit: 1g
+  tmpfs: ["/tmp:rw,noexec,nosuid,size=192m"]
+  environment:
+    PYTHONDONTWRITEBYTECODE: "1"
+    QVET_AUTONOMY_STATE_DIR: /state
+    QVET_CAPTURE_ROOT: /state/chunks
+    QVET_PROTECTION_LIMIT: "64"
+    QVET_PROTECTED_CHECKOUT: "1"
+  networks: [isolated]
+services:
+  api:
+    <<: *base
+    command: ["python", "-m", "qvet_autonomy.api", "serve", "--host", "0.0.0.0"]
+    ports: ["127.0.0.1:18080:8080"]
+    volumes: ["state:/state"]
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health/ready', timeout=2)",
+        ]
+      interval: 10s
+      timeout: 5s
+  publication:
+    <<: *base
+    depends_on:
+      api: { condition: service_healthy }
+    volumes: ["state:/state", "calibration:/calibration:ro"]
+    command:
+      [
+        "python",
+        "-m",
+        "qvet_autonomy.api",
+        "process-captures",
+        "--calibrations",
+        "/calibration/profiles.json",
+        "--heartbeat",
+        "/tmp/tick",
+      ]
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import os,time; assert time.time()-os.stat('/tmp/tick').st_mtime < 30",
+        ]
+      interval: 10s
+  protection:
+    <<: *base
+    depends_on:
+      api: { condition: service_healthy }
+    user: "10002:10001"
+    volumes:
+      ["state:/state", "objects:/objects", "trust:/trust", "keys:/keys:ro"]
+    command:
+      [
+        "python",
+        "-m",
+        "scripts.protection_worker",
+        "serve",
+        "/state",
+        "--objects",
+        "/objects",
+        "--trust",
+        "/trust",
+        "--key-file",
+        "/keys/recovery",
+      ]
+    healthcheck:
+      test:
+        ["CMD", "python", "-m", "scripts.protection_worker", "health", "/state"]
+      interval: 15s
+      timeout: 10s
+  observability:
+    <<: *base
+    user: "10003:10001"
+    depends_on:
+      api: { condition: service_healthy }
+    volumes: ["state:/state:ro"]
+    command:
+      ["python", "-m", "scripts.protection_metrics", "/state", "--internal"]
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9408/metrics',timeout=2)",
+        ]
+      interval: 10s
+networks:
+  isolated:
+    internal: true
+volumes:
+  state: { external: true }
+  calibration: { external: true }
+  trust: { external: true }
+  objects: { external: true }
+  keys: { external: true }
