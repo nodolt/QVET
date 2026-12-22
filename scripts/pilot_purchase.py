@@ -9,12 +9,13 @@ import time
 from dataclasses import replace
 from pathlib import Path
 
+import httpx2 as httpx
 from solders.keypair import Keypair
 from solders.pubkey import Pubkey
 
 from qvet_autonomy.api.corridor_checkout import FeeSponsor, LocalCheckout, encode_header
 from qvet_autonomy.api.corridors import CorridorSpec, CorridorStore, publish_corridor
-from qvet_autonomy.api.recovery import authority, restore, settings_at, snapshot
+from qvet_autonomy.api.recovery import settings_at
 from qvet_autonomy.api.store import EnterpriseStore
 from qvet_autonomy.workflow.reconciliation import HttpSolanaRpcTransport
 from qvet_autonomy.world.landmark_revision import NS
@@ -29,6 +30,7 @@ from scripts.pilot_recovery import (
     stage,
     upload,
 )
+from scripts.protected_capture import cutover, deny_originals, generation, provision
 from scripts.solana.test_corridor_checkout_local import (
     ORIGIN,
     PRICE,
@@ -36,10 +38,33 @@ from scripts.solana.test_corridor_checkout_local import (
     partial_payment,
 )
 from scripts.worldgraph_capture import OWNER, digest
+from scripts.worldgraph_delivery import checkpoint, files
 from scripts.worldgraph_scene import START
 from scripts.worldgraph_score import initial
 
 SALE = "paid-fixture-update"
+
+
+def delivery(
+    response: httpx.Response, artifact: bytes, receipt: str
+) -> dict[str, object]:
+    if (
+        response.status_code != 200
+        or response.content != artifact
+        or response.headers["PAYMENT-RESPONSE"] != receipt
+        or response.headers["ETag"] != '"' + digest(artifact) + '"'
+    ):
+        raise ValueError("paid delivery mismatch")
+    observed = json.loads(base64.b64decode(response.headers["PAYMENT-RESPONSE"]))
+    return {
+        "transaction": digest(observed["transaction"].encode()),
+        "slot": observed["extensions"]["qvet"]["finalizedSlot"],
+        "status": response.status_code,
+        "etag": response.headers["ETag"],
+        "receipt": digest(response.headers["PAYMENT-RESPONSE"].encode()),
+        "body": digest(response.content),
+        "cache": response.headers["Cache-Control"],
+    }
 
 
 def main() -> None:
@@ -56,18 +81,36 @@ def main() -> None:
         ORIGIN,
         sponsor=FeeSponsor(sponsor, PRICE, 2 * PRICE),
     )
-    devices = [enroll(live, f"rig{i}") for i in range(7)]
+    archive = provision(root)
+    folder_device = root / "device"
+    folder_device.mkdir()
+    devices = [enroll(live, f"rig{i}") for i in range(8)]
     owner = reader(live, OWNER)
     headers = reader(live, "local-buyer")
     outsider = reader(live, "other-buyer")
     visits = []
-    rows = []
+    rows: list[dict[str, object]] = []
+    paid: list[tuple[str, bytes, str]] = []
+    evidence: dict[str, object] = {}
     offset = int(time.time()) - START // NS - 150
     epoch = START + offset * NS
-    with api(live, checkout) as c:
-        for version, arrivals in ((1, initial()[:-1]), (2, initial()[-1:])):
+    for version, arrivals in ((1, initial()[:-1]), (2, ())):
+        if version == 2:
+            live, visit, evidence = cutover(
+                root,
+                live,
+                archive,
+                devices,
+                owner,
+                offset,
+                (SALE, 1, digest(paid[0][1])),
+            )
+            visits = [visit]
+        with api(live, checkout) as c:
             for i, t, points in arrivals:
-                path = stage(root, devices[i], f"sample{i}", offset + t, points)
+                path = stage(
+                    folder_device, devices[i], f"sample{i}", offset + t, points
+                )
                 upload(str(c.base_url), devices[i], path)
                 visits.append(
                     process(
@@ -111,6 +154,8 @@ def main() -> None:
                 or c.get(base + "/artifact", headers=headers).status_code != 404
             ):
                 raise ValueError("unpaid or wrong version")
+            if version == 2:
+                archive.hold()
             challenge = c.post(
                 base + "/purchase",
                 headers=headers,
@@ -142,6 +187,10 @@ def main() -> None:
             ) as dropped:
                 if dropped.status_code not in (200, 202):
                     raise ValueError(f"submission failed {dropped.status_code}")
+                submitted = dropped.status_code
+                retry_after = dropped.headers.get("Retry-After")
+                if submitted == 202 and retry_after != "1":
+                    raise ValueError("missing polling interval")
             readonly = replace(checkout, sponsor=None)
             while True:
                 with CorridorStore(live.enterprise_database_path) as db:
@@ -157,6 +206,11 @@ def main() -> None:
                 time.sleep(0.5)
             if not decision[1] or decision[0] != resource.split("/")[-2]:
                 raise ValueError("intent mismatch")
+            with c.stream("GET", resource, headers=headers) as lost:
+                if lost.status_code != 200:
+                    raise ValueError("final reply unavailable")
+                lost_receipt = digest(lost.headers["PAYMENT-RESPONSE"].encode())
+                lost_etag = lost.headers["ETag"]
             reply = c.get(resource, headers=headers).raise_for_status()
             receipt = reply.headers["PAYMENT-RESPONSE"]
             if (
@@ -165,6 +219,10 @@ def main() -> None:
                 or json.loads(base64.b64decode(receipt))["transaction"] != decision[1]
             ):
                 raise ValueError("wrong receipt or tenant")
+            manifest, copy, proof = files(root / "buyer", version)
+            first = delivery(reply, copy.read_bytes(), receipt)
+            retry = delivery(c.get(resource, headers=headers), artifact, receipt)
+            paid.append((resource, artifact, receipt))
             rows.append(
                 {
                     "version": version,
@@ -172,22 +230,55 @@ def main() -> None:
                     "receipt": digest(receipt.encode()),
                     "finality_s": time.monotonic() - sent,
                     "price_atomic": PRICE,
+                    "intent": digest(decision[0].encode()),
+                    "transaction": digest(decision[1].encode()),
+                    "slot": decision[2],
+                    "offer": challenge.status_code,
+                    "submitted": submitted,
+                    "retry_after": retry_after,
+                    "lost_final": {
+                        "status": lost.status_code,
+                        "receipt": lost_receipt,
+                        "etag": lost_etag,
+                    },
+                    "first": first,
+                    "fixture_proof": proof.read_bytes().decode(),
+                    "fixture_manifest": manifest.read_bytes().decode(),
+                    "fixture_artifact": copy.read_bytes().decode(),
+                    "retry": retry,
+                    "manifest": digest(manifest.read_bytes()),
+                    "proof": digest(proof.read_bytes()),
+                    "checkpoint": checkpoint(proof.read_bytes()),
+                    "previous": json.loads(proof.read_bytes())["previous"],
+                    "arrivals": [
+                        a["session"] for a in json.loads(proof.read_bytes())["arrivals"]
+                    ],
                 }
             )
-    pin = snapshot(live, root / "backup")
-    trust = authority(live.enterprise_database_path)
-    (root / "live").rename(root / "unavailable")
-    fresh = restore(
-        root / "backup",
-        root / "restored",
-        pin.sha256,
-        current_authority=trust,
-        checkpoint=(SALE, 2, digest(artifact)),
-    )
-    with api(fresh, readonly) as client:
-        again = client.get(resource, headers=headers).raise_for_status()
-        if again.content != artifact or again.headers["PAYMENT-RESPONSE"] != receipt:
-            raise ValueError("restored purchase mismatch")
+    try:
+        archive.restore_to(root / "stale")
+    except ValueError as exc:
+        if str(exc) != "current authority requires review":
+            raise
+        evidence["stale_history"] = "held for review"
+    else:
+        raise ValueError("stale generation served")
+    latest = generation(live, archive, (SALE, 2, digest(artifact)))
+    with deny_originals(
+        root, (root / "live", folder_device, root / "replacement")
+    ) as denied:
+        fresh = archive.restore_to(root / "restored")
+        with api(fresh, readonly) as client:
+            for row, (url, data, saved) in zip(rows, paid, strict=True):
+                row["restore"] = delivery(client.get(url, headers=headers), data, saved)
+                row["restore_retry"] = delivery(
+                    client.get(url, headers=headers), data, saved
+                )
+            missing = client.get(
+                url.replace(url.split("/")[-2], "0" * 64), headers=headers
+            )
+            if missing.status_code != 404:
+                raise ValueError("missing purchase delivered")
     print(
         json.dumps(
             {
@@ -195,6 +286,10 @@ def main() -> None:
                 "redelivery": True,
                 "cross_version": 404,
                 "other_tenant": 404,
+                "missing": missing.status_code,
+                "recovery": evidence,
+                "paid_generation": latest.generation,
+                "paid_denied": denied,
             }
         )
     )

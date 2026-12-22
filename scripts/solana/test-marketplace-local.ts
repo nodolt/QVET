@@ -1257,12 +1257,15 @@ async function runMarketplaceFlow(
     const fees = (
       await rpc.getBalance(payer, { commitment: "confirmed" }).send()
     ).value;
+    const sourceBefore = await tokenBalance(rpc, source);
     const proof = runPython("scripts.pilot_purchase", params);
+    const sourceAfter = await tokenBalance(rpc, source);
     const after = await tokenBalance(rpc, treasuryTokenAccount);
     const spent =
       fees -
       (await rpc.getBalance(payer, { commitment: "finalized" }).send()).value;
-    assert.equal(await tokenBalance(rpc, source), BigInt(0));
+    assert.equal(sourceAfter, BigInt(0));
+    assert.equal(sourceBefore - sourceAfter, after - before);
     assert.equal(after - before, CORRIDOR_PRICE_ATOMIC * BigInt(2));
     assert.equal(spent, BigInt(20000));
     writeFileSync(
@@ -1270,7 +1273,13 @@ async function runMarketplaceFlow(
       JSON.stringify({
         ...proof,
         merchant_delta_atomic: String(after - before),
-        buyer_delta_atomic: String(-(after - before)),
+        buyer_delta_atomic: String(sourceAfter - sourceBefore),
+        buyer_before: String(sourceBefore),
+        buyer_after: String(sourceAfter),
+        merchant_before: String(before),
+        merchant_after: String(after),
+        sponsor_before: String(fees),
+        sponsor_after: String(fees - spent),
         fee_lamports: String(spent),
       }),
       { flag: "wx" },
