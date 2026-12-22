@@ -1,5 +1,6 @@
 """Authenticated enterprise HTTP API for QVET Autonomy."""
 
+import logging
 import os
 import time
 import zlib
@@ -11,6 +12,7 @@ from math import ceil
 from pathlib import Path
 from threading import Lock
 from typing import Annotated
+from uuid import uuid4
 
 from fastapi import Depends, FastAPI, Header, Query, Request, status
 from fastapi.exceptions import RequestValidationError
@@ -326,6 +328,39 @@ class CaptureDetails(CaptureReply):
     processing_error: str | None = None
 
 
+class _RequestDiagnostics:
+    """Correlate responses without copying headers, path parameters or bodies."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        async def report(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                request_id = uuid4().hex
+                message.setdefault("headers", []).append(
+                    (b"x-request-id", request_id.encode("ascii"))
+                )
+                route = scope.get("route")
+                event = {
+                    "request_id": request_id,
+                    "operation": route.name
+                    if isinstance(route, APIRoute)
+                    else "framework",
+                    "status": message["status"],
+                }
+                logging.getLogger(__name__).info(
+                    "enterprise.response", extra={"diagnostic": event}
+                )
+            await send(message)
+
+        await self.app(scope, receive, report)
+
+
 def create_app(
     settings: ApiSettings, *, checkout: LocalCheckout | None = None
 ) -> FastAPI:
@@ -337,6 +372,7 @@ def create_app(
         redoc_url=None,
     )
     app.add_middleware(_RequestBodyLimitMiddleware, max_bytes=_REQUEST_LIMIT)
+    app.add_middleware(_RequestDiagnostics)
 
     @app.exception_handler(ApiError)
     async def handle_api_error(request: Request, error: ApiError) -> JSONResponse:

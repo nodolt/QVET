@@ -191,13 +191,29 @@ class EnterpriseApiTests(unittest.TestCase):
                     scopes=("world:read",),
                     label="integration",
                 )
+                campaign_key = store.issue_api_key(
+                    tenant_id="tenant-a",
+                    role="CUSTOMER",
+                    scopes=("campaigns:read",),
+                    label="campaigns",
+                )
                 store.grant_tile("tenant-a", tile.tile_id)
 
             with TestClient(create_app(settings)) as client:
                 path = f"/api/autonomy/v1/world/tiles/{tile.tile_id}"
-                unauthenticated = client.get(path)
-                forbidden = client.get(path, headers=_auth(key_b.token))
-                authorized = client.get(path, headers=_auth(key_a.token))
+                with self.assertLogs(level="INFO") as logs:
+                    unauthenticated = client.get(path)
+                    wrong_scope = client.get(path, headers=_auth(campaign_key.token))
+                    forbidden = client.get(path, headers=_auth(key_b.token))
+                    authorized = client.get(path, headers=_auth(key_a.token))
+
+            self.assertEqual(wrong_scope.status_code, 403)
+            self.assertEqual(wrong_scope.json()["error"]["code"], "FORBIDDEN")
+            for key in (campaign_key, key_a, key_b):
+                self.assertFalse(any(key.token in line for line in logs.output))
+                for response in (unauthenticated, wrong_scope, forbidden, authorized):
+                    self.assertFalse(key.token in response.text)
+                    self.assertFalse(key.token in str(response.headers))
 
             self.assertEqual(unauthenticated.status_code, 401)
             self.assertEqual(unauthenticated.json()["error"]["code"], "UNAUTHORIZED")
