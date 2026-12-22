@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import shutil
 import sqlite3
+import time
 from contextlib import ExitStack, closing
 from hashlib import file_digest, sha256
 from pathlib import Path
@@ -177,7 +178,7 @@ def snapshot(settings: ApiSettings, destination: Path) -> Snapshot:
         return result
 
 
-def authority(path: Path) -> str:
+def authority(path: Path, *, restrictions: bool = False) -> str:
     """Pin the latest access decisions separately. Divergence requires reconciliation."""
     with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
         db.execute("BEGIN")
@@ -195,10 +196,27 @@ def authority(path: Path) -> str:
             if db.execute(
                 "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)
             ).fetchone():
+                condition = (
+                    " WHERE withdrawn!=0"
+                    if restrictions and table == "corridor_releases"
+                    else ""
+                )
+                if (
+                    condition
+                    and not db.execute(
+                        "SELECT 1 FROM corridor_releases WHERE withdrawn!=0"
+                    ).fetchone()
+                ):
+                    continue
                 rows.append(
                     (
                         table,
-                        sorted(map(repr, db.execute(f"SELECT {columns} FROM {table}"))),
+                        sorted(
+                            map(
+                                repr,
+                                db.execute(f"SELECT {columns} FROM {table}{condition}"),
+                            )
+                        ),
                     )
                 )
         return sha256(json.dumps(rows).encode()).hexdigest()
@@ -212,6 +230,7 @@ def restore(
     current_authority: str | None = None,
     checkpoint: tuple[str, int, str] | None = None,
     deleted_sessions: frozenset[str] = frozenset(),
+    serving_until_ns: int | None = None,
 ) -> ApiSettings:
     """Stage and verify before promotion. Supply current external controls for service use."""
     destination = destination.absolute()
@@ -254,5 +273,16 @@ def restore(
                 for s in deleted_sessions
             ):
                 raise ValueError("deletion conflict, quarantine restore")
+        if serving_until_ns is not None:
+            with closing(sqlite3.connect(dbpath)) as local, local:
+                local.execute(
+                    "CREATE TABLE IF NOT EXISTS recovery_lease(id INTEGER PRIMARY KEY CHECK(id=1),deadline INTEGER NOT NULL)"
+                )
+                local.execute(
+                    "INSERT OR REPLACE INTO recovery_lease VALUES(1,?)",
+                    (serving_until_ns,),
+                )
+            if time.time_ns() >= serving_until_ns:
+                raise ValueError("authority expired before promotion")
         temp.rename(destination)
     return settings_at(destination)

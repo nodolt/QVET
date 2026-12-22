@@ -22,6 +22,7 @@ from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from pydantic import BaseModel, ConfigDict, Field
 
+from qvet_autonomy.api import protection_queue as queue
 from qvet_autonomy.api.app import ApiSettings
 from qvet_autonomy.api.device_proof import Digest, SignedCapture
 from qvet_autonomy.api.recovery import authority, restore, snapshot
@@ -53,6 +54,7 @@ class Grant(BaseModel):
     generation: Digest
     storage: Digest
     access: Digest
+    restrictions: Digest | None = None
     history: tuple[Digest, ...]
     devices: tuple[Digest, ...]
     review: bool = False
@@ -62,6 +64,23 @@ class Grant(BaseModel):
     retain_until_ns: int = Field(gt=0)
     minimum_remaining_ns: int = Field(gt=0)
     allow_reclaim: bool
+
+
+class Renewal(BaseModel):
+    """Independent records supplied by an authorized operator over a private channel."""
+
+    model_config = ConfigDict(strict=True, frozen=True, extra="forbid")
+    serial: int = Field(gt=0)
+    control: Digest
+    generation: Digest
+    access: Digest
+    history: tuple[Digest, ...]
+    checkpoint: tuple[str, int, Digest] | None
+    deleted: frozenset[str]
+    inventory: Digest
+    issued_ns: int
+    until_ns: int
+    approval: Digest
 
 
 @dataclass(frozen=True)
@@ -188,14 +207,17 @@ class RecoverySet:
     reader: Reader
     trust: Path
 
-    def grant(self) -> Grant:
-        with closing(self.db()) as db:
-            row = db.execute(
-                "SELECT document FROM controls ORDER BY rowid DESC LIMIT 1"
-            ).fetchone()
+    def _latest(self, db: sqlite3.Connection) -> tuple[int, Grant]:
+        row = db.execute(
+            "SELECT rowid,document FROM controls ORDER BY rowid DESC LIMIT 1"
+        ).fetchone()
         if not row:
             raise ValueError("missing current authority")
-        grant = Grant.model_validate_json(row[0])
+        return int(row[0]), Grant.model_validate_json(row[1])
+
+    def grant(self) -> Grant:
+        with closing(self.db()) as db:
+            _, grant = self._latest(db)
         if time.time_ns() >= min(grant.valid_until_ns, grant.retain_until_ns):
             raise ValueError("expired authority")
         return grant
@@ -211,7 +233,7 @@ class RecoverySet:
         """Operator interlock before an access, deletion or purchase change."""
         with closing(self.db()) as db, db:
             db.execute("BEGIN IMMEDIATE")
-            g = self.grant()
+            _, g = self._latest(db)
             updated = g.model_copy(
                 update={
                     "review": True,
@@ -222,6 +244,129 @@ class RecoverySet:
             db.execute(
                 "INSERT INTO controls(document) VALUES(?)", (updated.model_dump_json(),)
             )
+
+    def _inventory(self, db: sqlite3.Connection, g: Grant) -> str:
+        rows = db.execute(
+            "SELECT * FROM expectations WHERE generation=? ORDER BY session",
+            (g.generation,),
+        ).fetchall()
+        if any(row[8] != "verified" for row in rows):
+            raise ValueError("unresolved protection")
+        return _digest(_encode(rows))
+
+    def reauthorize(self, decision: Renewal) -> Grant:
+        """Privileged, fresh external decision only. Never accept service or backup defaults."""
+        with closing(self.db()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            seq, g = self._latest(db)
+            now = time.time_ns()
+            if (
+                g.review
+                or not g.valid_until_ns
+                <= decision.issued_ns
+                <= now
+                < decision.until_ns
+                <= g.retain_until_ns
+                or now - decision.issued_ns > 300_000_000_000
+            ):
+                raise ValueError("review or invalid renewal interval")
+            if (
+                seq,
+                _digest(g.model_dump_json().encode()),
+                g.generation,
+                g.access,
+                g.history,
+                g.checkpoint,
+                g.deleted,
+                self._inventory(db, g),
+            ) != (
+                decision.serial,
+                decision.control,
+                decision.generation,
+                decision.access,
+                decision.history,
+                decision.checkpoint,
+                decision.deleted,
+                decision.inventory,
+            ):
+                raise ValueError("stale or conflicting authority")
+            self.generation(g)
+            for (session,) in db.execute(
+                "SELECT session FROM expectations WHERE generation=?", (g.generation,)
+            ):
+                self._read_capture(session, g)
+            if time.time_ns() >= decision.until_ns:
+                raise ValueError("decision expired during readback")
+            updated = g.model_copy(update={"valid_until_ns": decision.until_ns})
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS renewals(serial INTEGER PRIMARY KEY,decision TEXT NOT NULL, applied_ns INTEGER NOT NULL)"
+            )
+            db.execute(
+                "INSERT INTO renewals VALUES(?,?,?)",
+                (seq, decision.model_dump_json(), time.time_ns()),
+            )
+            db.execute(
+                "INSERT INTO controls(document) VALUES(?)", (updated.model_dump_json(),)
+            )
+            return updated
+
+    def export(self, destination: Path, decision: Renewal) -> None:
+        """Transfer immutable encrypted objects only. Independent controls travel separately."""
+        self.preflight(decision)
+        with self.guard(), TemporaryDirectory(dir=destination.parent) as folder:
+            g = self.grant()
+            if g.generation != decision.generation or g.review or destination.exists():
+                raise ValueError("changed generation or occupied destination")
+            stage = Path(folder) / "objects"
+            stage.mkdir(mode=0o700)
+            members = {"identity", g.generation}
+            members.update(self.read_capture(name)[0].digest for name in self.pending())
+            for name in members:
+                with (stage / name).open("xb") as output:
+                    output.write(_read(self.reader.objects / name))
+            verifier = RecoverySet(Reader(stage, self.reader.key_file), self.trust)
+            verifier.generation(g)
+            for session in verifier.pending():
+                verifier.read_capture(session)
+            if self.grant() != g:
+                raise ValueError("control changed")
+            stage.rename(destination)
+
+    def preflight(self, decision: Renewal) -> None:
+        """Verify a transferred set against a separately supplied current inventory."""
+        with closing(self.db()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            seq, g = self._latest(db)
+            if (
+                time.time_ns() - decision.issued_ns > 300_000_000_000
+                or g.review
+                or not decision.issued_ns
+                <= time.time_ns()
+                < min(g.valid_until_ns, g.retain_until_ns, decision.until_ns)
+            ):
+                raise ValueError("inactive import")
+            if (
+                seq,
+                _digest(g.model_dump_json().encode()),
+                g.generation,
+                g.access,
+                g.history,
+                g.checkpoint,
+                g.deleted,
+                self._inventory(db, g),
+            ) != (
+                decision.serial,
+                decision.control,
+                decision.generation,
+                decision.access,
+                decision.history,
+                decision.checkpoint,
+                decision.deleted,
+                decision.inventory,
+            ):
+                raise ValueError("import pin mismatch")
+            with TemporaryDirectory(dir=self.trust) as folder:
+                self._restore(Path(folder) / "verify")
 
     def coverage(self) -> dict[str, int]:
         entries = self.pending()
@@ -286,6 +431,7 @@ class RecoverySet:
                 current_authority=g.access,
                 checkpoint=g.checkpoint,
                 deleted_sessions=g.deleted,
+                serving_until_ns=min(g.valid_until_ns, g.retain_until_ns),
             )
 
     def pending(self) -> dict[str, str]:
@@ -300,7 +446,9 @@ class RecoverySet:
             }
 
     def read_capture(self, session: str) -> tuple[Receipt, Requests]:
-        g = self.grant()
+        return self._read_capture(session, self.grant())
+
+    def _read_capture(self, session: str, g: Grant) -> tuple[Receipt, Requests]:
         if g.review or session in g.deleted:
             raise ValueError("deletion hold")
         with closing(self.db()) as db:
@@ -412,6 +560,7 @@ def rotate(
             generation=generation,
             storage=storage,
             access=access,
+            restrictions=authority(root / "enterprise.sqlite3", restrictions=True),
             history=history,
             devices=tuple(_digest(_encode(row)) for row in keys),
             checkpoint=checkpoint,
@@ -477,19 +626,108 @@ class Custody:
             raise ValueError("capture not eligible for protection")
         return str(row[0]), str(row[1]), int(row[2]), str(row[3]), str(row[4])
 
+    def check_authority(self) -> Grant:
+        g = self.archive.grant()
+        if (
+            g.review
+            or not g.restrictions
+            or authority(self.service, restrictions=True) != g.restrictions
+            or _history(self.service) != g.history
+        ):
+            raise ValueError("authority review required")
+        return g
+
     def drain(self, capture_root: Path, *, limit: int = 16) -> int:
+        """A persistent lease per row. Pause the whole scope on shared failures."""
         if not 1 <= limit <= 256:
             raise ValueError("invalid outbox batch")
+        count = 0
         with closing(
-            sqlite3.connect(self.service.resolve().as_uri() + "?mode=ro", uri=True)
+            sqlite3.connect(self.service.resolve().as_uri() + "?mode=rw", uri=True)
         ) as db:
-            items = db.execute(
-                "SELECT session_id FROM capture_protection WHERE state='pending' ORDER BY accepted_ns,session_id LIMIT ?",
-                (limit,),
-            ).fetchall()
-        for (session,) in items:
-            self.recover_pending(capture_root, session)
-        return len(items)
+            barrier = db.execute(
+                "SELECT request FROM protection_barrier WHERE held IS NULL"
+            ).fetchone()
+            if barrier:
+                self.archive.hold()
+                with db:
+                    db.execute(
+                        "UPDATE protection_barrier SET held=request WHERE request=?",
+                        barrier,
+                    )
+                queue.heartbeat(db, "held", 3)
+                return 0
+            if queue.paused(db):
+                return 0
+            try:
+                g = self.check_authority()
+                queue.heartbeat(db)
+                for _ in range(limit):
+                    item = queue.claim(db)
+                    if not item:
+                        break
+                    try:
+                        if self.archive.grant() != g:
+                            raise ValueError("authority changed")
+                        self.recover_pending(capture_root, item.session)
+                    except (ValueError, KeyError, TypeError) as exc:
+                        item.finish(db, "paused")
+                        if self.check_authority() != g:
+                            raise ValueError("authority changed") from exc
+                        self.archive.generation(g)
+                        item.finish(db, "review")
+                    except (OSError, sqlite3.Error):
+                        item.finish(db, "paused")
+                        raise
+                    else:
+                        item.finish(db)
+                        count += 1
+                if not count:
+                    self.archive.generation(g)
+                self._respond(db, limit, capture_root)
+            except (OSError, ValueError, sqlite3.Error):
+                queue.heartbeat(db, "unavailable", 3)
+                raise
+        return count
+
+    def _respond(self, db: sqlite3.Connection, limit: int, capture_root: Path) -> None:
+        rows = db.execute(
+            """SELECT c.session_id,c.requested,p.manifest,p.generation FROM protection_checks c
+            JOIN capture_protection p USING(session_id)
+            WHERE checked IS NULL ORDER BY requested LIMIT ?""",
+            (limit,),
+        ).fetchall()
+        for session, requested, manifest, prior in rows:
+            if prior != self.archive.grant().generation:
+                self.recover_pending(capture_root, session)
+            with self.archive.guard(), db:
+                g = self.check_authority()
+                self.archive.generation(g)
+                proof, _ = self.archive.read_capture(session)
+                tenant, device, epoch, current, key = self._identity(session)
+                if (
+                    (proof.manifest, proof.tenant, proof.device, proof.epoch)
+                    != (manifest, tenant, device, epoch)
+                    or current != manifest
+                    or _digest(_encode([tenant, device, epoch, key])) not in g.devices
+                ):
+                    raise ValueError("conflicting request")
+                for other in self.archive.pending():
+                    if other != session:
+                        self.archive.read_capture(other)
+                if self.archive.grant() != g or self.archive.coverage()["unresolved"]:
+                    raise ValueError("incomplete recovery chain")
+                db.execute(
+                    """UPDATE protection_checks SET checked=?,receipt=?,expires=?
+                    WHERE session_id=? AND requested=?""",
+                    (
+                        time.time_ns(),
+                        proof.digest,
+                        min(g.valid_until_ns, g.retain_until_ns),
+                        session,
+                        requested,
+                    ),
+                )
 
     def recover_pending(self, capture_root: Path, session: str) -> Receipt:
         """Resume an acknowledged handoff directly from persisted service inputs."""
@@ -508,7 +746,7 @@ class Custody:
 
     def protect(self, session: str, requests: Requests) -> Receipt:
         archive = self.archive
-        g = archive.grant()
+        g = self.check_authority()
         tenant, device, epoch, manifest, key = self._identity(session)
         if (
             g.review
@@ -544,9 +782,12 @@ class Custody:
                 (g.generation, session),
             ).fetchone() != (expected,):
                 raise ValueError("conflicting witnessed input")
-        archive.storage(g)
+        archive.generation(g)
         stored = AppendOnly(archive.reader).put(context, raw)
         with closing(archive.db()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            if self.check_authority() != g:
+                raise ValueError("authority changed")
             if (
                 db.execute(
                     """UPDATE expectations SET state='verified'
@@ -573,7 +814,7 @@ class Custody:
         return proof
 
     def permit(self, proof: Receipt, requests: Requests) -> None:
-        g = self.archive.grant()
+        g = self.check_authority()
         if (
             g.review
             or not g.allow_reclaim

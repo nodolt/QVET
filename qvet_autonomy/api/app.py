@@ -58,6 +58,8 @@ class ApiSettings:
     worldgraph_database_path: Path
     capture_root: Path
     request_limit_per_minute: int = 120
+    protection_limit: int = 0
+    protected_checkout: bool = False
 
     @classmethod
     def from_environment(cls) -> "ApiSettings":
@@ -73,6 +75,8 @@ class ApiSettings:
                 os.environ.get("QVET_WORLDGRAPH_DB", root / "worldgraph.sqlite3")
             ),
             capture_root=Path(os.environ.get("QVET_CAPTURE_ROOT", root / "captures")),
+            protected_checkout=os.environ.get("QVET_PROTECTED_CHECKOUT") == "1",
+            protection_limit=int(os.environ.get("QVET_PROTECTION_LIMIT", "0")),
             request_limit_per_minute=int(
                 os.environ.get("QVET_API_REQUESTS_PER_MINUTE", "120")
             ),
@@ -317,6 +321,7 @@ class ChunkReply(CaptureReply):
 
 class CaptureDetails(CaptureReply):
     protection: str
+    durability: dict[str, object] | None = None
     capture_manifest_sha256: str | None
     processing_error: str | None = None
 
@@ -372,6 +377,8 @@ def create_app(
                 settings.enterprise_database_path, settings.capture_root
             ) as store:
                 identity = store.authenticate(token)
+                if not store.serving_allowed():
+                    raise ApiError(503, "AUTHORITY_EXPIRED", "Recovery review required")
         except PermissionError as error:
             raise ApiError(
                 401, "UNAUTHORIZED", "A valid bearer credential is required"
@@ -578,6 +585,22 @@ def create_app(
             raise ApiError(404, "PURCHASE_NOT_FOUND", "Corridor purchase not found")
         try:
             with CorridorStore(settings.enterprise_database_path) as store:
+                if payment and settings.protected_checkout:
+                    from qvet_autonomy.api.protection_queue import require_hold
+
+                    if not store.connection.execute(
+                        "SELECT 1 FROM corridor_purchases WHERE purchase_id=? AND buyer=?",
+                        (purchase_id, identity.tenant_id),
+                    ).fetchone():
+                        raise ApiError(
+                            404, "PURCHASE_NOT_FOUND", "Corridor purchase not found"
+                        )
+                    try:
+                        require_hold(store.connection)
+                    except TimeoutError as exc:
+                        raise ApiError(
+                            503, "PAYMENT_UNAVAILABLE", "Independent hold unavailable"
+                        ) from exc
                 result = checkout.purchase(
                     store, identity.tenant_id, purchase_id, payment, int(time.time())
                 )
@@ -1018,7 +1041,12 @@ def create_app(
                     created_at_ns=int(payload.created_at_ns),
                     identity=identity,
                     signed_manifest=payload.signed_manifest,
+                    pending_limit=settings.protection_limit,
                 )
+        except BufferError as error:
+            raise ApiError(
+                429, "PROTECTION_FULL", "Retain capture and retry later"
+            ) from error
         except PermissionError as error:
             raise ApiError(
                 403,
@@ -1039,6 +1067,8 @@ def create_app(
     def get_capture_session(
         session_id: str,
         identity: Annotated[Principal, Depends(capture_reader)],
+        response: Response,
+        durability: Annotated[str | None, Query(pattern="^[a-f0-9]{64}$")] = None,
     ) -> dict[str, object]:
         try:
             with EnterpriseStore(
@@ -1051,6 +1081,11 @@ def create_app(
                 ):
                     raise ValueError("capture belongs to another device")
                 result = _capture_payload(session)
+                if durability:
+                    response.headers["Cache-Control"] = "private, no-store"
+                    result["durability"] = store.protection_receipt(
+                        session_id, durability
+                    )
                 result["protection"] = store.protection_status(
                     identity.tenant_id, session_id
                 )
@@ -1140,7 +1175,12 @@ def create_app(
                     session_id,
                     int(payload.completed_at_ns),
                     identity=identity,
+                    pending_limit=settings.protection_limit,
                 )
+        except BufferError as error:
+            raise ApiError(
+                429, "PROTECTION_FULL", "Retain capture and retry later"
+            ) from error
         except PermissionError as error:
             raise ApiError(
                 403, "DEVICE_FORBIDDEN", "The device credential was rejected"

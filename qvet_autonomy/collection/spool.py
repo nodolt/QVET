@@ -17,6 +17,7 @@ from urllib.error import HTTPError
 from urllib.parse import quote, urlsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
+from qvet_autonomy.api import protection_queue as queue
 from qvet_autonomy.api.device_proof import SignedCapture, chunk_commitment
 from qvet_autonomy.contracts._base import JsonValue, canonical_json, serialize_value
 from qvet_autonomy.contracts.observation_chunk import ObservationChunkV1
@@ -58,7 +59,9 @@ class CaptureSpool:
         self._db.execute("PRAGMA foreign_keys = ON")
         self._db.execute("PRAGMA journal_mode = WAL")
         self._db.execute("PRAGMA synchronous = FULL")
-        self._db.executescript("""
+        self._db.executescript(
+            queue.SCHEMA
+            + """
             CREATE TABLE IF NOT EXISTS spool_meta (
                 id INTEGER PRIMARY KEY CHECK(id = 1), tenant TEXT, device TEXT,
                 through_ns INTEGER, refused INTEGER NOT NULL DEFAULT 0,
@@ -80,7 +83,8 @@ class CaptureSpool:
                 session_id TEXT PRIMARY KEY REFERENCES sealed_captures(session_id),
                 state TEXT NOT NULL, generation TEXT, digest TEXT
             );
-        """)
+        """
+        )
 
     def __enter__(self) -> Self:
         return self
@@ -297,13 +301,25 @@ class CaptureSpool:
                 result["reclaimable_bytes"] = size
         return result
 
-    def protect(self, ident: str, custody: Custody, *, reclaim: bool = False) -> int:
+    def protect(
+        self,
+        ident: str,
+        custody: Custody,
+        *,
+        reclaim: bool = False,
+        existing: bool = False,
+    ) -> int:
         """Retry durable completed requests. Only the local independent verifier authorizes release."""
         if self.protection(ident) == "reclaimed":
             return 0
         requests = self.retained(ident)
         try:
-            proof = custody.protect(ident, requests)
+            if existing:
+                proof, stored = custody.archive.read_capture(ident)
+                if stored != requests:
+                    raise ValueError("retained input conflict")
+            else:
+                proof = custody.protect(ident, requests)
             with self._db:
                 self._db.execute(
                     """INSERT INTO custody VALUES(?,?,?,?)
@@ -352,11 +368,20 @@ class CaptureSpool:
     def upload_one(self, send: Send, *, custody: Custody | None = None) -> str | None:
         ident = self._upload(send)
         if custody is not None:
-            pending = self._db.execute(
-                """SELECT session_id FROM custody WHERE state IN ('pending','blocked','verified') ORDER BY rowid LIMIT 1"""
-            ).fetchone()
-            if pending:
-                self.protect(str(pending[0]), custody)
+            item = queue.claim(self._db, local=True)
+            if item:
+                try:
+                    custody.check_authority()
+                except (ValueError, OSError, sqlite3.Error):
+                    queue.heartbeat(self._db, "unavailable", 5)
+                    item.finish(self._db, "paused")
+                    raise
+                try:
+                    self.protect(item.session, custody)
+                except (ValueError, OSError, sqlite3.Error):
+                    item.finish(self._db, "review")
+                    raise
+                item.finish(self._db)
         return ident
 
     def _upload(self, send: Send) -> str | None:

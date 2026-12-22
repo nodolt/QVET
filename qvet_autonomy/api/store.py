@@ -18,6 +18,7 @@ from pathlib import Path
 from types import TracebackType
 from typing import Self
 
+from qvet_autonomy.api import protection_queue
 from qvet_autonomy.api.device_proof import (
     SignedCapture,
     chunk_commitment,
@@ -442,6 +443,7 @@ class EnterpriseStore:
         created_at_ns: int,
         identity: Principal | None = None,
         signed_manifest: SignedCapture | None = None,
+        pending_limit: int = 0,
     ) -> CaptureSession:
         for value, name in (
             (tenant_id, "tenant_id"),
@@ -507,6 +509,18 @@ class EnterpriseStore:
                         "capture session identifier has conflicting metadata"
                     )
                 return session
+            if (
+                signed_manifest
+                and pending_limit
+                and self._connection.execute(
+                    """
+                SELECT 1 FROM (SELECT session_id FROM capture_protection WHERE state='pending'
+                    UNION ALL SELECT session_id FROM capture_sessions WHERE status='OPEN')
+                LIMIT 1 OFFSET ?""",
+                    (pending_limit - 1,),
+                ).fetchone()
+            ):
+                raise BufferError("protection backlog full")
             self._connection.execute(
                 """INSERT INTO capture_sessions (
                     session_id, tenant_id, device_id, status, expected_chunk_count,
@@ -748,6 +762,7 @@ class EnterpriseStore:
         completed_at_ns: int,
         *,
         identity: Principal | None = None,
+        pending_limit: int = 0,
     ) -> CaptureSession:
         _require_sqlite_integer(completed_at_ns, "completed_at_ns")
         with self._connection:
@@ -768,6 +783,15 @@ class EnterpriseStore:
                         "signed completion conflicts with the accepted time"
                     )
                 return session
+            if (
+                attestation
+                and pending_limit
+                and self._connection.execute(
+                    "SELECT 1 FROM capture_protection WHERE state='pending' LIMIT 1 OFFSET ?",
+                    (pending_limit - 1,),
+                ).fetchone()
+            ):
+                raise BufferError("protection backlog full")
             if session.received_chunk_count != session.expected_chunk_count:
                 raise ValueError("capture session is incomplete")
             rows = self._connection.execute(
@@ -806,6 +830,18 @@ class EnterpriseStore:
                 )
         return self.capture_session(tenant_id, session_id)
 
+    def serving_allowed(self) -> bool:
+        if not self._connection.execute(
+            "SELECT 1 FROM sqlite_master WHERE name='recovery_lease'"
+        ).fetchone():
+            return True
+        return bool(
+            self._connection.execute(
+                "SELECT 1 FROM recovery_lease WHERE id=1 AND deadline>?",
+                (time.time_ns(),),
+            ).fetchone()
+        )
+
     def protection_status(self, tenant: str, session: str) -> str:
         row = self._connection.execute(
             """SELECT p.state FROM capture_protection p JOIN capture_sessions s USING(session_id)
@@ -813,6 +849,57 @@ class EnterpriseStore:
             (tenant, session),
         ).fetchone()
         return str(row[0]) if row else "unknown"
+
+    def protection_receipt(self, session: str, manifest: str) -> dict[str, object]:
+        """Fresh challenge. A stored observation alone never returns durable success."""
+        db = self._connection
+        start = time.time_ns()
+        with db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute(
+                """SELECT manifest,state FROM capture_protection WHERE session_id=?""",
+                (session,),
+            ).fetchone()
+            if not row:
+                return {"state": "unknown"}
+            if row[0] != manifest:
+                return {"state": "conflict"}
+            health = db.execute("SELECT beat,reason FROM protection_health").fetchone()
+            if not health or health[1] or not 0 <= start - health[0] < 10_000_000_000:
+                return {"state": "unavailable"}
+            if row[1] != "verified":
+                issue = db.execute(
+                    "SELECT reason FROM protection_retry WHERE session_id=?", (session,)
+                ).fetchone()
+                return {
+                    "state": "conflict" if issue and issue[0] == "review" else "pending"
+                }
+            db.execute(
+                """INSERT INTO protection_checks(session_id,requested) VALUES(?,?)
+                ON CONFLICT(session_id) DO UPDATE SET requested=excluded.requested,checked=NULL,receipt=NULL""",
+                (session, start),
+            )
+        end = time.monotonic() + 2
+        while time.monotonic() < end:
+            time.sleep(0.05)
+            reply = db.execute(
+                "SELECT checked,receipt,expires FROM protection_checks WHERE session_id=? AND requested>=?",
+                (session, start),
+            ).fetchone()
+            if (
+                reply
+                and reply[0]
+                and start <= reply[0] <= time.time_ns() < reply[2]
+                and reply[1]
+            ):
+                return {
+                    "state": "verified",
+                    "manifest": manifest,
+                    "receipt": reply[1],
+                    "checked_ns": str(reply[0]),
+                    "expires_ns": str(reply[2]),
+                }
+        return {"state": "unavailable"}
 
     last_claim_begin_ns: int = 0
 
@@ -1190,7 +1277,8 @@ class EnterpriseStore:
     def _initialize_schema(self) -> None:
         with self._connection:
             self._connection.executescript(
-                """
+                protection_queue.SCHEMA
+                + """
                 CREATE TABLE IF NOT EXISTS enterprise_metadata (
                     singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
                     schema_version INTEGER NOT NULL
@@ -1243,6 +1331,9 @@ class EnterpriseStore:
                     published_tile_id TEXT,
                     published_tile_version INTEGER
                 );
+                CREATE TABLE IF NOT EXISTS protection_checks(
+                  session_id TEXT PRIMARY KEY REFERENCES capture_sessions(session_id),
+                  requested INTEGER NOT NULL, checked INTEGER, receipt TEXT, expires INTEGER);
                 CREATE TABLE IF NOT EXISTS capture_protection (
                     session_id TEXT PRIMARY KEY REFERENCES capture_sessions(session_id),
                     manifest TEXT NOT NULL, accepted_ns INTEGER NOT NULL,

@@ -59,7 +59,7 @@ class PilotRecoveryTests(unittest.TestCase):
             )
             self.assertEqual(
                 fingerprint(contract),
-                "c5b87035d3222903171385e1991b19673138e300dbaeb5d817f47452ca95413c",
+                "f023c2a2958afe1d35891248f0cebfd9faed98613695e8f469b1ef11fb356914",
             )
             paths = contract["paths"]
             for path, methods in paths.items():

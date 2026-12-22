@@ -89,7 +89,10 @@ class ProtectionTests(unittest.TestCase):
                 self.assertRaises(OSError),
             ):
                 verifier.drain(live.capture_root)
-            self.assertEqual(verifier.drain(live.capture_root), 1)
+            self.assertEqual(verifier.drain(live.capture_root), 0)
+            with patch("time.time_ns", return_value=time.time_ns() + 4 * NS):
+                resumed = Custody(live.enterprise_database_path, archive)
+                self.assertEqual(resumed.drain(live.capture_root), 1)
             self.assertEqual(verifier.drain(live.capture_root), 0)
             with CaptureSpool(path, byte_limit=limit) as spool:
                 spool.protect("first", verifier)

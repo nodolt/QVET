@@ -87,6 +87,7 @@ def build_parser() -> argparse.ArgumentParser:
     recovery.add_argument("--limit", type=int, default=10)
     worker = commands.add_parser("process-captures")
     worker.add_argument("--once", action="store_true")
+    worker.add_argument("--heartbeat", type=Path)
     worker.add_argument("--poll-seconds", type=float, default=2)
     calibration = worker.add_mutually_exclusive_group(required=True)
     calibration.add_argument("--calibrations", type=Path)
@@ -133,6 +134,7 @@ def main(arguments: list[str] | None = None) -> int:
             create_app(settings, checkout=checkout),
             host=options.host,
             port=options.port,
+            access_log=False,
         )
         return 0
     if options.command == "process-captures":
@@ -145,6 +147,19 @@ def main(arguments: list[str] | None = None) -> int:
     with EnterpriseStore(
         settings.enterprise_database_path, settings.capture_root
     ) as store:
+        if settings.protected_checkout and options.command in (
+            "withdraw-corridor",
+            "revoke-device-key",
+        ):
+            from contextlib import closing
+
+            from qvet_autonomy.api.protection_queue import require_hold
+
+            with closing(sqlite3.connect(settings.enterprise_database_path)) as control:
+                try:
+                    require_hold(control)
+                except TimeoutError as error:
+                    parser.error(str(error))
         if options.command == "publish-corridor":
             try:
                 pins = tuple(
@@ -292,6 +307,8 @@ def _process_captures(settings: ApiSettings, options: argparse.Namespace) -> int
         while True:
             try:
                 result = worker.run_once()
+                if options.heartbeat:
+                    options.heartbeat.touch()
             except sqlite3.OperationalError:
                 result = "STORAGE_UNAVAILABLE"
             if result is not None or options.once:
