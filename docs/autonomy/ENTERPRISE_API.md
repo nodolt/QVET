@@ -2,6 +2,31 @@
 
 The enterprise API is a Python modular-monolith boundary over the existing autonomy stores. It does not duplicate WorldGraph, campaign, reward, or settlement business logic in Next.js.
 
+## Open the API reference
+
+Use Python 3.12 with [the autonomy dependencies](../../requirements-autonomy.txt) and Node 22 with npm. The preview exports the application schema using disposable state. It binds only to loopback and serves the native Swagger UI without business routes. The first launch retrieves the pinned Swagger UI archive from the npm registry and checks its digest. No wallet, credential, validator or dataset is required.
+
+Windows PowerShell
+
+```powershell
+.\.venv\Scripts\python.exe -B -m scripts.api_reference serve --open
+```
+
+Linux
+
+```sh
+.venv/bin/python -B -m scripts.api_reference serve --open
+```
+
+Open [the native view](http://127.0.0.1:8765/docs) or [the grouped reference](http://127.0.0.1:8765/reference). Stop with Ctrl+C. For a fully offline copy run the following from the activated environment with a fresh destination. Open `QVET-API-Reference.html` directly. The static reference includes internal links, parameters, response headers and schema definitions. It never executes requests.
+
+```sh
+python -m scripts.api_reference build ../qvet-reference
+python -m scripts.api_reference verify ../qvet-reference
+```
+
+For `GET /api/autonomy/v1/corridor-purchases/{purchase_id}/artifact`, keep the original purchase URL. The buyer needs bearer authentication and `world:read`. The optional `PAYMENT-SIGNATURE` header carries the payment submission. A 402 describes required terms, a 202 asks for a later read of the same URL, and a 200 delivers GeoJSON with the original receipt. The reference lists the other response codes and exact header names.
+
 ## State ownership
 
 | State                                                                                      | Owner                       |
