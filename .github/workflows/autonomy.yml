@@ -9,6 +9,48 @@ permissions:
   contents: read
 
 jobs:
+  release-fixtures:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@6044e13b5dc448c55e2357c09f80417699197238
+        with:
+          node-version: "22.23.3"
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405
+        with:
+          python-version: "3.12.14"
+      - run: corepack enable && python -m scripts.release_checks prepare
+      - run: .venv/bin/python -m scripts.release_gate run "$RUNNER_TEMP/fixtures"
+      - run: .venv/bin/python -m scripts.release_gate verify "$RUNNER_TEMP/fixtures"
+      - run: .venv/bin/python -m unittest discover -s tests -p "test_*.py"
+
+  host-rust:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        manifest: [native/x402-buyer, solana, native/ray-evidence]
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - run: rustup show active-toolchain && rustc --version && cargo --version
+      - run: python3 -m scripts.release_checks host "${{ matrix.manifest }}"
+      - if: matrix.manifest != 'native/ray-evidence'
+        uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405
+        with:
+          python-version: "3.12.14"
+      - if: matrix.manifest != 'native/ray-evidence'
+        run: |
+          python -m venv .venv
+          .venv/bin/python -m pip install -r requirements-release.txt
+          .venv/bin/python -m scripts.release_corpus write "$RUNNER_TEMP/archive"
+          .venv/bin/python -m scripts.release_checks archive "${{ matrix.manifest }}" "$RUNNER_TEMP/archive"
+
   contracts:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -63,10 +105,11 @@ jobs:
           echo "a7205ff29bcf0f7199740225ecae2b85a28ea9668892d5ec21bd9749882984a1  $RUNNER_TEMP/agave.tar.bz2" | sha256sum --check
           tar -xjf "$RUNNER_TEMP/agave.tar.bz2" -C "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/solana-release/bin" >> "$GITHUB_PATH"
-      - run: mkdir -p .tmp && pnpm test:marketplace:local --evidence-dir .tmp/ci-evidence
+      - run: mkdir -p .tmp "$QVET_PILOT_RUN" && pnpm test:marketplace:local --evidence-dir .tmp/ci-evidence && python -m scripts.release_rehearsal "$QVET_PILOT_RUN"
         if: matrix.proof == 'legacy'
         env:
           QVET_SBF_BOOTSTRAP: "1"
+          QVET_PILOT_RUN: ${{ runner.temp }}/recovery
       - run: mkdir -p .tmp && pnpm test:marketplace:local --device-proof --useful-coverage --evidence-dir .tmp/ci-device-evidence
         if: matrix.proof == 'protected'
         env:
