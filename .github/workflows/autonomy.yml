@@ -109,7 +109,7 @@ jobs:
         if: matrix.proof == 'legacy'
         env:
           QVET_SBF_BOOTSTRAP: "1"
-          QVET_PILOT_RUN: ${{ runner.temp }}/recovery
+          QVET_PILOT_RUN: .tmp/recovery
       - run: mkdir -p .tmp && pnpm test:marketplace:local --device-proof --useful-coverage --evidence-dir .tmp/ci-device-evidence
         if: matrix.proof == 'protected'
         env:
