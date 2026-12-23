@@ -1,6 +1,6 @@
 ---
 name: qvet-backend-verification
-description: Verify and review QVET backend changes across qvet_autonomy, qvet_demo, solana, schemas, lib, tests, and scripts. Use for backend implementation, contract changes, traffic safety logic, Solana settlement work, dependency changes, or technical due diligence.
+description: Verify and review QVET backend changes across qvet_autonomy, qvet_demo, solana, schemas, lib, tests, and scripts. Use for backend implementation, contract changes, legacy compatibility, Solana settlement work, dependency changes, or technical due diligence.
 ---
 
 # QVET backend verification
@@ -9,7 +9,7 @@ description: Verify and review QVET backend changes across qvet_autonomy, qvet_d
 
 1. Read `AGENTS.md` and the nearest architecture or subsystem document.
 2. Inspect `git status`, the changed files, adjacent tests, and shared schemas.
-3. Classify each change as autonomy, traffic, Solana, or shared infrastructure.
+3. Classify each change as autonomy, legacy simulation, Solana, or shared infrastructure.
 4. Keep marketing routes and components out of scope unless the request names them.
 
 ## Preserve invariants
@@ -22,7 +22,7 @@ description: Verify and review QVET backend changes across qvet_autonomy, qvet_d
 - Reject malformed collections instead of filtering invalid entries.
 - Update Python contracts, JSON schemas, fixtures, and consumers together.
 
-### Traffic
+### Legacy regression boundaries
 
 - Keep deterministic safety controls above learned or adaptive decisions.
 - Release remote control at the configured watchdog boundary.
@@ -39,6 +39,8 @@ description: Verify and review QVET backend changes across qvet_autonomy, qvet_d
 
 ## Run focused checks first
 
+Use the [change matrix](../../../AGENTS.md) from a project virtual environment. For permissions, run `python -m unittest tests.autonomy.test_api_matrix`. For publication or recovery, run `python -m unittest tests.autonomy.test_release_restart tests.autonomy.test_pilot_recovery` before the isolated [rehearsals](../../../docs/autonomy/AGENT_TOOLING.md). Preserve failed attempts and separate fixture, local-validator and hosted outcomes.
+
 ```powershell
 .\.venv\Scripts\python.exe -m unittest tests.autonomy.test_contracts tests.autonomy.test_missions tests.autonomy.test_rewards tests.autonomy.test_settlement
 .\.venv\Scripts\python.exe -m unittest tests.autonomy.test_workflow_store tests.autonomy.test_workflow_cli tests.autonomy.test_demo_bundle
@@ -52,8 +54,8 @@ For Rust or Anchor changes:
 
 ```powershell
 cargo fmt --all --manifest-path solana\Cargo.toml -- --check
-cargo test --workspace --all-targets --manifest-path solana\Cargo.toml
-cargo clippy --workspace --all-targets --manifest-path solana\Cargo.toml -- -D warnings
+cargo test --locked --workspace --all-targets --manifest-path solana\Cargo.toml
+cargo clippy --locked --workspace --all-targets --manifest-path solana\Cargo.toml -- -D warnings
 ```
 
 ## Run repository gates

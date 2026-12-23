@@ -5,6 +5,8 @@ description: Validate offline QVET radar, LiDAR, GNSS/IMU, MCAP, localization, f
 
 # QVET sensor replay
 
+Use an activated Python 3.12 environment at the repository root. Keep recordings outside the checkout. Repeated views of one recording count as one acquisition. Treat a missing return as unresolved.
+
 For evidence conflicts or revisit changes, start with
 `python -m scripts.autonomy_context --subsystem sensor-replay --text` and run
 `python -m scripts.autonomy_context --verify-profile sensor-evidence`.

@@ -1,5 +1,5 @@
 ---
-description: QVET backend contract, traffic safety, and settlement invariants
+description: QVET backend contract, legacy safety, and settlement invariants
 globs: qvet_autonomy/**/*.py,qvet_demo/**/*.py,solana/**/*.rs,schemas/**/*.json,lib/**/*,tests/**/*,scripts/**/*
 alwaysApply: false
 ---
@@ -7,11 +7,11 @@ alwaysApply: false
 # Backend safety
 
 - Read `AGENTS.md` and `.agents/skills/qvet-backend-verification/SKILL.md` first.
-- Keep autonomy, traffic, and Solana boundaries explicit.
+- Keep autonomy, legacy, and Solana boundaries explicit.
 - Preserve canonical serialization, observation lineage, and deterministic fixtures.
 - Keep JSON USDC amounts in positive safe integer atomic units that also fit unsigned 64-bit limits.
 - Reject malformed boundary data. Do not coerce booleans, numeric strings, or fractions into integer fields.
-- Keep traffic watchdogs, interlocks, clearance timing, and local fallback deterministic.
+- Preserve legacy watchdogs, interlocks, clearance timing, and local fallback deterministic.
 - Treat direct corridor UDP transport as unauthenticated until its transport layer verifies peers.
 - Preserve Solana signer, PDA, mint, vault, replay, and arithmetic checks.
 - Never broadcast transactions or issue physical controller commands during tests.

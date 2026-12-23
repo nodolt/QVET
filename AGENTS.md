@@ -2,29 +2,29 @@
 
 Read this file before editing. Keep changes focused, typed, testable, and consistent with the product boundaries below.
 
-## Product tracks
+## Current product and code map
 
-- `app/`, `components/`, `content/`: public website and operator interfaces.
-- `qvet_autonomy/`: mobile radar capture, deterministic replay, WorldGraph, behavior, freshness, missions, rewards, and export adapters.
-- `qvet_demo/`: municipal traffic perception, simulation, coordination, safety, controller, and hardware interfaces.
-- `solana/programs/qvet_marketplace/`: autonomy USDC campaign escrow and contributor settlement.
-- `solana/programs/qvet_device_registry/`: autonomy device registration, key epochs, rotation, revocation, and protected payout eligibility.
-- `solana/programs/qvet_protocol/`: municipal traffic attestations.
-- `schemas/`: canonical contracts shared across runtime boundaries.
+QVET collects fleet radar observations, plans coverage, versions map data in WorldGraph and delivers purchased releases to autonomy teams. Traffic control is discontinued. Keep historical material, legacy code and its regression tests intact.
 
-Do not merge autonomy and municipal traffic concepts into one runtime package. Shared public copy may describe both applications, but code boundaries remain explicit.
+- `qvet_autonomy/` owns capture, deterministic replay, missions, WorldGraph, freshness and exports. Keep radar captures, MCAP sessions and WorldGraph off-chain.
+- `qvet_autonomy/api/` owns the enterprise boundary. Follow [state ownership and the API contract](docs/autonomy/ENTERPRISE_API.md) and keep `schemas/` consistent.
+- `solana/programs/qvet_marketplace/` handles campaign escrow and integer USDC settlement. `solana/programs/qvet_device_registry/` handles device epochs, rotation and protected eligibility.
+- `qvet_demo/` and `solana/programs/qvet_protocol/` contain legacy simulation and attestations. Keep these separate from autonomy.
+- `app/`, `components/` and `content/` contain the website and operator interfaces.
 
-## Product truth
+Label synthetic fixtures, recorded replay, independent field measurements and hosted CI separately. A signed capture proves origin and integrity. It does not establish physical accuracy. Attribute hosted results to the exact tested commit. Never invent claims of deployments, performance, customers or certifications.
 
-- Treat deterministic fixtures, simulations, and mock settlement as demonstrations, not field results.
-- Keep the 34% traffic result labelled as a same-input simulation result.
-- Traffic is currently TRL 5, with TRL 6 next.
-- WorldGraph is a versioned spatial model, not a photorealistic city mesh.
-- Radar captures, MCAP sessions, and WorldGraph data stay off-chain.
-- Solana handles autonomy campaign escrow, integer USDC settlement, and replay protection.
-- Time-critical traffic decisions stay at the edge and do not wait for a blockchain transaction.
-- Railway and critical-infrastructure applications are exploratory until field evidence supports stronger wording.
-- Do not fabricate customers, deployments, transactions, certifications, benchmarks, or hardware performance.
+## Change decisions
+
+Run from the repository root in Python 3.12. Use Node 22 and the pnpm version in `package.json`. Use native Linux or Windows PowerShell with Ubuntu WSL for the isolated validator. In a fresh disposable checkout use `python -m scripts.release_checks prepare`, then activate the resulting virtual environment. Keep keys, private recordings and reports outside the source tree.
+
+| Change           | First check                                                | Broader check                                                                         | Required result                                                                                                        |
+| ---------------- | ---------------------------------------------------------- | ------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Upload or replay | `python -m unittest tests.autonomy.test_release_restart`   | [Release fixtures](#verification)                                                     | A repeated signed completion publishes once. Retain the device source until approval.                                  |
+| Permissions      | `python -m unittest tests.autonomy.test_api_matrix`        | [Release fixtures](#verification)                                                     | Match the policy, registered routes and exported contract. Keep denied state unchanged and private values out of logs. |
+| Map versions     | `python -m unittest tests.autonomy.test_world_store`       | `python -m unittest tests.autonomy.test_corridor_releases` and full discovery         | A correction creates a new version. Old bytes and lineage remain available.                                            |
+| Purchases        | `python -m unittest tests.autonomy.test_corridor_checkout` | [Local validator](docs/autonomy/RELEASE.md) and release fixtures                      | One debit per purchase. A retry returns the original receipt and bytes.                                                |
+| Recovery         | `python -m unittest tests.autonomy.test_pilot_recovery`    | [Two fresh legacy drills](docs/autonomy/AGENT_TOOLING.md) and the protected validator | Restore seven publications without duplicates and both paid releases. Preserve refusal controls.                       |
 
 ## Public website
 
@@ -56,6 +56,13 @@ Do not merge autonomy and municipal traffic concepts into one runtime package. S
 
 ## Verification
 
+Run the focused checks above before the broader suite. Release fixtures use a new private output directory on each run. Run the paired commands on the same source.
+
+```sh
+python -m scripts.release_gate run ../qvet-fixtures
+python -m scripts.release_gate verify ../qvet-fixtures
+```
+
 Use the repository toolchain and pinned lockfile.
 
 ```bash
@@ -86,7 +93,7 @@ cargo clippy --workspace --all-targets --manifest-path solana\Cargo.toml -- -D w
 ```
 
 Use `.agents/skills/qvet-backend-verification/SKILL.md` for backend contract,
-traffic safety, dependency, or Solana verification work. Keep mock settlement,
+legacy compatibility, dependency, or Solana verification work. Keep mock settlement,
 deterministic simulation, physical hardware, and live-chain evidence distinct.
 
 Use `.agents/skills/qvet-technology-research/SKILL.md` when evaluating an

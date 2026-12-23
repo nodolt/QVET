@@ -2,6 +2,25 @@
 
 QVET keeps project instructions in [AGENTS.md](../../AGENTS.md) and recurring workflows in [.agents/skills](../../.agents/skills). Other agent entrypoints route to the same instructions. The repo's dependencies, product runtime, and CI do not require an agent plugin.
 
+## Verification from the repository root
+
+Use the [change matrix](../../AGENTS.md) and [API reference](ENTERPRISE_API.md). Run `python -m scripts.autonomy_context --check` to check local paths, modules, package scripts and validator wiring without executing commands from Markdown.
+
+### Two fresh legacy drills
+
+Use the [release environment](RELEASE.md) with the project interpreter active. Repeat in two empty disposable working directories. The read-only recovery guard requires a directory under the current checkout's `.tmp`. Keep purchase data separate from the staged delivery. On PowerShell set `$env:QVET_PILOT_RUN = ".tmp/recovery"` and create the directory with `New-Item -ItemType Directory .tmp/recovery`. In Bash use the sequence below.
+
+```sh
+export QVET_PILOT_RUN=.tmp/recovery
+mkdir -p "$QVET_PILOT_RUN"
+pnpm test:marketplace:local --evidence-dir .tmp/ci-evidence
+python -m scripts.release_rehearsal "$QVET_PILOT_RUN"
+unset QVET_PILOT_RUN
+pnpm test:marketplace:local --device-proof --useful-coverage --evidence-dir .tmp/ci-device-evidence
+```
+
+Stop at the first failed command. The accounting step needs both `purchase.json` and `recovery/results.json` inside the rehearsal directory. Clear the variable before running protected coverage. On PowerShell use `Remove-Item Env:QVET_PILOT_RUN`.
+
 ## Subsystem maintenance
 
 [Maintenance contracts](maintenance-contracts.json) identify the source of truth, owners by component, upstream references and verification profiles. The CLI generates packets from the registry and current source fingerprints. No generated packet needs to be checked in. Use the same commands in a shell, editor or local model harness. If a client does not load the root instructions or support MCP resources, invoke the CLI explicitly.
