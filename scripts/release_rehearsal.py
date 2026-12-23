@@ -8,6 +8,11 @@ from scripts.release_checks import require
 
 
 def verify(root: Path) -> None:
+    for path in ("purchase.json", "recovery/results.json"):
+        require(
+            (root / path).is_file(),
+            f"Missing {path}. Check the legacy purchase step and its .tmp rehearsal path.",
+        )
     sale = json.loads((root / "purchase.json").read_bytes())
     restore = json.loads((root / "recovery/results.json").read_bytes())
     worker = sale["recovery"]

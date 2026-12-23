@@ -9,6 +9,20 @@ from pathlib import Path
 
 
 class AutonomyContextTests(unittest.TestCase):
+    def test_skill_and_package_references_are_checked_without_execution(self) -> None:
+        from scripts.autonomy_context import check_docs
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            guide = root / "guide.md"
+            guide.write_text("`.agents/skills/example/SKILL.md`\n`pnpm test:demo`")
+            self.assertEqual(len(check_docs(root, (guide,))), 2)
+            entry = root / ".agents/skills/example/SKILL.md"
+            entry.parent.mkdir(parents=True)
+            entry.touch()
+            (root / "package.json").write_text('{"scripts":{"test:demo":"exit 1"}}')
+            self.assertEqual(check_docs(root, (guide,)), [])
+
     def test_solana_defaults_and_protected_verification_detect_material_drift(
         self,
     ) -> None:

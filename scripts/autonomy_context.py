@@ -123,6 +123,8 @@ def _module_exists(root: Path, module: str) -> bool:
 def check_docs(root: Path, guides: tuple[Path, ...]) -> list[str]:
     root = root.resolve()
     errors: list[str] = []
+    package = root / "package.json"
+    tasks = json.loads(package.read_bytes())["scripts"] if package.is_file() else {}
     for path in guides:
         if not path.is_file():
             errors.append(f"{path}: guide is missing")
@@ -145,6 +147,66 @@ def check_docs(root: Path, guides: tuple[Path, ...]) -> list[str]:
                     errors.append(
                         f"{path}:{number}: missing source reference {reference}"
                     )
+            for task in re.findall(
+                r"\bpnpm(?:\.cmd)? (?:run )?([\w-]+:[\w:-]+|lint|build)\b", line
+            ):
+                if task not in tasks:
+                    errors.append(f"{path}:{number}: missing package script {task}")
+            for test in re.findall(r"\btests(?:\.[a-zA-Z0-9_]+)*\.test_\w+\b", line):
+                if not _module_exists(root, test):
+                    errors.append(f"{path}:{number}: missing test module {test}")
+    return errors
+
+
+def check_validator_steps(ci: str) -> list[str]:
+    """Check the actual validator job, including scope, order and failure propagation."""
+    job = re.search(
+        r"^  local-validator:\n(.*?)(?=^  [\w-]+:|\Z)", ci, re.MULTILINE | re.DOTALL
+    )
+    if not job:
+        return ["missing local-validator job"]
+    blocks = re.split(r"^      - ", job[1], flags=re.MULTILINE)
+    pilot = "QVET_PILOT_RUN: .tmp/recovery"
+    bootstrap = 'QVET_SBF_BOOTSTRAP: "1"'
+    expected = [
+        ('mkdir -p .tmp "$QVET_PILOT_RUN"', "legacy"),
+        ("pnpm test:marketplace:local --evidence-dir .tmp/ci-evidence", "legacy"),
+        ('python -m scripts.release_rehearsal "$QVET_PILOT_RUN"', "legacy"),
+        (
+            "mkdir -p .tmp && pnpm test:marketplace:local --device-proof --useful-coverage --evidence-dir .tmp/ci-device-evidence",
+            "protected",
+        ),
+    ]
+    errors = []
+    last = 0
+    for index, (command, variant) in enumerate(expected):
+        positions = [
+            i
+            for i, block in enumerate(blocks)
+            if f"        run: {command}" in block.splitlines()
+        ]
+        if len(positions) != 1 or positions[0] <= last:
+            errors.append(
+                f"missing, duplicate or out-of-order {variant} validator step {index + 1}"
+            )
+            continue
+        last = positions[0]
+        step = blocks[last].splitlines()
+        actual = {s.strip() for s in step if s.startswith("          ")}
+        required = {pilot} if variant == "legacy" else set()
+        if index in (1, 3):
+            required.add(bootstrap)
+        if (
+            f"        if: matrix.proof == '{variant}'" not in step
+            or actual != required
+            or "        env:" not in step
+            or any("continue-on-error:" in s for s in step)
+        ):
+            errors.append(
+                f"wrong condition or environment for {variant} validator step {index + 1}"
+            )
+    if ci.count("QVET_PILOT_RUN:") != 3:
+        errors.append("legacy rehearsal path must stay local to its three steps")
     return errors
 
 
@@ -247,8 +309,9 @@ def _solana_workspace(root: Path) -> tuple[dict[str, object], list[str]]:
     ):
         errors.append("marketplace Kit client program address differs from localnet")
     ci = read(".github/workflows/autonomy.yml")
+    errors.extend(check_validator_steps(ci))
     validator_steps = re.findall(
-        r"^\s*- run:.*?pnpm test:marketplace:local([^\n]*)", ci, re.MULTILINE
+        r"^        run: .*?pnpm test:marketplace:local([^\n]*)", ci, re.MULTILINE
     )
     if not any(
         {"--device-proof", "--useful-coverage"}.issubset(step.split())

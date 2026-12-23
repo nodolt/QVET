@@ -7,6 +7,7 @@ import csv
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -34,7 +35,9 @@ def digest(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def execute(*args: str, extra: dict[str, str] | None = None) -> None:
+def execute(
+    *args: str, extra: dict[str, str] | None = None, rust_report: Path | None = None
+) -> None:
     env = {
         k: v
         for k, v in os.environ.items()
@@ -50,9 +53,34 @@ def execute(*args: str, extra: dict[str, str] | None = None) -> None:
         f"Missing {args[0]}. Install the declared release prerequisite and retry.",
     )
     print("+", *args, flush=True)
-    subprocess.run(
-        [cmd or args[0], *args[1:]], cwd=ROOT, env=env | (extra or {}), check=True
+    result = subprocess.run(
+        [cmd or args[0], *args[1:]],
+        cwd=ROOT,
+        env=env | (extra or {}),
+        stdout=subprocess.PIPE if rust_report else None,
+        text=True,
+        check=False,
     )
+    if rust_report is not None:
+        print(result.stdout, end="")
+        counts = re.findall(
+            r"^test result: (?:ok|FAILED)\. (\d+) passed; (\d+) failed; (\d+) ignored;",
+            result.stdout,
+            re.MULTILINE,
+        )
+        if counts:
+            totals = [sum(map(int, col)) for col in zip(*counts, strict=True)]
+            rust_report.write_text(
+                json.dumps(
+                    {
+                        "commit": os.environ["GITHUB_SHA"],
+                        "passed": totals[0],
+                        "failed": totals[1],
+                        "ignored": totals[2],
+                    }
+                )
+            )
+    result.check_returncode()
 
 
 def pins() -> None:
@@ -121,7 +149,8 @@ def host(sub: str) -> None:
             args += ["--all-targets"]
         if task == "clippy":
             args += ["--", "-D", "warnings"]
-        execute("cargo", task, *args)
+        report = os.environ.get("QVET_HOST_COUNTS") if task == "test" else None
+        execute("cargo", task, *args, rust_report=Path(report) if report else None)
 
 
 def source(paths: list[str], base: Path = ROOT) -> str:

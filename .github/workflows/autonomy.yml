@@ -22,10 +22,21 @@ jobs:
       - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405
         with:
           python-version: "3.12.14"
-      - run: corepack enable && python -m scripts.release_checks prepare
-      - run: .venv/bin/python -m scripts.release_gate run "$RUNNER_TEMP/fixtures"
-      - run: .venv/bin/python -m scripts.release_gate verify "$RUNNER_TEMP/fixtures"
-      - run: .venv/bin/python -m unittest discover -s tests -p "test_*.py"
+      - name: Prepare isolated release environment
+        run: corepack enable && python -m scripts.release_checks prepare
+      - name: Exercise permissions and restart controls
+        run: .venv/bin/python -m scripts.release_gate run "$RUNNER_TEMP/fixtures"
+      - name: Verify fixture evidence
+        run: .venv/bin/python -m scripts.release_gate verify "$RUNNER_TEMP/fixtures"
+      - name: Generate and verify the offline API bundle
+        run: .venv/bin/python -m scripts.api_reference build "$RUNNER_TEMP/reference" --contract "$RUNNER_TEMP/fixtures/openapi.json"
+      - name: Run full regression suite
+        run: .venv/bin/python -m scripts.ci_results test release
+      - name: Summarize this job
+        if: always()
+        env:
+          CHECK_STATUS: ${{ job.status }}
+        run: .venv/bin/python -m scripts.ci_results report release
 
   host-rust:
     runs-on: ubuntu-24.04
@@ -39,7 +50,10 @@ jobs:
         with:
           persist-credentials: false
       - run: rustup show active-toolchain && rustc --version && cargo --version
-      - run: python3 -m scripts.release_checks host "${{ matrix.manifest }}"
+      - name: Run locked host tests and Clippy
+        env:
+          QVET_HOST_COUNTS: ${{ runner.temp }}/host.json
+        run: python3 -m scripts.release_checks host "${{ matrix.manifest }}"
       - if: matrix.manifest != 'native/ray-evidence'
         uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405
         with:
@@ -50,6 +64,11 @@ jobs:
           .venv/bin/python -m pip install -r requirements-release.txt
           .venv/bin/python -m scripts.release_corpus write "$RUNNER_TEMP/archive"
           .venv/bin/python -m scripts.release_checks archive "${{ matrix.manifest }}" "$RUNNER_TEMP/archive"
+      - name: Summarize this job
+        if: always()
+        env:
+          CHECK_STATUS: ${{ job.status }}
+        run: python3 -m scripts.ci_results report host
 
   contracts:
     runs-on: ubuntu-24.04
@@ -67,16 +86,29 @@ jobs:
       - run: corepack enable && pnpm install --frozen-lockfile
       - run: python -m pip install -r requirements-autonomy-rust.txt
       - run: python -m scripts.verify_autonomy_demo
-      - run: python -m scripts.autonomy_context --check
+      - name: Check instructions and workflow invariants
+        run: python -m scripts.autonomy_context --check
       - run: python -m scripts.autonomy_context --verify-profile settlement-recovery
       - run: python -m scripts.autonomy_context --verify-profile sensor-evidence
       - run: python -m scripts.evaluate_collection
       - run: python -m unittest tests.autonomy.test_pilot_controls tests.autonomy.test_pilot_recovery tests.autonomy.test_protection_lifecycle
-      - run: python -m unittest discover -s tests/autonomy -t .
+      - name: Run autonomy regressions
+        run: python -m scripts.ci_results test contracts
       - run: pnpm format:check && pnpm lint && pnpm typecheck && pnpm test:solana
       - run: pnpm build
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm test:e2e:chromium
+      - name: Check native and offline API pages in Chromium
+        env:
+          QVET_DOC_DIR: ${{ runner.temp }}/contract-pages
+        run: |
+          python -m scripts.api_reference build "$QVET_DOC_DIR"
+          pnpm exec playwright test --config playwright.api.config.ts --trace off
+      - name: Summarize this job
+        if: always()
+        env:
+          CHECK_STATUS: ${{ job.status }}
+        run: python3 -m scripts.ci_results report contracts
 
   local-validator:
     runs-on: ubuntu-24.04
@@ -105,18 +137,35 @@ jobs:
           echo "a7205ff29bcf0f7199740225ecae2b85a28ea9668892d5ec21bd9749882984a1  $RUNNER_TEMP/agave.tar.bz2" | sha256sum --check
           tar -xjf "$RUNNER_TEMP/agave.tar.bz2" -C "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/solana-release/bin" >> "$GITHUB_PATH"
-      - run: mkdir -p .tmp "$QVET_PILOT_RUN" && pnpm test:marketplace:local --evidence-dir .tmp/ci-evidence && python -m scripts.release_rehearsal "$QVET_PILOT_RUN"
+      - name: Prepare disposable recovery directory
+        if: matrix.proof == 'legacy'
+        env:
+          QVET_PILOT_RUN: .tmp/recovery
+        run: mkdir -p .tmp "$QVET_PILOT_RUN"
+      - name: Exercise local purchases and recovery
         if: matrix.proof == 'legacy'
         env:
           QVET_SBF_BOOTSTRAP: "1"
           QVET_PILOT_RUN: .tmp/recovery
-      - run: mkdir -p .tmp && pnpm test:marketplace:local --device-proof --useful-coverage --evidence-dir .tmp/ci-device-evidence
+        run: pnpm test:marketplace:local --evidence-dir .tmp/ci-evidence
+      - name: Verify recovery and payment accounting
+        if: matrix.proof == 'legacy'
+        env:
+          QVET_PILOT_RUN: .tmp/recovery
+        run: python -m scripts.release_rehearsal "$QVET_PILOT_RUN"
+      - name: Exercise protected device coverage
+        run: mkdir -p .tmp && pnpm test:marketplace:local --device-proof --useful-coverage --evidence-dir .tmp/ci-device-evidence
         if: matrix.proof == 'protected'
         env:
           QVET_SBF_BOOTSTRAP: "1"
-      - run: python -m scripts.solana.test_marketplace_svm "$HOME/.cache/qvet-sbf-output" --cases 1000
+      - name: Exercise 1000 SVM cases
+        shell: bash
+        run: |
+          set -o pipefail
+          python -m scripts.solana.test_marketplace_svm "$HOME/.cache/qvet-sbf-output" --cases 1000 | tee "$RUNNER_TEMP/svm.json"
         if: matrix.proof == 'protected'
-      - run: python -m scripts.verify_capture_value .tmp/ci-evidence
+      - name: Verify delivered capture
+        run: python -m scripts.verify_capture_value .tmp/ci-evidence
         if: matrix.proof == 'legacy'
       - run: |
           python -m scripts.autonomy_release build .tmp/ci-evidence.zip --version 1.6.0 --evidence-dir .tmp/ci-evidence --candidate
@@ -125,6 +174,11 @@ jobs:
       - name: Stage and verify both corridor deliveries
         if: matrix.proof == 'legacy'
         run: python -m scripts.corridor_review stage "$RUNNER_TEMP/corridor-review" --evidence-dir .tmp/ci-evidence --archive .tmp/ci-evidence.zip --source-sha "$GITHUB_SHA"
+      - name: Summarize this job
+        if: always()
+        env:
+          CHECK_STATUS: ${{ job.status }}
+        run: python3 -m scripts.ci_results report "${{ matrix.proof }}"
       - name: Upload verified corridor review
         if: success() && matrix.proof == 'legacy' && github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
