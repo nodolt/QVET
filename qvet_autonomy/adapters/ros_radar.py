@@ -21,7 +21,6 @@ from qvet_autonomy.replay.session_reader import SessionReader
 Covariance6 = tuple[float, float, float, float, float, float]
 Vector3 = tuple[float, float, float]
 
-ROS_NO_CLASSIFICATION = 0
 ROS_STATIC_CLASSIFICATION = 1
 ROS_DYNAMIC_CLASSIFICATION = 2
 UNKNOWN_VARIANCE = 1_000_000.0

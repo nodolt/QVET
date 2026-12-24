@@ -301,7 +301,9 @@ def build_parser() -> argparse.ArgumentParser:
         default=0.0,
         help="WGS84 altitude for the local ENU origin",
     )
-    subcommands.add_parser("missions", help="Phase 5 mapping mission command")
+    subcommands.add_parser(
+        "missions", help="Reserved; use dispatch-mission to create a mission"
+    )
     return parser
 
 

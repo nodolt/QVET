@@ -1,3 +1,5 @@
+"""Register two recorded Boreas visits and report repeat-visit pose error."""
+
 from __future__ import annotations
 
 import csv

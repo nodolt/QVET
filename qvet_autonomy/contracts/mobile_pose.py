@@ -9,7 +9,6 @@ from typing import ClassVar
 
 from ._base import AutonomyContract
 from ._validation import (
-    require_confidence,
     require_identifier,
     require_non_negative,
     require_optional_group,

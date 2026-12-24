@@ -1,4 +1,4 @@
-# Offline-compatible verification of both project tracks on CPython 3.12.
+# Pinned environment for the full autonomy and traffic test suite on CPython 3.12.
 -r requirements-autonomy.txt
 psutil==7.2.2
 PyYAML==6.0.3
