@@ -5,7 +5,7 @@ import { useState } from "react";
 import { siteContent } from "@/content/site-content";
 
 function stepMark(status: string) {
-  if (status === "current") return "Current";
+  if (status === "current") return "Reached";
   if (status === "next") return "Next";
   if (status === "target") return "Target";
   return null;
@@ -53,7 +53,6 @@ export function TechnologyReadiness() {
                 <div className="trl-track__rail" aria-hidden="true">
                   <span className="trl-track__rail-base" />
                   <span className="trl-track__rail-progress" />
-                  <span className="trl-track__rail-advance" />
                 </div>
 
                 <ol className="trl-track__steps">

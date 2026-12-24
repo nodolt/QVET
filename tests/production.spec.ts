@@ -588,8 +588,12 @@ test.describe("production delivery", () => {
       productStatus.locator('.trl-track__step[data-status="current"]'),
     ).toContainText("5");
     await expect(
-      productStatus.locator('.trl-track__step[data-status="next"]'),
-    ).toContainText("6");
+      productStatus.locator(
+        '.trl-track__step[data-status="next"], .trl-track__step[data-status="target"]',
+      ),
+    ).toHaveCount(0);
+    await expect(productStatus).toContainText("discontinued at TRL 5");
+    await expect(productStatus).toContainText("working QVET Node prototype");
     await expect(
       productStatus.locator(".product-status__evidence > div"),
     ).toHaveCount(3);
@@ -598,7 +602,7 @@ test.describe("production delivery", () => {
     await expect(productStatus).toContainText("Next");
     await expect(productStatus).not.toContainText("\u2014");
     await expect(productStatus).toContainText(
-      "Traffic coordination is one working application",
+      "Traffic coordination was QVET's first application and is now discontinued",
     );
     const system = page.locator("#system-overview");
     await expect(system).toContainText("Platform design principles");
@@ -865,6 +869,7 @@ test.describe("production delivery", () => {
     await benchmark.scrollIntoViewIfNeeded();
 
     await expect(benchmark).toContainText("Traffic intelligence");
+    await expect(benchmark).toContainText("is now discontinued");
     await expect(benchmark).toContainText("34%");
     await expect(benchmark).toContainText("lower simulated congestion");
     await expect(benchmark).toContainText("16-intersection");
@@ -1040,7 +1045,7 @@ test.describe("production delivery", () => {
     await expect(brand).toBeVisible();
     await expect(brand.locator("svg.nav-brand__logo")).toBeVisible();
     await expect(footer.locator(".contact-footer__copyright")).toHaveText(
-      "© 2026 Quantum Verse Elevated Transportation. All rights reserved.",
+      "© 2026 QVET Intelligence Inc. All rights reserved.",
     );
     await expect(
       footer.locator('a.contact-footer__top[href="#top"]'),

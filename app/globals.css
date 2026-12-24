@@ -2325,8 +2325,7 @@ h3 {
 }
 
 .trl-track__rail-base,
-.trl-track__rail-progress,
-.trl-track__rail-advance {
+.trl-track__rail-progress {
   height: 100%;
   left: 0;
   position: absolute;
@@ -2341,30 +2340,6 @@ h3 {
 .trl-track__rail-progress {
   background: rgb(243 243 239 / 0.78);
   width: 50%;
-}
-
-.trl-track__rail-advance {
-  animation: trl-rail-advance 2.6s ease-in-out infinite;
-  background: repeating-linear-gradient(
-    90deg,
-    rgb(243 243 239 / 0.72) 0,
-    rgb(243 243 239 / 0.72) 5px,
-    transparent 5px,
-    transparent 10px
-  );
-  left: 50%;
-  width: 12.5%;
-}
-
-@keyframes trl-rail-advance {
-  0%,
-  100% {
-    opacity: 0.45;
-  }
-
-  50% {
-    opacity: 1;
-  }
 }
 
 .trl-track__steps {
@@ -2618,7 +2593,6 @@ h3 {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .trl-track__rail-advance,
   .trl-track__step[data-status="next"] .trl-track__node {
     animation: none;
   }

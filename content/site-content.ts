@@ -248,24 +248,24 @@ export const siteContent = {
     headline: "Working software. Hardware validation in progress.",
     readinessKicker: "Roadside program readiness",
     readinessIntro:
-      "The TRL marker below tracks the roadside traffic program. Mobile environment intelligence has a separate capture, replay, and field-validation path.",
+      "The TRL marker below records the roadside traffic program, QVET's first application, which was discontinued at TRL 5. Mobile environment intelligence has a separate capture, replay, and field-validation path.",
     currentTrl: 5,
     targetTrl: 9,
     evidence: [
       {
         label: "Built",
         detail:
-          "Deterministic simulation, sensor capture and replay, WorldGraph generation, edge coordination, and Solana marketplace code.",
+          "Deterministic simulation, sensor capture and replay, WorldGraph generation, edge coordination, Solana marketplace code, and a working QVET Node prototype.",
       },
       {
         label: "Validating",
         detail:
-          "The roadside traffic program is at TRL 5. Hardware and field interfaces are moving through representative testing.",
+          "Hardware and field interfaces are moving through representative testing.",
       },
       {
         label: "Next",
         detail:
-          "Representative corridor hardware trials and repeatable mobile sensing validation with measured field data.",
+          "Repeatable mobile sensing validation with measured field data.",
       },
     ],
     trlLevels: [
@@ -316,7 +316,7 @@ export const siteContent = {
         summary:
           "Breadboard technology undergoes rigorous testing in environments as realistic as possible.",
         qvetContext:
-          "Quantum Verse validated in relevant traffic simulation; multi-radar QVET Node prototype in development.",
+          "Quantum Verse validated in relevant traffic simulation; multi-radar QVET Node prototype.",
         status: "current",
       },
       {
@@ -326,8 +326,8 @@ export const siteContent = {
         summary:
           "A fully functional prototype is demonstrated in a representative environment.",
         qvetContext:
-          "End-to-end corridor prototype with field hardware, controller interface, and live KPI measurement.",
-        status: "next",
+          "Original traffic plan: end-to-end corridor prototype with field hardware, controller interface, and live KPI measurement.",
+        status: "upcoming",
       },
       {
         level: 7,
@@ -336,7 +336,7 @@ export const siteContent = {
         summary:
           "A working system is demonstrated in an operational environment.",
         qvetContext:
-          "Pilot corridor deployment with municipal partners under real traffic and controller constraints.",
+          "Original traffic plan: pilot corridor deployment with municipal partners under real traffic and controller constraints.",
         status: "upcoming",
       },
       {
@@ -346,7 +346,7 @@ export const siteContent = {
         summary:
           "The system is tested and qualified for implementation into existing city infrastructure.",
         qvetContext:
-          "Hardware, integration, and operations qualified for broader municipal rollout.",
+          "Original traffic plan: hardware, integration, and operations qualified for broader municipal rollout.",
         status: "upcoming",
       },
       {
@@ -356,8 +356,8 @@ export const siteContent = {
         summary:
           "Technology is proven through successful mission-scale operational deployment.",
         qvetContext:
-          "Target: recurring operational deployment across connected city traffic networks.",
-        status: "target",
+          "Original traffic plan: recurring operational deployment across connected city traffic networks.",
+        status: "upcoming",
       },
     ] satisfies TrlLevel[],
     targetsLabel: "Platform design principles",
@@ -372,7 +372,7 @@ export const siteContent = {
     ] satisfies NodeSpec[],
     prototype: {
       headline: "From observed state to coordinated action",
-      body: "Traffic coordination is one working application of the platform: local state, neighboring context, and a safe response remain synchronized.",
+      body: "Traffic coordination was QVET's first application and is now discontinued. In simulation, it kept local state, neighboring context, and signal response synchronized.",
     },
   },
   quantumVerse: {
@@ -407,7 +407,7 @@ export const siteContent = {
   benchmark: {
     eyebrow: "Traffic intelligence",
     headline: "Signals that respond as one corridor.",
-    body: "On the same 16-intersection simulation, coordinated control reduced network waiting time and queue pressure against fixed-time signals.",
+    body: "Traffic was QVET's first application and is now discontinued. On the same 16-intersection simulation, coordinated control reduced network waiting time and queue pressure against fixed-time signals.",
     maps: {
       without: {
         label: "Fixed-time baseline",
@@ -478,7 +478,6 @@ export const siteContent = {
     email: "contact@qvet.ai",
     linkedin: "https://www.linkedin.com/company/qvetai",
     emailPrompt: "Reach us at",
-    copyright:
-      "© 2026 Quantum Verse Elevated Transportation. All rights reserved.",
+    copyright: "© 2026 QVET Intelligence Inc. All rights reserved.",
   },
 } as const;

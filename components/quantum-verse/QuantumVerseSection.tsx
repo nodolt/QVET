@@ -81,8 +81,8 @@ export function QuantumVerseSection() {
 
       <div className="quantum-evidence">
         <Reveal className="quantum-evidence__copy" variant="heading">
-          <p className="eyebrow">Traffic application</p>
-          <h3>One example: coordinated traffic state.</h3>
+          <p className="eyebrow">First application, discontinued</p>
+          <h3>Coordinated traffic state.</h3>
         </Reveal>
         <Reveal
           className="quantum-evidence__media"
