@@ -16,25 +16,23 @@ export function SystemOverviewSection() {
         <p className="eyebrow">{systemOverview.eyebrow}</p>
       </div>
 
-      <div className="system-overview__composition">
-        <div className="system-overview__copy">
-          <Reveal variant="heading">
-            <h2 id="system-overview-title">{systemOverview.headline}</h2>
-          </Reveal>
-          <Reveal className="system-overview__body" delay={0.06}>
-            <p>{systemOverview.body}</p>
-          </Reveal>
-
-          <dl className="system-overview__platforms">
-            {systemOverview.platforms.map((platform) => (
-              <div key={platform.label}>
-                <dt>{platform.label}</dt>
-                <dd>{platform.detail}</dd>
-              </div>
-            ))}
-          </dl>
-        </div>
+      <div className="section-split">
+        <Reveal variant="heading">
+          <h2 id="system-overview-title">{systemOverview.headline}</h2>
+        </Reveal>
+        <Reveal className="system-overview__body section-lead" delay={0.06}>
+          <p>{systemOverview.body}</p>
+        </Reveal>
       </div>
+
+      <dl className="system-overview__platforms ruled-grid">
+        {systemOverview.platforms.map((platform) => (
+          <div key={platform.label}>
+            <dt>{platform.label}</dt>
+            <dd>{platform.detail}</dd>
+          </div>
+        ))}
+      </dl>
 
       <Reveal>
         <DesignTargets

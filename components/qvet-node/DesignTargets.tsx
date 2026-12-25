@@ -99,34 +99,28 @@ type DesignTargetsProps = {
 };
 
 export function DesignTargets({ label, specs }: DesignTargetsProps) {
-  const topCount = Math.floor(specs.length / 2) + 1;
-  const rows = [specs.slice(0, topCount), specs.slice(topCount)].filter(
-    (row) => row.length > 0,
-  );
-
   return (
-    <div className="node-specs-block">
-      <p className="eyebrow">{label}</p>
-      <div className="node-specs" aria-label="QVET platform design principles">
-        {rows.map((row) => (
-          <ul
-            className="node-specs__row"
-            key={row.map((spec) => spec.id).join("-")}
-          >
-            {row.map((spec) => (
-              <li key={spec.id} className="node-specs__item">
-                <div className="node-specs__icon">
-                  <SpecIcon id={spec.id} />
-                </div>
-                <p className="node-specs__label">{spec.label}</p>
-                {spec.value ? (
-                  <p className="node-specs__value">{spec.value}</p>
-                ) : null}
-              </li>
-            ))}
-          </ul>
+    <div className="node-specs ruled-grid">
+      <p className="node-specs__title eyebrow" id="node-specs-title">
+        {label}
+      </p>
+      <ul
+        className="node-specs__list"
+        role="list"
+        aria-labelledby="node-specs-title"
+      >
+        {specs.map((spec) => (
+          <li key={spec.id} className="node-specs__item">
+            <div className="node-specs__icon">
+              <SpecIcon id={spec.id} />
+            </div>
+            <p className="node-specs__label">{spec.label}</p>
+            {spec.value ? (
+              <p className="node-specs__value">{spec.value}</p>
+            ) : null}
+          </li>
         ))}
-      </div>
+      </ul>
     </div>
   );
 }

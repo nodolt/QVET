@@ -16,12 +16,12 @@ export function ImpactProof() {
         <p className="eyebrow">{benchmark.eyebrow}</p>
       </div>
 
-      <div className="impact-proof__composition editorial-grid">
-        <div className="impact-proof__copy">
-          <Reveal className="impact-proof__heading" variant="heading">
+      <div className="impact-proof__composition section-split section-split--media">
+        <div className="section-copy">
+          <Reveal variant="heading">
             <h2 id="benchmark-title">{benchmark.headline}</h2>
           </Reveal>
-          <Reveal className="impact-proof__body" delay={0.06}>
+          <Reveal className="impact-proof__body section-lead" delay={0.06}>
             <p>{benchmark.body}</p>
           </Reveal>
         </div>
@@ -44,11 +44,9 @@ export function ImpactProof() {
             />
           </div>
 
-          <div className="impact-proof__result">
-            <p className="impact-proof__result-value">
-              <span>{benchmark.result.value}</span> {benchmark.result.label}
-            </p>
-          </div>
+          <p className="impact-proof__result">
+            <strong>{benchmark.result.value}</strong> {benchmark.result.label}
+          </p>
         </Reveal>
       </div>
     </section>

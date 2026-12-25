@@ -18,35 +18,37 @@ export function ContactFooter() {
           id="business-model"
           aria-labelledby="business-model-title"
         >
-          <div className="contact-footer__business-intro">
+          <div className="section-rule">
             <p className="eyebrow">{businessModel.eyebrow}</p>
+          </div>
+          <div className="section-split section-split--media">
             <Reveal variant="heading">
               <h2 id="business-model-title">{businessModel.headline}</h2>
             </Reveal>
+            <Reveal as="div" variant="media">
+              <ul aria-label="QVET commercial models">
+                {businessModel.stages.map((stage) => (
+                  <li key={stage.label}>
+                    <strong>{stage.label}</strong>
+                    <div>
+                      <span>{stage.scale}</span>
+                      <p>{stage.detail}</p>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </Reveal>
           </div>
-          <Reveal as="div" variant="media">
-            <ul aria-label="QVET commercial models">
-              {businessModel.stages.map((stage) => (
-                <li key={stage.label}>
-                  <strong>{stage.label}</strong>
-                  <span>{stage.scale}</span>
-                  <p>{stage.detail}</p>
-                </li>
-              ))}
-            </ul>
-          </Reveal>
         </section>
 
-        <div className="contact-footer__lead editorial-grid">
-          <div className="section-rule contact-footer__rule">
-            <p className="eyebrow">{contact.eyebrow}</p>
-          </div>
-          <Reveal className="contact-footer__headline" variant="heading">
-            <h2>{contact.headline}</h2>
-          </Reveal>
+        <div className="section-rule">
+          <p className="eyebrow">{contact.eyebrow}</p>
         </div>
+        <Reveal variant="heading">
+          <h2>{contact.headline}</h2>
+        </Reveal>
 
-        <Reveal className="contact-footer__cards" delay={0.04}>
+        <Reveal className="contact-footer__cards ruled-grid" delay={0.04}>
           {contact.cards.map((card) => (
             <div className="contact-footer__card" key={card.audience}>
               <p className="contact-footer__card-audience mono-label">
@@ -59,9 +61,7 @@ export function ContactFooter() {
         </Reveal>
 
         <Reveal className="contact-footer__status" delay={0.06}>
-          <p className="contact-footer__email-prompt mono-label">
-            {contact.emailPrompt}
-          </p>
+          <p className="mono-label">{contact.emailPrompt}</p>
           <div className="contact-footer__channels">
             <a
               className="contact-footer__email"

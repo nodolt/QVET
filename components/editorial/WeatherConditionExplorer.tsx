@@ -20,7 +20,7 @@ export function WeatherConditionExplorer() {
       className="condition-explorer"
       aria-labelledby="condition-explorer-title"
     >
-      <div className="condition-explorer__header">
+      <div className="condition-explorer__header section-split">
         <div>
           <h3 className="eyebrow" id="condition-explorer-title">
             {conditionExplorer.eyebrow}
@@ -34,6 +34,7 @@ export function WeatherConditionExplorer() {
         >
           {conditionExplorer.conditions.map((condition) => (
             <button
+              className="condition-explorer__button"
               type="button"
               aria-controls="condition-explorer-panel"
               aria-pressed={condition.id === activeId}
@@ -58,7 +59,11 @@ export function WeatherConditionExplorer() {
               posterSrc={media.posterSrc}
               motionSrc={media.motionSrc}
               alt={media.alt}
-              sizes="(max-width: 900px) calc(100vw - 2rem), 38vw"
+              sizes={
+                activeCondition.media.length === 1
+                  ? "(max-width: 1439px) 100vw, 82.5rem"
+                  : "(max-width: 767px) 100vw, 40rem"
+              }
             />
             <figcaption className="mono-label">{media.label}</figcaption>
           </figure>

@@ -18,9 +18,7 @@ export function ProductStatusSection() {
 
       <Reveal className="product-status__heading" variant="heading">
         <h2 id="product-status-title">{productStatus.headline}</h2>
-        <p className="product-status__readiness-kicker">
-          {productStatus.readinessKicker}
-        </p>
+        <p className="section-lead">{productStatus.readinessKicker}</p>
       </Reveal>
 
       <Reveal delay={0.02}>
@@ -28,7 +26,7 @@ export function ProductStatusSection() {
       </Reveal>
 
       <Reveal delay={0.03}>
-        <dl className="product-status__evidence">
+        <dl className="product-status__evidence ruled-grid">
           {productStatus.evidence.map((item) => (
             <div key={item.label}>
               <dt className="mono-label">{item.label}</dt>
@@ -38,18 +36,16 @@ export function ProductStatusSection() {
         </dl>
       </Reveal>
 
-      <div className="product-status__prototype">
-        <div className="product-status__prototype-intro editorial-grid">
-          <Reveal
-            className="product-status__prototype-heading"
-            variant="heading"
-          >
-            <h3>{productStatus.prototype.headline}</h3>
-          </Reveal>
-          <Reveal className="product-status__prototype-body" delay={0.06}>
-            <p>{productStatus.prototype.body}</p>
-          </Reveal>
-        </div>
+      <div className="product-status__prototype section-split">
+        <Reveal className="product-status__prototype-heading" variant="heading">
+          <h3>{productStatus.prototype.headline}</h3>
+        </Reveal>
+        <Reveal
+          className="product-status__prototype-body section-lead"
+          delay={0.06}
+        >
+          <p>{productStatus.prototype.body}</p>
+        </Reveal>
       </div>
     </section>
   );

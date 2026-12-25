@@ -36,6 +36,7 @@ export type PartnerLogo = {
   displayHeight: number;
   /** Transparent margin inside the file, as a fraction of its height. */
   trim?: number;
+  strengthen?: boolean;
   /** Draw the mark in white. For single-colour logos on a transparent ground. */
   invert?: boolean;
   /** How the name is shown for marks that do not spell it out. */
@@ -161,6 +162,7 @@ export const siteContent = {
             displayHeight: 2.7,
             trim: 0.17,
             invert: true,
+            strengthen: true,
             nameDisplay: "inline",
           },
         ],

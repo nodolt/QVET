@@ -19,7 +19,7 @@ type ImpactMapFigureProps = {
   detail: string;
 };
 
-const DESKTOP_MEDIA = "(min-width: 1025px)";
+const DESKTOP_MEDIA = "(min-width: 1024px)";
 
 export function ImpactMapFigure({
   alt,
@@ -50,7 +50,6 @@ export function ImpactMapFigure({
           height={assets.mobile.height}
           loading="lazy"
           decoding="async"
-          className="impact-proof__map-photo"
         />
       </picture>
       <figcaption id={captionId}>

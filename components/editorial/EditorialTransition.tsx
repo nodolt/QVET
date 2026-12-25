@@ -20,12 +20,15 @@ export function EditorialTransition() {
         <p className="eyebrow">{editorial.eyebrow}</p>
       </div>
 
-      <div className="editorial-transition__statement editorial-grid">
-        <div className="editorial-transition__headline">
+      <div className="section-split section-split--media">
+        <div className="section-copy">
           <Reveal variant="heading">
             <h2 id="applications-title">{editorial.statement}</h2>
           </Reveal>
-          <Reveal className="editorial-transition__body" delay={0.06}>
+          <Reveal
+            className="editorial-transition__body section-lead"
+            delay={0.06}
+          >
             <p>{editorial.primary}</p>
           </Reveal>
         </div>
@@ -35,30 +38,31 @@ export function EditorialTransition() {
             src="/visual-01.jpg"
             alt={editorial.imageAlt}
             fill
-            sizes="(max-width: 900px) 82vw, 38vw"
+            sizes="(max-width: 1023px) 100vw, 40rem"
           />
         </Reveal>
       </div>
 
       <Reveal delay={0.04}>
-        <ul className="application-list" aria-label="QVET applications">
+        <ul
+          className="application-list ruled-grid"
+          aria-label="QVET applications"
+        >
           {editorial.applications.map((application) => (
             <li key={application.label}>
-              <div>
-                <p className="application-list__status mono-label">
-                  {application.status}
-                </p>
-                <h3>{application.label}</h3>
-                <p>{application.detail}</p>
-                {application.route && application.action ? (
-                  <Link
-                    className="application-list__link"
-                    href={application.route}
-                  >
-                    {application.action}
-                  </Link>
-                ) : null}
-              </div>
+              <p className="application-list__status mono-label">
+                {application.status}
+              </p>
+              <h3>{application.label}</h3>
+              <p>{application.detail}</p>
+              {application.route && application.action ? (
+                <Link
+                  className="application-list__link"
+                  href={application.route}
+                >
+                  {application.action}
+                </Link>
+              ) : null}
             </li>
           ))}
         </ul>
@@ -75,7 +79,7 @@ export function EditorialTransition() {
                 src="/media/environment/weather-atlas.webp"
                 alt="Six road scenes comparing optical visibility with range and motion sensing under clear, wet, foggy, and obscured conditions."
                 fill
-                sizes="(max-width: 900px) calc(100vw - 2rem), 30vw"
+                sizes="(max-width: 767px) 100vw, 40rem"
               />
             </div>
             <figcaption>
@@ -94,7 +98,7 @@ export function EditorialTransition() {
               posterSrc="/media/rail/corridor-visualization-poster.webp"
               motionSrc="/media/rail/corridor-visualization.webp"
               alt="Research visualization of rail geometry, detected objects, and a forward cab view through a curved corridor."
-              sizes="(max-width: 900px) calc(100vw - 2rem), 30vw"
+              sizes="(max-width: 767px) 100vw, 40rem"
             />
             <figcaption>
               <span className="mono-label">Exploratory corridor direction</span>

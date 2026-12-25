@@ -87,6 +87,7 @@ export function Hero() {
                         <Image
                           className="hero__partner-logo"
                           data-invert={logo.invert || undefined}
+                          data-strengthen={logo.strengthen || undefined}
                           data-named={
                             logo.nameDisplay === "inline" || undefined
                           }

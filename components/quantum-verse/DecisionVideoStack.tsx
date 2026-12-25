@@ -61,8 +61,11 @@ function DecisionVideo({ poster, src, label, meta }: DecisionVideoProps) {
 
       try {
         await video.play();
-      } catch {
-        if (!hasPlayedRef.current) setVideoState("blocked");
+      } catch (error) {
+        // Pausing an off-screen clip also rejects play(); only autoplay policy blocks it.
+        const isBlocked =
+          error instanceof DOMException && error.name === "NotAllowedError";
+        if (isBlocked && !hasPlayedRef.current) setVideoState("blocked");
       }
     };
 
@@ -151,32 +154,32 @@ function DecisionVideo({ poster, src, label, meta }: DecisionVideoProps) {
 
   return (
     <div className="quantum-video" data-state={videoState} ref={rootRef}>
-      <video
-        ref={videoRef}
-        className="quantum-video__media"
-        data-state={videoState}
-        autoPlay
-        controlsList="nodownload noremoteplayback"
-        disablePictureInPicture
-        muted
-        loop
-        playsInline
-        preload="none"
-        poster={poster}
-      />
+      <div className="quantum-video__frame">
+        <video
+          ref={videoRef}
+          autoPlay
+          controlsList="nodownload noremoteplayback"
+          disablePictureInPicture
+          muted
+          loop
+          playsInline
+          preload="none"
+          poster={poster}
+        />
+        {videoState === "blocked" ? (
+          <button
+            className="quantum-video__play mono-label"
+            type="button"
+            onClick={requestPlayback}
+          >
+            Play clip
+          </button>
+        ) : null}
+      </div>
       <p className="quantum-video__label mono-label">
         {label}
         {meta ? <span className="quantum-video__meta">{meta}</span> : null}
       </p>
-      {videoState === "blocked" ? (
-        <button
-          className="quantum-video__play mono-label"
-          type="button"
-          onClick={requestPlayback}
-        >
-          Play clip
-        </button>
-      ) : null}
     </div>
   );
 }
