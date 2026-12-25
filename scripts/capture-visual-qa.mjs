@@ -171,7 +171,7 @@ try {
       ].map((element) => ({
         currentSrc: element.currentSrc,
       }));
-      const expectsDesktop = window.innerWidth >= 1025;
+      const expectsDesktop = window.innerWidth >= 1024;
       const impactMapPairingCorrect =
         impactMaps.length === 2 &&
         impactMaps[0].currentSrc.includes(
@@ -193,7 +193,7 @@ try {
       ].map((element) => element.getBoundingClientRect());
       const impactMapLayoutCorrect =
         impactMapRects.length === 2 &&
-        (window.innerWidth <= 640
+        (window.innerWidth < 768
           ? impactMapRects[1].top >= impactMapRects[0].bottom - 1
           : Math.abs(impactMapRects[0].top - impactMapRects[1].top) <= 1);
       return {

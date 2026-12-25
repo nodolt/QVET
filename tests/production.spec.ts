@@ -423,7 +423,87 @@ test.describe("production delivery", () => {
       expect(new Set(edges.labels).size, `${width}px partner labels`).toBe(1);
       expect(new Set(edges.logos).size, `${width}px partner logos`).toBe(1);
 
+      const typeSizes = await page.evaluate(() => {
+        const size = (element: Element) =>
+          Number.parseFloat(getComputedStyle(element).fontSize);
+        const largest = (selector: string) =>
+          Math.max(...[...document.querySelectorAll(selector)].map(size));
+        return {
+          h1: largest("h1"),
+          h2: largest(".section-shell h2"),
+          h3: largest(".section-shell h3"),
+        };
+      });
+      expect(typeSizes.h1, `${width}px headline`).toBeGreaterThan(typeSizes.h2);
+      expect(typeSizes.h2, `${width}px headings`).toBeGreaterThan(typeSizes.h3);
+
+      const principles = await page
+        .locator(".node-specs__title, .node-specs__item")
+        .evaluateAll((cells) => {
+          const boxes = cells.map((cell) => cell.getBoundingClientRect());
+          const rows = new Map<number, number>();
+          for (const box of boxes) {
+            const top = Math.round(box.top);
+            rows.set(top, (rows.get(top) ?? 0) + 1);
+          }
+          return { cells: boxes.length, perRow: [...new Set(rows.values())] };
+        });
+      expect(principles.cells).toBe(8);
+      expect(principles.perRow, `${width}px even principle rows`).toHaveLength(
+        1,
+      );
+
+      const readiness = await page
+        .locator(".trl-track__trigger")
+        .evaluateAll((steps) =>
+          steps.map((step) => {
+            const box = step.getBoundingClientRect();
+            const mark = step
+              .querySelector(".trl-track__node, .trl-track__pin")
+              ?.getBoundingClientRect();
+            return {
+              width: box.width,
+              height: box.height,
+              left: mark?.left ?? 0,
+              right: mark?.right ?? 0,
+              top: mark?.top ?? 0,
+              bottom: mark?.bottom ?? 0,
+            };
+          }),
+        );
+      for (const [index, step] of readiness.entries()) {
+        expect(step.width, `${width}px readiness target`).toBeGreaterThan(43.5);
+        expect(step.height, `${width}px readiness target`).toBeGreaterThan(
+          43.5,
+        );
+        const next = readiness[index + 1];
+        if (next) {
+          expect(
+            next.left > step.right || next.top >= step.bottom,
+            `${width}px readiness circles ${index + 1} and ${index + 2}`,
+          ).toBe(true);
+        }
+      }
+
       if (width >= 1024) {
+        const splitStarts = await page
+          .locator(".hero__content, .section-split")
+          .evaluateAll((grids) =>
+            grids
+              .filter(
+                (grid) => !grid.classList.contains("impact-proof__composition"),
+              )
+              .map((grid) =>
+                Math.round(
+                  grid.lastElementChild?.getBoundingClientRect().left ?? -1,
+                ),
+              ),
+          );
+        expect(
+          new Set(splitStarts).size,
+          `${width}px second columns: ${splitStarts.join(", ")}`,
+        ).toBe(1);
+
         const columns = await page.evaluate(() => {
           const lead = document
             .querySelector(".hero__lead")
@@ -501,18 +581,17 @@ test.describe("production delivery", () => {
                   ).textAlign === "left"
                 : false,
             applicationVisualWidth: applicationVisual?.width ?? 0,
-            thirdCardCenterDelta:
-              cards[2] && cardGroup
-                ? Math.abs(
-                    cards[2].left +
-                      cards[2].width / 2 -
-                      (cardGroup.left + cardGroup.width / 2),
-                  )
-                : -1,
+            cardsFillGroup:
+              cards[0] && cards[2] && cardGroup
+                ? cards[0].left - cardGroup.left < 2 &&
+                  cardGroup.right - cards[2].right < 2
+                : false,
+            cardTopDelta:
+              Math.max(...cards.map((card) => card.top)) -
+              Math.min(...cards.map((card) => card.top)),
             cardWidthDelta:
-              cards[0] && cards[2]
-                ? Math.abs(cards[0].width - cards[2].width)
-                : -1,
+              Math.max(...cards.map((card) => card.width)) -
+              Math.min(...cards.map((card) => card.width)),
           };
         });
         expect(alignment.partnerRowsSeparated).toBe(true);
@@ -521,7 +600,8 @@ test.describe("production delivery", () => {
         expect(alignment.networkIconsEqual).toBe(true);
         expect(alignment.networkCopyLeftAligned).toBe(true);
         expect(alignment.applicationVisualWidth).toBeGreaterThanOrEqual(560);
-        expect(alignment.thirdCardCenterDelta).toBeLessThanOrEqual(1);
+        expect(alignment.cardsFillGroup).toBe(true);
+        expect(alignment.cardTopDelta).toBeLessThanOrEqual(1);
         expect(alignment.cardWidthDelta).toBeLessThanOrEqual(1);
       }
     }
@@ -715,6 +795,11 @@ test.describe("production delivery", () => {
     await expect(
       page.locator(".deferred-motion-media__poster").first(),
     ).toBeVisible();
+    for (const video of await page.locator("#quantum-verse video").all()) {
+      await expect(video).toHaveCSS("opacity", "1");
+      await expect(video).toHaveAttribute("poster", /quantum-decision/);
+      await expect(video).not.toHaveAttribute("src");
+    }
     await expect(page.locator(".reveal").first()).not.toHaveAttribute(
       "data-reveal",
       "pending",
@@ -1077,7 +1162,9 @@ test.describe("production delivery", () => {
       1,
     );
     await expect(
-      page.locator("#applications .application-list > li > .mono-label"),
+      page.locator(
+        "#applications .application-list > li > .mono-label:not(.application-list__status)",
+      ),
     ).toHaveCount(0);
     await expect(page.locator("#applications")).toContainText(
       "Moving machines",
