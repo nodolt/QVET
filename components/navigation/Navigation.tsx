@@ -69,7 +69,7 @@ export function Navigation({ brandLogo }: { brandLogo: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    const desktopQuery = window.matchMedia("(min-width: 901px)");
+    const desktopQuery = window.matchMedia("(min-width: 1024px)");
     const closeOnDesktop = (event: MediaQueryListEvent) => {
       if (event.matches) setIsOpen(false);
     };
@@ -218,7 +218,9 @@ export function Navigation({ brandLogo }: { brandLogo: ReactNode }) {
             <a
               key={item.href}
               href={item.href}
-              aria-current={activeHref === item.href ? "page" : undefined}
+              aria-current={
+                isPastHero && activeHref === item.href ? "page" : undefined
+              }
               onClick={closeFromLink}
             >
               {item.label}

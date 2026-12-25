@@ -7,7 +7,6 @@ import { ProductStatusSection } from "@/components/product-status/ProductStatusS
 import { ImpactProof } from "@/components/proof/ImpactProof";
 import { QuantumVerseSection } from "@/components/quantum-verse/QuantumVerseSection";
 import { RevealController } from "@/components/shared/RevealController";
-import { ViewportDepth } from "@/components/shared/ViewportDepth";
 import { SystemOverviewSection } from "@/components/system/SystemOverviewSection";
 
 export default function Home() {
@@ -24,7 +23,6 @@ export default function Home() {
         <ImpactProof />
       </main>
       <ContactFooter />
-      <ViewportDepth />
     </>
   );
 }

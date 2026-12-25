@@ -32,6 +32,14 @@ export type PartnerLogo = {
   role: string;
   width: number;
   height: number;
+  /** Rendered height in rem, chosen so every mark has the same visual size. */
+  displayHeight: number;
+  /** Transparent margin inside the file, as a fraction of its height. */
+  trim?: number;
+  /** Draw the mark in white. For single-colour logos on a transparent ground. */
+  invert?: boolean;
+  /** How the name is shown for marks that do not spell it out. */
+  nameDisplay?: "inline" | "tooltip";
 };
 
 export type PartnerGroup = {
@@ -103,13 +111,17 @@ export const siteContent = {
             role: "Backer",
             width: 3602,
             height: 680,
+            displayHeight: 1.125,
+            invert: true,
           },
           {
-            src: "/media/partners/Astana-Hub.png",
-            name: "Astana Hub",
+            src: "/media/partners/astana-hub-ventures.svg",
+            name: "Astana Hub Ventures",
             role: "CEME program backer",
-            width: 1680,
-            height: 447,
+            width: 196,
+            height: 42,
+            displayHeight: 1.75,
+            invert: true,
           },
           {
             src: "/media/partners/superteam-georgia.webp",
@@ -117,6 +129,8 @@ export const siteContent = {
             role: "Selected program backer",
             width: 400,
             height: 400,
+            displayHeight: 1.75,
+            nameDisplay: "inline",
           },
         ],
       },
@@ -129,6 +143,25 @@ export const siteContent = {
             role: "Technology partner",
             width: 622,
             height: 311,
+            displayHeight: 1.75,
+            invert: true,
+            nameDisplay: "tooltip",
+          },
+        ],
+      },
+      {
+        label: "Member of",
+        logos: [
+          {
+            src: "/media/partners/leba.png",
+            name: "Luxembourg Eurasia Business Association",
+            role: "Association membership",
+            width: 192,
+            height: 192,
+            displayHeight: 2.7,
+            trim: 0.17,
+            invert: true,
+            nameDisplay: "inline",
           },
         ],
       },
