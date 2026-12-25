@@ -113,12 +113,6 @@ try {
               systemDetail.bottom <= systemHeading.top
             )
           : false;
-      const depthElement = document.querySelector(".viewport-depth");
-      const depth = depthElement?.getBoundingClientRect();
-      const footer = document.querySelector("footer");
-      const footerPaddingBottom = footer
-        ? Number.parseFloat(getComputedStyle(footer).paddingBottom)
-        : 0;
       const bodySelectors = [
         ".editorial-transition__body",
         ".system-overview__body",
@@ -204,12 +198,7 @@ try {
           : Math.abs(impactMapRects[0].top - impactMapRects[1].top) <= 1);
       return {
         applicationItems,
-        bottomDepthFixed:
-          depth &&
-          depthElement &&
-          Math.abs(depth.bottom - window.innerHeight) <= 1 &&
-          getComputedStyle(depthElement).position === "fixed",
-        footerSafeSpace: depth ? footerPaddingBottom >= depth.height : false,
+        bottomOverlayAbsent: document.querySelector(".viewport-depth") === null,
         horizontalOverflow:
           document.documentElement.scrollWidth -
           document.documentElement.clientWidth,
@@ -242,8 +231,7 @@ try {
       !layout.impactMapPairingCorrect ||
       !layout.impactMapLabelsCorrect ||
       !layout.impactMapLayoutCorrect ||
-      !layout.bottomDepthFixed ||
-      !layout.footerSafeSpace
+      !layout.bottomOverlayAbsent
     ) {
       throw new Error(
         `${width}x${height} layout failed: ${JSON.stringify(layout)}`,

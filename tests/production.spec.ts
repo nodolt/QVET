@@ -45,19 +45,21 @@ test.describe("production delivery", () => {
         type: "image/webp",
         cache: "immutable",
       })),
+      ...["/media/partners/leba.png", "/media/partners/plug-and-play.png"].map(
+        (path) => ({
+          path,
+          type: "image/png",
+          cache: "immutable",
+        }),
+      ),
       ...[
-        "/media/partners/Astana-Hub.png",
-        "/media/partners/plug-and-play.png",
+        "/media/partners/astana-hub-ventures.svg",
+        "/media/partners/rashi.svg",
       ].map((path) => ({
         path,
-        type: "image/png",
-        cache: "immutable",
-      })),
-      {
-        path: "/media/partners/rashi.svg",
         type: "image/svg+xml",
         cache: "immutable",
-      },
+      })),
       {
         path: "/quantum-decision-queue-v1.mp4",
         type: "video/mp4",
@@ -187,20 +189,27 @@ test.describe("production delivery", () => {
       page.locator(".hero__network-note .hero__network-marks img"),
     ).toHaveCount(2);
     await expect(page.locator(".hero__network-note p span")).toHaveCount(3);
-    await expect(page.locator(".hero__partner-group")).toHaveCount(2);
+    await expect(page.locator(".hero__partner-group")).toHaveCount(3);
     await expect(page.locator(".hero__partner-line")).toContainText(
       "Backed by",
     );
     await expect(page.locator(".hero__partner-line")).toContainText(
       "Powered by",
     );
-    await expect(page.locator(".hero__partner-logo")).toHaveCount(4);
+    await expect(page.locator(".hero__partner-group").nth(2)).toContainText(
+      "Member of",
+    );
+    await expect(page.locator(".hero__partner-logo")).toHaveCount(5);
+    await expect(
+      page.locator('.hero__partner-logo[alt="Astana Hub Ventures logo"]'),
+    ).toHaveAttribute("src", /astana-hub-ventures\.svg/);
     await expect(
       page.locator('.hero__partner-logo[alt="Superteam Georgia logo"]'),
     ).toHaveAttribute("src", /superteam-georgia\.webp/);
-    await expect(page.locator(".hero__partner-name")).toHaveText(
+    await expect(page.locator(".hero__partner-name")).toHaveText([
       "Superteam Georgia",
-    );
+      "Luxembourg Eurasia Business Association",
+    ]);
     await expect(
       page.locator('.hero__partner-mark[data-label="Superteam Georgia"]'),
     ).toHaveCount(0);
@@ -383,43 +392,54 @@ test.describe("production delivery", () => {
         `${width}px hero item bounds: ${JSON.stringify(heroLayout)}`,
       ).toBe(true);
 
-      if (width >= 1024) {
-        const lowerHeroClearance = await page.evaluate(() => {
-          const depth = document
-            .querySelector(".viewport-depth")
+      const edges = await page.evaluate(() => {
+        const box = (selector: string) => {
+          const rect = document
+            .querySelector(selector)
             ?.getBoundingClientRect();
-          const elements = [
-            document.querySelector(".hero__actions"),
-            document.querySelector(".hero__partner-line"),
-            document.querySelector(".hero__aside"),
-          ].filter((element): element is HTMLElement =>
-            Boolean(element instanceof HTMLElement),
-          );
-          const transforms = elements.map(
-            (element) => getComputedStyle(element).transform,
-          );
+          return rect ? { left: rect.left, right: rect.right } : null;
+        };
+        return {
+          nav: box(".site-nav__inner"),
+          hero: box(".hero__content"),
+          sections: [...document.querySelectorAll(".section-shell")].map(
+            (section) => {
+              const rect = section.getBoundingClientRect();
+              return { left: rect.left, right: rect.right };
+            },
+          ),
+          labels: [...document.querySelectorAll(".hero__partner-group")].map(
+            (group) =>
+              group.firstElementChild?.getBoundingClientRect().left ?? -1,
+          ),
+          logos: [...document.querySelectorAll(".hero__partner-logos")].map(
+            (logos) => logos.getBoundingClientRect().left,
+          ),
+        };
+      });
+      for (const item of [edges.hero, ...edges.sections]) {
+        expect(item, `${width}px container edges`).toEqual(edges.nav);
+      }
+      expect(new Set(edges.labels).size, `${width}px partner labels`).toBe(1);
+      expect(new Set(edges.logos).size, `${width}px partner logos`).toBe(1);
 
-          return {
-            clearsDepth:
-              depth !== undefined &&
-              elements.every(
-                (element) =>
-                  element.getBoundingClientRect().bottom <= depth.top + 1,
-              ),
-            movesTogether:
-              transforms.length === 3 &&
-              transforms[0] !== "none" &&
-              new Set(transforms).size === 1,
-          };
+      if (width >= 1024) {
+        const columns = await page.evaluate(() => {
+          const lead = document
+            .querySelector(".hero__lead")
+            ?.getBoundingClientRect();
+          const aside = document
+            .querySelector(".hero__aside")
+            ?.getBoundingClientRect();
+          return lead && aside
+            ? {
+                top: Math.abs(lead.top - aside.top),
+                bottom: Math.abs(lead.bottom - aside.bottom),
+              }
+            : null;
         });
-        expect(
-          lowerHeroClearance.clearsDepth,
-          `${width}px lower hero content should clear the viewport blur`,
-        ).toBe(true);
-        expect(
-          lowerHeroClearance.movesTogether,
-          `${width}px lower hero content should share one vertical offset`,
-        ).toBe(true);
+        expect(columns?.top ?? 99, `${width}px hero tops`).toBeLessThan(1);
+        expect(columns?.bottom ?? 99, `${width}px hero ends`).toBeLessThan(1);
       }
 
       if (width === 1440) {
@@ -648,43 +668,18 @@ test.describe("production delivery", () => {
     );
   });
 
-  test("keeps the bottom depth treatment fixed and non-interactive", async ({
+  test("leaves the bottom of the viewport free of overlays", async ({
     page,
   }) => {
-    await page.emulateMedia({ reducedMotion: "reduce" });
     await page.goto("/");
-    const depth = page.locator(".viewport-depth");
-    const before = await depth.boundingBox();
-    expect(before).not.toBeNull();
-    await expect(depth).toHaveCSS("position", "fixed");
-    await expect(depth).toHaveCSS("pointer-events", "none");
-
-    for (const selector of [
-      "#system-overview",
-      "#product-status",
-      "#quantum-verse",
-      "#benchmark",
-      "#contact",
-    ]) {
-      await page.locator(selector).scrollIntoViewIfNeeded();
-      const after = await depth.boundingBox();
-      expect(after).not.toBeNull();
-      expect(after!.y).toBeCloseTo(before!.y, 0);
-    }
-
-    expect(before!.height).toBeGreaterThan(page.viewportSize()!.height * 0.07);
-    expect(before!.height).toBeLessThan(page.viewportSize()!.height * 0.18);
-    expect(
-      Number(
-        await depth.evaluate((element) => getComputedStyle(element).zIndex),
-      ),
-    ).toBeLessThan(
-      Number(
-        await page
-          .locator(".site-nav")
-          .evaluate((element) => getComputedStyle(element).zIndex),
-      ),
+    await expect(page.locator(".viewport-depth")).toHaveCount(0);
+    const blurred = await page.evaluate(
+      () =>
+        [...document.querySelectorAll("body *")].filter(
+          (element) => getComputedStyle(element).backdropFilter !== "none",
+        ).length,
     );
+    expect(blurred).toBe(0);
   });
 
   test("locks mobile scroll, contains focus, and restores focus", async ({
