@@ -11,7 +11,7 @@ Read `AGENTS.md` and `docs/marketing/BRAND_AND_CONTENT.md` before changing publi
 - Prefer one meaningful visual or comparison over repeated cards and explanatory paragraphs.
 - Every button and link must perform the action its label promises.
 - Do not expose mock balances, fake transactions, or console controls on marketing routes.
-- Label simulations, fixtures, design targets, and exploratory applications accurately.
+- Label simulations, fixtures, hardware specifications, and exploratory applications accurately.
 - Keep sensor data and WorldGraph products off-chain in all public descriptions.
 - Keep Solana specific: USDC campaign escrow, contributor settlement, and replay protection.
 - Use semantic headings, visible focus, 44 pixel touch targets, readable contrast, reduced-motion support, and responsive layouts down to 320 pixels.

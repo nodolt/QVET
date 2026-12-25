@@ -8,10 +8,10 @@ description: Audit QVET public claims against repository evidence and preserve p
 For each changed public claim:
 
 1. Find its source in the repository, contract, test, signed commercial record, or owner-approved content.
-2. Classify it as implemented, simulated, deterministic fixture, design target, field validation, commercial evidence, or exploratory direction.
+2. Classify it as implemented, simulated, deterministic fixture, working prototype, hardware specification, field validation, commercial evidence, or exploratory direction.
 3. Preserve the classification in visible copy. Do not promote one class into another.
 4. Check numbers, units, time windows, sample sizes, and monetary qualifiers.
-5. Keep discontinued traffic work historical. Confirm that autonomy data stays off-chain, and Solana is described as the settlement rail.
+5. Describe traffic as the first application, now discontinued and kept for reference. Confirm that autonomy data stays off-chain, and Solana is described as the settlement rail.
 6. Remove names, logos, metrics, or status claims that lack current authorization or evidence.
 7. Scan the final UI, metadata, alt text, structured data, and tests for inconsistent wording.
 

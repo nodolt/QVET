@@ -31,7 +31,7 @@ python -m scripts.multimodal_replay .tmp/boreas-rt-fusion .tmp/fusion-release --
 python -m scripts.consume_multimodal .tmp/fusion-release --sha256 $releaseSha256 --drive boreas-2024-12-10-12-07 --bounds -10000 -10000 10000 10000
 ```
 
-Use the `release_sha256` printed by replay. The association command expects the Boreas Objects challenge and frozen weights from the [recorded perception workflow](RESEARCH_REFERENCES.md#recorded-perception-replay). It requires no new trained perception weights. DRO targets direct scan odometry with different inputs and is not required for the held-out occupancy task; it does not replace the need for verified per-object Doppler. Keep static registration and end-to-end hardware geometry promotion under their existing separate gates.
+Use the `release_sha256` printed by replay. The association command expects the Boreas Objects challenge and frozen weights from the [recorded perception workflow](RESEARCH_REFERENCES.md#recorded-perception-replay). It requires no new trained perception weights. DRO targets direct scan odometry with different inputs and is not required for the held-out occupancy task; per-object velocity still needs verified Doppler. Keep static registration and end-to-end hardware geometry promotion under their existing separate gates.
 
 ## Device identity on local Solana
 
@@ -64,7 +64,7 @@ $env:PYTHONPATH = (Resolve-Path .venv/Lib/site-packages).Path
 Remove-Item Env:PYTHONPATH
 ```
 
-`qvet_autonomy.collection.signed_update` verifies Ed25519 with a separate release trust list, signed hardware profile, artifact kind, digest, size and monotonic counter. SQLite commits artifact and counter together in the host reference. A failed activation leaves the prior state intact. This does not replace hardware rollback counters, secure boot, protected key storage, or authenticated recovery. For embedded Linux, first port the small CPU graph and measure on the selected board. For MCU targets, evaluate LiteRT Micro or a fixed linear runtime, MCUboot and compatible protected storage after selecting a board with supported key provisioning. Do not store a release root or treasury key on a device.
+`qvet_autonomy.collection.signed_update` verifies Ed25519 with a separate release trust list, signed hardware profile, artifact kind, digest, size and monotonic counter. SQLite commits artifact and counter together in the host reference. A failed activation leaves the prior state intact. A field device also needs hardware rollback counters, secure boot, protected key storage and authenticated recovery. For embedded Linux, first port the small CPU graph and measure on the selected board. For MCU targets, evaluate LiteRT Micro or a fixed linear runtime, MCUboot and compatible protected storage after selecting a board with supported key provisioning. Do not store a release root or treasury key on a device.
 
 ### Post-quantum migration boundaries
 
@@ -81,13 +81,15 @@ Run the opt-in host rehearsal with a trusted OpenSSL 3.5 or newer executable who
 QVET_PQ_OPENSSL="$(command -v openssl)" python -m unittest -v tests.autonomy.test_edge_pq_rehearsal
 ```
 
-On Windows, set `QVET_PQ_OPENSSL` to the executable's full path before running the same unittest module. The rehearsal generates disposable keys and a synthetic artifact, checks both signatures over the exact domain-separated bytes, and rejects a missing proof, wrong key, changed signature, changed manifest and changed artifact. This does not change the v1 wire format or production trust policy. A host run does not validate secure boot, hardware key storage, transport or public-network recovery.
+On Windows, set `QVET_PQ_OPENSSL` to the executable's full path before running the same unittest module. The rehearsal generates disposable keys and a synthetic artifact, checks both signatures over the exact domain-separated bytes, and rejects a missing proof, wrong key, changed signature, changed manifest and changed artifact. The v1 wire format and production trust policy stay unchanged. Secure boot, hardware key storage and public-network recovery need their own tests on the selected board.
 
 With the same executable, run `python -m unittest -v tests.autonomy.test_edge_hybrid_tls`. It negotiates TLS 1.3 `X25519MLKEM768` on loopback, verifies the certificate and host name, and rejects both a classical-only client and the wrong certificate name. The disposable certificate still uses Ed25519. This tests hybrid key establishment with a maintained provider, not post-quantum certificate authentication or production TLS configuration.
 
 ## Field release gates
 
-The radar-only profile prioritizes low standby power, a clear RF aperture, GNSS PPS and a small durable spool. A radar-plus-LiDAR profile adds an independent calibrated clock and mount, optical-window access, and a higher storage, thermal and uplink budget. Sensor rates, connector design, bandwidth, service life and BOM depend on selected modules and vehicle approval. Do not infer these quantities from the research car.
+QVET has a working hardware prototype. The gates below cover its release for field use.
+
+The radar-only profile prioritizes low standby power, a clear RF aperture, GNSS PPS and a small durable spool. A radar-plus-LiDAR profile adds an independent calibrated clock and mount, optical-window access, and a higher storage, thermal and uplink budget. Sensor rates, connector design, bandwidth, service life and BOM depend on selected modules and vehicle approval.
 
 | Gate                          | Test and observable result                                                                                                                                                                                                                 |
 | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -98,4 +100,4 @@ The radar-only profile prioritizes low standby power, a clear RF aperture, GNSS 
 | Provisioning and updates      | Evaluate compatible non-exportable keys, signed boot and model updates, rollback-resistant counters, restricted debug access, and operator recovery. Test interrupted updates and revocation. Sensitive fusion/valuation stays off-device. |
 | Unit economics                | Compare amortized device, cellular, compute, reward and service cost per independently accepted kilometre or data unit. Benchmark the incremental acceptance and cost of the LiDAR profile against radar-only.                             |
 
-Bench and field tests remain required. Neither an enclosure rating nor a valid device signature establishes physical sensing accuracy.
+Sensing accuracy needs its own bench and field tests, separate from the enclosure rating and device signature.

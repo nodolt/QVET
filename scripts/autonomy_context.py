@@ -23,23 +23,41 @@ from scripts.maintenance_context import (
     load_context,
     verify_profile,
 )
+from scripts.reference_docs import sync
 
-_GUIDES = (
+_ENTRY_GUIDES = (
+    "README.md",
     "AGENTS.md",
     "CLAUDE.md",
     "GEMINI.md",
     ".github/copilot-instructions.md",
     ".cursor/rules/backend-safety.mdc",
-    "docs/autonomy/ENTERPRISE_API.md",
-    "docs/autonomy/RELEASE.md",
-    "docs/autonomy/INTELLIGENCE.md",
-    "docs/autonomy/AGENT_TOOLING.md",
 )
+_SKIPPED_FOLDERS = {
+    "node_modules",
+    "vendor",
+    "outputs",
+    "public",
+    "target",
+    "test-results",
+    "playwright-report",
+}
+_GUIDE_FOLDERS = {".agents", ".cursor", ".github"}
 _LINK = re.compile(r"\[[^\]\n]+\]\(([^)\s]+)\)")
 _MODULE = re.compile(
-    r"(?:python(?:\.exe)?|python3)\s+-m\s+((?:qvet_autonomy|scripts|tests)(?:\.[a-zA-Z0-9_]+)*)"
+    r"(?<!\S)-m\s+((?:qvet_autonomy|qvet_demo|scripts|tests)(?:\.[a-zA-Z0-9_]+)*)"
+    r"([^`|;&<>]*)"
 )
-_PATH_REF = re.compile(r"`((?:schemas/autonomy|solana/idl|\.agents/skills)/[^\s`]+)`")
+_PATH_REF = re.compile(
+    r"`((?:app|components|content|deploy|docs|lib|native|qvet_autonomy|qvet_demo"
+    r"|schemas|scripts|solana|tests|\.agents|\.cursor|\.github)/[^\s`*<>{}$]*)`"
+)
+_FILE_COMMAND = re.compile(
+    r"\b(?:python(?:\.exe)?|python3|node)\s+(?:-\S+\s+)*((?:scripts|tests)/[\w./-]+)"
+)
+_REQUEST = re.compile(r"\b(GET|POST|PUT|PATCH|DELETE) (/api/autonomy/v1/[^\s`?]+)")
+_API_GUIDE = "docs/autonomy/ENTERPRISE_API.md"
+_POINTERS = ("CLAUDE.md", "GEMINI.md")
 _RESEARCH_SCHEMA = "schemas/autonomy/qvet.perception_research.v1.json"
 _AUTONOMY_PROGRAMS = ("qvet_marketplace", "qvet_device_registry")
 _UPSTREAM = {
@@ -120,11 +138,80 @@ def _module_exists(root: Path, module: str) -> bool:
     )
 
 
+def find_guides(root: Path) -> tuple[Path, ...]:
+    """Return every Markdown guide and Cursor rule outside vendored or local folders."""
+    guides = [root / item for item in _ENTRY_GUIDES]
+    pending = [root]
+    while pending:
+        for path in pending.pop().iterdir():
+            if path.is_dir():
+                if (
+                    path.name in _SKIPPED_FOLDERS
+                    or path.name.startswith("CLAUDE-SECURITY-")
+                    or (path.name.startswith(".") and path.name not in _GUIDE_FOLDERS)
+                ):
+                    continue
+                pending.append(path)
+            elif path.suffix in (".md", ".mdc") and path not in guides:
+                guides.append(path)
+    return tuple(sorted(guides))
+
+
+def _anchors(path: Path) -> set[str]:
+    """Return the heading anchors GitHub creates for a Markdown file."""
+    text = re.sub(
+        r"^(```|~~~).*?^\1",
+        "",
+        path.read_text(encoding="utf-8"),
+        flags=re.MULTILINE | re.DOTALL,
+    )
+    anchors: set[str] = set()
+    for heading in re.findall(r"^#{1,6}\s+(.+?)\s*$", text, re.MULTILINE):
+        plain = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", heading).lower()
+        base = re.sub(r"[^\w\- ]", "", plain).replace(" ", "-")
+        slug, count = base, 0
+        while slug in anchors:
+            count += 1
+            slug = f"{base}-{count}"
+        anchors.add(slug)
+    return anchors
+
+
+def _command_errors(root: Path, module: str, arguments: str) -> list[str]:
+    """Check a documented command against the options its source defines."""
+    location = root.joinpath(*module.split("."))
+    sources = (
+        sorted(location.glob("*.py"))
+        if location.is_dir()
+        else [location.with_suffix(".py")]
+    )
+    source = "\n".join(item.read_text(encoding="utf-8") for item in sources)
+    if "ArgumentParser(" not in source:
+        return []
+    words = arguments.split()
+    options = {word.partition("=")[0] for word in words if word.startswith("--")}
+    options -= {"--help"}
+    unknown = [
+        f"unknown option {option} for {module}"
+        for option in sorted(options)
+        if f'"{option}"' not in source and f'"{option[2:]}"' not in source
+    ]
+    command = words[0] if words else ""
+    if (
+        "add_parser(" in source
+        and re.fullmatch(r"[a-z]+(?:-[a-z]+)*", command)
+        and f'"{command}"' not in source
+    ):
+        unknown.append(f"unknown command {command} for {module}")
+    return unknown
+
+
 def check_docs(root: Path, guides: tuple[Path, ...]) -> list[str]:
     root = root.resolve()
     errors: list[str] = []
     package = root / "package.json"
     tasks = json.loads(package.read_bytes())["scripts"] if package.is_file() else {}
+    anchors: dict[Path, set[str]] = {}
     for path in guides:
         if not path.is_file():
             errors.append(f"{path}: guide is missing")
@@ -132,21 +219,37 @@ def check_docs(root: Path, guides: tuple[Path, ...]) -> list[str]:
         for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
             for candidate in _LINK.findall(line):
                 url = urlsplit(candidate)
-                if url.scheme or url.netloc or not url.path:
+                if url.scheme or url.netloc:
                     continue
-                destination = (path.parent / unquote(url.path)).resolve()
+                destination = (
+                    (path.parent / unquote(url.path)).resolve()
+                    if url.path
+                    else path.resolve()
+                )
                 if not destination.is_relative_to(root) or not destination.exists():
                     errors.append(f"{path}:{number}: broken internal link {candidate}")
-            for module in _MODULE.findall(line):
+                elif url.fragment and destination.suffix == ".md":
+                    if destination not in anchors:
+                        anchors[destination] = _anchors(destination)
+                    if unquote(url.fragment) not in anchors[destination]:
+                        errors.append(f"{path}:{number}: missing heading {candidate}")
+            for module, arguments in _MODULE.findall(line):
                 if not _module_exists(root, module):
                     errors.append(
                         f"{path}:{number}: missing Python entry point {module}"
                     )
-            for reference in _PATH_REF.findall(line):
-                if not (root / reference).is_file():
+                    continue
+                errors += [
+                    f"{path}:{number}: {problem}"
+                    for problem in _command_errors(root, module, arguments)
+                ]
+            for reference in _PATH_REF.findall(line) + _FILE_COMMAND.findall(line):
+                if not (root / reference).exists():
                     errors.append(
                         f"{path}:{number}: missing source reference {reference}"
                     )
+            if re.search(r"(?<![\w-])npm (?:run|install|ci|test|start)\b", line):
+                errors.append(f"{path}:{number}: use pnpm instead of npm")
             for task in re.findall(
                 r"\bpnpm(?:\.cmd)? (?:run )?([\w-]+:[\w:-]+|lint|build)\b", line
             ):
@@ -156,6 +259,53 @@ def check_docs(root: Path, guides: tuple[Path, ...]) -> list[str]:
                 if not _module_exists(root, test):
                     errors.append(f"{path}:{number}: missing test module {test}")
     return errors
+
+
+def check_requests(root: Path, guides: tuple[Path, ...]) -> list[str]:
+    """Match API requests in every guide with the table generated from the application."""
+
+    def shape(request: tuple[str, str]) -> tuple[str, str]:
+        return request[0], re.sub(r"\{[^}]*\}", "{}", request[1]).rstrip(".,)")
+
+    table = re.search(
+        r"<!-- generated:api-endpoints -->(.*?)<!-- /generated:api-endpoints -->",
+        (root / _API_GUIDE).read_text(encoding="utf-8"),
+        re.DOTALL,
+    )
+    known = {shape(item) for item in _REQUEST.findall(table[1])} if table else set()
+    return [
+        f"{path}:{number}: unknown API request {' '.join(request)}"
+        for path in guides
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
+        for request in _REQUEST.findall(line)
+        if shape(request) not in known
+    ]
+
+
+def check_reachable(root: Path, guides: tuple[Path, ...]) -> list[str]:
+    """Report documents that no reader can reach from the README or AGENTS.md."""
+    root = root.resolve()
+    pending = [root / "README.md", root / "AGENTS.md"]
+    seen: set[Path] = set()
+    while pending:
+        path = pending.pop()
+        if path in seen or not path.is_file():
+            continue
+        seen.add(path)
+        if path.suffix != ".md":
+            continue
+        for candidate in _LINK.findall(path.read_text(encoding="utf-8")):
+            url = urlsplit(candidate)
+            if not url.scheme and not url.netloc and url.path:
+                pending.append((path.parent / unquote(url.path)).resolve())
+    documents = {path.resolve() for path in guides if path.suffix == ".md"} | {
+        path.resolve() for path in (root / "docs").rglob("*.html")
+    }
+    return [
+        f"{path.relative_to(root).as_posix()}: not linked from README.md or AGENTS.md"
+        for path in sorted(documents - seen)
+        if path.parent != root / ".github" and path.name not in _POINTERS
+    ]
 
 
 def check_validator_steps(ci: str) -> list[str]:
@@ -485,6 +635,11 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--check", action="store_true")
+    mode.add_argument(
+        "--write-docs",
+        action="store_true",
+        help="Refresh the reference tables generated from code",
+    )
     mode.add_argument("--review-solana", action="store_true")
     mode.add_argument("--subsystems", action="store_true", help="List subsystems")
     mode.add_argument("--subsystem", metavar="ID", help="Read one task packet")
@@ -500,10 +655,11 @@ def main() -> None:
         parser.error("--text requires --subsystem")
     root = Path(__file__).resolve().parent.parent
     if args.check:
-        guides = tuple(root / item for item in _GUIDES) + tuple(
-            sorted((root / ".agents/skills").glob("qvet-*/SKILL.md"))
-        )
+        guides = find_guides(root)
         errors = check_docs(root, guides) + check_contracts(root) + check_solana(root)
+        present = tuple(path for path in guides if path.is_file())
+        errors += check_requests(root, present) + check_reachable(root, present)
+        errors += sync(root)
         try:
             load_context(root)
         except ContextError as error:
@@ -511,6 +667,11 @@ def main() -> None:
         if errors:
             parser.exit(1, "\n".join(errors) + "\n")
         print("Autonomy context and contract references verified.")
+    elif args.write_docs:
+        errors = sync(root, write=True)
+        if errors:
+            parser.exit(1, "\n".join(errors) + "\n")
+        print("Generated reference tables are current.")
     elif args.review_solana:
         print(json.dumps(review_upstream(root), sort_keys=True, indent=2))
     elif (

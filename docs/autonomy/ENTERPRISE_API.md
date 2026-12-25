@@ -1,6 +1,6 @@
-# QVET Autonomy enterprise API
+# Enterprise API
 
-The enterprise API is a Python modular-monolith boundary over the existing autonomy stores. It does not duplicate WorldGraph, campaign, reward, or settlement business logic in Next.js.
+The enterprise API is the Python service that customers, contributors and operators use. This page owns its endpoints, permissions, stored state and delivery rules.
 
 ## Open the API reference
 
@@ -101,18 +101,33 @@ TLS, network access control, and multi-instance rate limiting belong at the depl
 
 ## Version 1 endpoints
 
-- `GET /health/live`
-- `GET /health/ready`
-- `GET /openapi.json`
-- `GET /api/autonomy/v1/world/coverage`
-- `GET /api/autonomy/v1/world/tiles/{tile_id}`
-- `GET /api/autonomy/v1/world/datasets/{session_id}`
-- `POST /api/autonomy/v1/campaigns`
-- `GET /api/autonomy/v1/campaigns/{campaign_id}`
-- `POST /api/autonomy/v1/captures/sessions`
-- `GET /api/autonomy/v1/captures/sessions/{session_id}`
-- `PUT /api/autonomy/v1/captures/sessions/{session_id}/chunks/{chunk_id}`
-- `POST /api/autonomy/v1/captures/sessions/{session_id}/complete`
+The application also serves its contract at `GET /openapi.json`. This table comes from the application, including the scope each request needs.
+
+<!-- generated:api-endpoints -->
+
+| Area       | Request                                                                 | Required scope    |
+| ---------- | ----------------------------------------------------------------------- | ----------------- |
+| campaigns  | `POST /api/autonomy/v1/campaigns`                                       | `campaigns:write` |
+| campaigns  | `GET /api/autonomy/v1/campaigns/{campaign_id}`                          | `campaigns:read`  |
+| campaigns  | `POST /api/autonomy/v1/campaigns/{campaign_id}/missions`                | `campaigns:write` |
+| campaigns  | `POST /api/autonomy/v1/missions/{mission_id}/collection-advice`         | `campaigns:read`  |
+| campaigns  | `GET /api/autonomy/v1/missions/{mission_id}/coverage`                   | `campaigns:read`  |
+| captures   | `POST /api/autonomy/v1/captures/sessions`                               | `captures:write`  |
+| captures   | `GET /api/autonomy/v1/captures/sessions/{session_id}`                   | `captures:read`   |
+| captures   | `PUT /api/autonomy/v1/captures/sessions/{session_id}/chunks/{chunk_id}` | `captures:write`  |
+| captures   | `POST /api/autonomy/v1/captures/sessions/{session_id}/complete`         | `captures:write`  |
+| captures   | `GET /api/autonomy/v1/devices/{device_id}/health`                       | `captures:read`   |
+| corridors  | `GET /api/autonomy/v1/corridor-purchases/{purchase_id}/artifact`        | `world:read`      |
+| corridors  | `GET /api/autonomy/v1/corridors/{release_id}/{version}`                 | `world:read`      |
+| corridors  | `GET /api/autonomy/v1/corridors/{release_id}/{version}/artifact`        | `world:read`      |
+| corridors  | `POST /api/autonomy/v1/corridors/{release_id}/{version}/purchase`       | `world:read`      |
+| operations | `GET /health/live`                                                      | Public            |
+| operations | `GET /health/ready`                                                     | Public            |
+| world      | `GET /api/autonomy/v1/world/coverage`                                   | `world:read`      |
+| world      | `GET /api/autonomy/v1/world/datasets/{session_id}`                      | `world:read`      |
+| world      | `GET /api/autonomy/v1/world/tiles/{tile_id}`                            | `world:read`      |
+
+<!-- /generated:api-endpoints -->
 
 The upload boundary accepts out-of-order chunks, rejects overlapping sequence ranges, verifies SHA-256 and declared size, and replays identical retries. Completion requires the declared chunk count and contiguous sequence ranges.
 
@@ -146,7 +161,7 @@ The operator calibration file uses schema `qvet.capture_calibrations/1`:
 
 Each transform contains XYZ translation in metres followed by an XYZW unit quaternion. The values above describe aligned frames, not a device measurement. The export records the calibration digest. `--assume-aligned` supports local fixtures and produces datasets that are ineligible for rewards.
 
-The [host capture command](HARDWARE_SOFTWARE_INTERFACE.md#72-signed-host-capture-pilot) prepares and queues signed MCAP using the same format. Recorded third-party radar with declared research provenance and `RAW_BENCH` uses a separate tenant tile namespace. The worker publishes repeat planar support from distinct scans, not Doppler-validated static landmarks. Research captures cannot qualify for rewards or publish paid corridor releases. Private research exports use two-coordinate CRS84 geometry and pin the provenance and artifact digest.
+The [host capture command](HARDWARE_SOFTWARE_INTERFACE.md#signed-host-capture-pilot) prepares and queues signed MCAP using the same format. Recorded third-party radar with declared research provenance and `RAW_BENCH` uses a separate tenant tile namespace. The worker publishes repeat planar support from distinct scans, not Doppler-validated static landmarks. Research captures cannot qualify for rewards or publish paid corridor releases. Private research exports use two-coordinate CRS84 geometry and pin the provenance and artifact digest.
 
 Workers decode and build outside a write transaction. The enterprise lease fences the short publication step. If a process stops after WorldGraph commits but before the enterprise transaction commits, replay verifies the candidate digest and binds the dataset to the first tile version containing that capture. Applying the same capture does not create a second tile version.
 
@@ -157,13 +172,13 @@ Workers decode and build outside a write transaction. The enterprise lease fence
 1. Inspect an entitled corridor release in the extent you plan to refresh. Use the same bounding box and freshness criteria for every version. The corridor consumer uses only Python's standard library from the source checkout.
 2. With `campaigns:write`, submit `POST /api/autonomy/v1/campaigns/{campaign_id}/missions`. Send `mission_id`, 1 to 256 unique `target_h3_cells` at one resolution, `created_at_ns`, `valid_from_ns`, `valid_until_ns` (decimal strings), `minimum_quality_bps`, `budget_atomic`, and `max_bounty_atomic`. Retry with the same ID and terms. QVET rejects changed terms, allocations above the campaign budget, and requests from another tenant. This action records a bounded request; it does not fund escrow, authorize a contributor or submit a transaction.
 3. With `campaigns:read`, check `GET /api/autonomy/v1/missions/{mission_id}/coverage?max_age_seconds=21600`. The sponsor receives target cells marked `MISSING`, `STALE` or `FRESH`, observation timestamps and quality for finalized coverage, and the remaining uncommitted atomic budget. A pending contribution does not count as coverage. The route does not disclose datasets or trajectories.
-4. Retrieve the new immutable release after entitlement finalizes. Compare it with the earlier version using `scripts.corridor_consumer --compare-version`. Release landmarks and finalized mission cells describe different things: neither measures continuous road coverage.
+4. Retrieve the new immutable release after entitlement finalizes. Compare it with the earlier version using `scripts.corridor_consumer --compare-version`. Release landmarks are points and finalized mission cells are H3 areas, so their counts differ.
 
-For an observation-only field trial, agree with the buyer on the route and cell/extent boundaries, maximum observation age, minimum accepted coverage, acceptable positional uncertainty, and price per accepted refresh before collecting. Record attempted visits, qualified and rejected visits by reason, delivery failures and recovery, and actual spending. Confirm collection and distribution rights and keep source-byte verification access-restricted. Synthetic replay does not establish those thresholds or field accuracy.
+For an observation-only field trial, agree with the buyer on the route and cell/extent boundaries, maximum observation age, minimum accepted coverage, acceptable positional uncertainty, and price per accepted refresh before collecting. Record attempted visits, qualified and rejected visits by reason, delivery failures and recovery, and actual spending. Confirm collection and distribution rights and keep source-byte verification access-restricted. Set these thresholds from field data; synthetic replay cannot supply them.
 
 `GET /api/autonomy/v1/world/coverage` requires `world:read`. The default `match=origin` retains the original origin search and requires ordered longitude bounds. Use `match=extent` to find the latest entitled tiles whose feature envelopes intersect a WGS84 bounding box. Extent searches accept `minLongitude > maxLongitude` for boxes that cross the antimeridian. Both modes include touching boundaries. Pagination uses tile ID order and counts only entitled matches.
 
-Extent matching uses the vertices of published local ENU features. It does not prove that every point inside the envelope was observed. Older tile IDs without the capture-worker namespace lack a persisted ellipsoidal reference altitude and stay available through origin lookup. Tiles with no indexable geometry do not appear in extent results.
+Extent matching uses the vertices of published local ENU features, so an envelope can contain unobserved gaps. Older tile IDs without the capture-worker namespace lack a persisted ellipsoidal reference altitude and stay available through origin lookup. Tiles with no indexable geometry do not appear in extent results.
 
 On first open, WorldGraph upgrades schema v1 to v2 and builds the latest-version extent index in one transaction. Stop old writers and take a consistent SQLite backup before upgrading a persistent database. Older binaries reject schema v2. Roll back by restoring the backup, not by changing the schema version in place.
 
@@ -201,8 +216,7 @@ pseudonymous operator, device and independence group, observation time, local EN
 frame, compatible calibration commitment, visibility flag, registration error
 and signed horizontal displacement in centimetres. Use a null displacement for
 unobserved geometry. Register to the same baseline and match the same feature
-before supplying pairs of surveys. Packet labels and visibility are assertions
-by the authorized offline evidence producer, not physical proofs.
+before supplying pairs of surveys. The authorized offline evidence producer asserts the packet labels and visibility.
 
 Positive, directionally consistent displacement yields `supported_change`.
 Matched geometry inside the stability margin yields `observed_unchanged`.
@@ -233,8 +247,7 @@ uses the full budget ceiling independently. The comparison sums the supplied
 resolution probabilities for distinct eligible cells (10,000 basis points per
 expected resolution). It prefers lower planned spend on equal totals. Only
 cells ready strictly before the deadline qualify. If `cap_hit` is true, use
-`upper_bound_bps` to bound the remaining improvement. Planned spend and
-expected counts establish neither payments nor measured outcomes.
+`upper_bound_bps` to bound the remaining improvement. Planned spend and expected counts are estimates.
 
 ## Pinned corridor releases
 
@@ -248,11 +261,11 @@ python -m qvet_autonomy.api withdraw-corridor tenant-a corridor-a 1
 
 Set `QVET_CORRIDOR_API_TOKEN` to the authenticated consumer's credential through your secret store. The reference client retrieves the manifest and artifact, checks pinned identity, byte count and SHA-256, then counts landmarks inside the supplied west/south/east/north bounds. A west value greater than east crosses the antimeridian.
 
-Both `GET /api/autonomy/v1/corridors/{release_id}/{version}` and its `/artifact` subroute require `world:read` and an owner or paid entitlement. Unauthorized callers receive 404. GeoJSON stores longitude, latitude and WGS84 ellipsoidal altitude for static radar landmarks. The manifest specifies encoding precision, feature envelopes, observation times, input sessions and chunks, and the pinned tile digests. Envelopes do not imply continuous coverage. Confidence represents a pipeline score; this export does not estimate positional uncertainty or include object tracks. An integrity mismatch returns 503 and never delivers the invalid bytes.
+Both `GET /api/autonomy/v1/corridors/{release_id}/{version}` and its `/artifact` subroute require `world:read` and an owner or paid entitlement. Unauthorized callers receive 404. GeoJSON stores longitude, latitude and WGS84 ellipsoidal altitude for static radar landmarks. The manifest specifies encoding precision, feature envelopes, observation times, input sessions and chunks, and the pinned tile digests. Confidence is a pipeline score; the export has no positional uncertainty or object tracks. An integrity mismatch returns 503 and never delivers the invalid bytes.
 
 `private` publishes without a price. `commercial` requires publisher-owned, signed operational captures, recorded calibration, and an explicit rights reference in the release manifest. External research stays private. `local_test` accepts fixtures and a price for isolated local-validator checkout. Withdrawal stops new offers without removing owner access, outstanding purchase reconciliation, or paid delivery. Back up the enterprise database with SQLite's online backup API or with writers stopped; keep a matching WorldGraph backup to preserve the source versions as well.
 
-For an entitled buyer, `python -m scripts.corridor_consumer ORIGIN RELEASE_ID VERSION WEST SOUTH EAST NORTH --as-of-ns REFERENCE_NS --max-age-seconds 21600 --min-confidence-bps 7500` verifies the pinned artifact and reports fresh, stale, and below-confidence landmark points. Set the buyer's API token through `QVET_CORRIDOR_API_TOKEN`. The count describes released points, not independent physical objects or complete road coverage.
+For an entitled buyer, `python -m scripts.corridor_consumer ORIGIN RELEASE_ID VERSION WEST SOUTH EAST NORTH --as-of-ns REFERENCE_NS --max-age-seconds 21600 --min-confidence-bps 7500` verifies the pinned artifact and reports fresh, stale, and below-confidence landmark points. Set the buyer's API token through `QVET_CORRIDOR_API_TOKEN`. The result counts released points; several points can belong to one object.
 
 ### Local Solana checkout
 
@@ -279,7 +292,7 @@ The fee budget is cumulative for that local genesis, sponsor and database. Do no
 
 Run `pnpm test:marketplace:local --x402` with the [local validator prerequisites](RELEASE.md) and stable host Rust 1.95 or later. This opt-in test builds the locked `native/x402-buyer` binary separately from the API and Anchor programs. The harness uses a disposable six-decimal SPL mint and the actual local genesis. Keep port 8899 free. Use a new directory with `--evidence-dir` to retain the results.
 
-The publisher supplies per-version summaries for the requested bounds. The buyer pins the eligible version, SHA-256, price, merchant, test mint and fee payer before signing. It posts the existing purchase request and gives the approved challenge to the upstream r402 0.22.0 HTTP and SVM clients. The clients handle the 402 exchange, transaction construction and buyer signature. The [offline consumer](../../scripts/corridor_consumer.py) checks the delivered bytes against the manifest and checks point times in the requested bounds at delivery. Summary selection assumes publisher metadata. It establishes neither field accuracy nor a public listing service.
+The publisher supplies per-version summaries for the requested bounds. The buyer pins the eligible version, SHA-256, price, merchant, test mint and fee payer before signing. It posts the existing purchase request and gives the approved challenge to the upstream r402 0.22.0 HTTP and SVM clients. The clients handle the 402 exchange, transaction construction and buyer signature. The [offline consumer](../../scripts/corridor_consumer.py) checks the delivered bytes against the manifest and checks point times in the requested bounds at delivery. Summary selection relies on publisher metadata.
 
 Only the test harness sets `FeeSponsor.profile` to `exact-svm-v0`. It leaves `feePayer` and `memo` in the exact SVM requirement and stores the buyer, relay height cap and release commitment in `extensions.qvet.info`. The sponsor uses the saved policy. The client chooses its blockhash. The service checks that hash on the pinned validator and enforces the offer's separate relay height cap. It recompiles the entire version-0 message with a compute limit of at most 30,000 units, a price of at most one microlamport per unit, the checked transfer and the exact memo. Address lookups, extra instructions, altered account permissions and a populated sponsor signature fail validation.
 
@@ -294,4 +307,4 @@ The sponsor simulates before signing and reserves at most 10,001 lamports in thi
 .\.venv\Scripts\mypy.exe --strict --follow-imports=silent qvet_autonomy\api
 ```
 
-TLS, network access control, and rate limiting belong at the deployment ingress. Contributor settlement submission stays with the marketplace client; contributor reconciliation reads chain state and never holds a signer. The isolated corridor route requires the buyer's signature before either forwarding buyer-paid bytes or authorizing the narrow sponsor slot. The local sponsor must never hold treasury or settlement authority.
+Contributor settlement submission stays with the marketplace client; contributor reconciliation reads chain state and never holds a signer. The isolated corridor route requires the buyer's signature before either forwarding buyer-paid bytes or authorizing the narrow sponsor slot. The local sponsor must never hold treasury or settlement authority.

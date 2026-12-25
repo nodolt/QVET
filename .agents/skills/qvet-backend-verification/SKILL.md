@@ -19,16 +19,16 @@ description: Verify and review QVET backend changes across qvet_autonomy, qvet_d
 - Use canonical JSON and domain-separated deterministic identifiers.
 - Preserve observation lineage from session through chunk, contribution, quote, and receipt.
 - Keep JSON USDC values in positive safe integer atomic units that also fit unsigned 64-bit limits.
-- Reject malformed collections instead of filtering invalid entries.
+- Reject malformed collections instead of filtering invalid entries. Do not coerce booleans, numeric strings or fractions into integer fields.
 - Update Python contracts, JSON schemas, fixtures, and consumers together.
 
-### Legacy regression boundaries
+### Discontinued traffic code
 
-- Keep deterministic safety controls above learned or adaptive decisions.
-- Release remote control at the configured watchdog boundary.
-- Reject clock regression, stale heartbeats, malformed network values, and Python booleans in integer fields.
-- Preserve local cabinet fallback when communication or coordination fails.
-- Distinguish signed mesh simulation from unsigned UDP corridor transport.
+- Read [QVET Traffic](../../../docs/legacy/TRAFFIC.md) for its status and safety limits.
+- Leave `qvet_demo/` and `solana/programs/qvet_protocol/` unchanged unless the request names them.
+- Run the traffic tests when a change touches the shared radar data types.
+- Treat direct corridor UDP messages as unauthenticated.
+- Never send commands to a physical controller during tests.
 
 ### Solana
 
@@ -42,6 +42,10 @@ description: Verify and review QVET backend changes across qvet_autonomy, qvet_d
 Use the [change matrix](../../../AGENTS.md) from a project virtual environment. For permissions, run `python -m unittest tests.autonomy.test_api_matrix`. For publication or recovery, run `python -m unittest tests.autonomy.test_release_restart tests.autonomy.test_pilot_recovery` before the isolated [rehearsals](../../../docs/autonomy/AGENT_TOOLING.md). Preserve failed attempts and separate fixture, local-validator and hosted outcomes.
 
 ```powershell
+.\.venv\Scripts\ruff.exe format --check qvet_autonomy\api tests\autonomy\test_enterprise_api.py tests\autonomy\test_enterprise_api_cli.py tests\autonomy\test_ingestion_store.py
+.\.venv\Scripts\ruff.exe check qvet_autonomy\api tests\autonomy\test_enterprise_api.py tests\autonomy\test_enterprise_api_cli.py tests\autonomy\test_ingestion_store.py
+.\.venv\Scripts\mypy.exe --strict --follow-imports=silent qvet_autonomy\api
+.\.venv\Scripts\python.exe -m unittest tests.autonomy.test_enterprise_api tests.autonomy.test_enterprise_api_cli tests.autonomy.test_ingestion_store tests.autonomy.test_workflow_store tests.autonomy.test_world_store tests.autonomy.test_settlement_reconciler
 .\.venv\Scripts\python.exe -m unittest tests.autonomy.test_contracts tests.autonomy.test_missions tests.autonomy.test_rewards tests.autonomy.test_settlement
 .\.venv\Scripts\python.exe -m unittest tests.autonomy.test_workflow_store tests.autonomy.test_workflow_cli tests.autonomy.test_demo_bundle
 .\.venv\Scripts\python.exe -m unittest tests.autonomy.test_capture_processing tests.autonomy.test_capture_rewards
