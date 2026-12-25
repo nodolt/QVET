@@ -2,7 +2,7 @@
 
 ## Company statement
 
-QVET builds radar-powered environment intelligence for autonomous mobility and transport infrastructure. Traffic and autonomy are separate product tracks built on a shared sensing and physical-intelligence foundation.
+QVET provides environmental and behavioural intelligence for autonomous machines. Traffic was QVET's first application. It is discontinued and no longer in active development.
 
 ## Public routes
 
@@ -34,18 +34,17 @@ Use:
 - WorldGraph
 - autonomous mobility
 - mobile radar sensing
-- traffic intelligence
 - customer-funded mapping missions
 - USDC campaign escrow and contributor settlement
 
 Keep these boundaries visible:
 
 - WorldGraph is a versioned spatial model, not a photorealistic mesh.
-- Traffic control stays local and does not wait for Solana.
+- Traffic is discontinued. Describe it in the past tense, as QVET's first application.
 - Radar captures and derived environment data stay off-chain.
 - The autonomy public demo uses deterministic fixture data unless a source is explicitly labelled otherwise.
-- The 34% result is a same-input traffic simulation result.
-- Roadside-node specifications are engineering design targets unless field evidence says otherwise.
+- The 34% result comes from traffic simulation on identical inputs.
+- QVET has a working hardware prototype. Label its power, temperature and enclosure figures as specifications.
 - Rail and critical-infrastructure applications are exploratory.
 
 ## Editorial standard

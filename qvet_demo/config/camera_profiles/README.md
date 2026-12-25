@@ -32,6 +32,8 @@ You do this **once per camera angle**, then reuse the saved YAML.
 
 ## Create a profile (interactive)
 
+Supply your own video. The commands below expect it at `sample_videos/street.mp4`.
+
 ```powershell
 python -m qvet_demo.cli.qvet camera-calibrate --video .\sample_videos\street.mp4 --output-profile qvet_demo\config\camera_profiles\street.yaml
 ```

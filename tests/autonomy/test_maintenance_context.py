@@ -113,6 +113,16 @@ class MaintenanceContextTests(unittest.TestCase):
             ):
                 load_context(copy)
             shutil.copyfile(ROOT / REGISTRY, registry)
+            payload = json.loads(registry.read_bytes())
+            traffic = next(
+                row for row in payload["subsystems"] if row["id"] == "traffic"
+            )
+            self.assertEqual(traffic["docs"], ["docs/legacy/TRAFFIC.md"])
+            traffic["docs"] = ["docs/marketing/BRAND_AND_CONTENT.md"]
+            registry.write_text(canonical(payload), encoding="utf-8")
+            with self.assertRaisesRegex(ContextError, "Invalid documentation"):
+                load_context(copy)
+            shutil.copyfile(ROOT / REGISTRY, registry)
             fixture = copy / "tests/fixtures/radar_packets_raw.bin"
             fixture.write_bytes(fixture.read_bytes() + b"\x00")
             with self.assertRaisesRegex(

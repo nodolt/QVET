@@ -276,7 +276,10 @@ def load_context(root: Path) -> Context:
             raise ContextError(f"Invalid source reference: {name}")
         if any(
             path != "README.md"
-            and (not path.startswith("docs/autonomy/") or not path.endswith(".md"))
+            and not (
+                path.startswith(("docs/autonomy/", "docs/legacy/"))
+                and path.endswith(".md")
+            )
             for path in row["docs"]
         ):
             raise ContextError(f"Invalid documentation reference: {name}")

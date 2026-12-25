@@ -316,7 +316,8 @@
       "sources": [
         ".github/workflows/autonomy.yml",
         "scripts/autonomy_context.py",
-        "scripts/maintenance_context.py"
+        "scripts/maintenance_context.py",
+        "scripts/reference_docs.py"
       ],
       "docs": [
         "docs/autonomy/AGENT_TOOLING.md",
@@ -332,18 +333,18 @@
     },
     {
       "id": "traffic",
-      "state_owner": "Municipal traffic safety; read-only reference for Autonomy work",
+      "state_owner": "First application, discontinued; kept for reference",
       "sources": [
         "qvet_demo/integration/safety/envelope.py",
         "qvet_demo/integration/safety/watchdog.py",
         "solana/programs/qvet_protocol/src/lib.rs"
       ],
-      "docs": ["README.md"],
+      "docs": ["docs/legacy/TRAFFIC.md"],
       "skills": [".agents/skills/qvet-backend-verification/SKILL.md"],
       "depends_on": [],
       "schemas": [],
       "profiles": [],
-      "boundaries": "Inventory only. No controller access, actuation or changes to the municipal protocol under the Autonomy scope."
+      "boundaries": "Discontinued and kept for reference. Never connect it to live signals. Keep the traffic code and protocol unchanged."
     }
   ]
 }
