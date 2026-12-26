@@ -8,6 +8,7 @@ Run Python scripts from the repository root as modules, for example `python -m s
 
 | Script                                             | Purpose                                                                                  |
 | -------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| [agent_skills.py](agent_skills.py)                 | Regenerate the agent skill index and Claude Code pointers, or check the skill folders.   |
 | [api-reference.spec.ts](api-reference.spec.ts)     | Browser check of the generated API reference.                                            |
 | [api_reference.py](api_reference.py)               | Generate a static contract reference or serve the native docs on loopback.               |
 | [autonomy_context.py](autonomy_context.py)         | Generate and check QVET Autonomy's source-derived engineering index.                     |
@@ -22,6 +23,8 @@ Run Python scripts from the repository root as modules, for example `python -m s
 | [release_corpus.py](release_corpus.py)             | Portable, versioned synthetic evidence. The reader never calls the writer.               |
 | [release_gate.py](release_gate.py)                 | Check reproducible, credential-free release evidence without network access.             |
 | [release_rehearsal.py](release_rehearsal.py)       | Check local pilot accounting without exporting any payment payloads.                     |
+| [skill_library.py](skill_library.py)               | Copy or update the third-party skills listed in .agents/library/sources.json.            |
+| [skill_originals.py](skill_originals.py)           | Check that no rule from the owner's original notes is missing from its skill.            |
 | [verify_autonomy_demo.py](verify_autonomy_demo.py) | Rebuild and verify the deterministic browser replay without credentials.                 |
 | [verify_capture_value.py](verify_capture_value.py) | Verify archived capture signatures and marginal reward arithmetic offline.               |
 | [verify_pilot_bundle.py](verify_pilot_bundle.py)   | Offline verifier. Supply a manifest pin from an independent channel.                     |

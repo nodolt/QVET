@@ -24,6 +24,7 @@ _GROUPS = (
     (
         "Checks and release",
         (
+            "agent_skills.py",
             "api_reference.py",
             "api-reference.spec.ts",
             "autonomy_*.py",
@@ -34,6 +35,7 @@ _GROUPS = (
             "pilot_contract.py",
             "reference_docs.py",
             "release_*.py",
+            "skill_*.py",
             "verify_autonomy_demo.py",
             "verify_capture_value.py",
             "verify_pilot_bundle.py",

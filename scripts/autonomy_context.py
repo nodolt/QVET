@@ -17,6 +17,7 @@ from urllib.request import Request, urlopen
 
 from jsonschema import Draft202012Validator
 
+from scripts.agent_skills import check_skills, read_sources, vendored_folders
 from scripts.maintenance_context import (
     ContextError,
     canonical,
@@ -24,6 +25,7 @@ from scripts.maintenance_context import (
     verify_profile,
 )
 from scripts.reference_docs import sync
+from scripts.skill_originals import check_originals
 
 _ENTRY_GUIDES = (
     "README.md",
@@ -141,12 +143,14 @@ def _module_exists(root: Path, module: str) -> bool:
 def find_guides(root: Path) -> tuple[Path, ...]:
     """Return every Markdown guide and Cursor rule outside vendored or local folders."""
     guides = [root / item for item in _ENTRY_GUIDES]
+    vendored = vendored_folders(root)
     pending = [root]
     while pending:
         for path in pending.pop().iterdir():
             if path.is_dir():
                 if (
                     path.name in _SKIPPED_FOLDERS
+                    or path in vendored
                     or path.name.startswith("CLAUDE-SECURITY-")
                     or (path.name.startswith(".") and path.name not in _GUIDE_FOLDERS)
                 ):
@@ -490,15 +494,6 @@ def _solana_workspace(root: Path) -> tuple[dict[str, object], list[str]]:
         or "pnpm install --frozen-lockfile" not in ci
     ):
         errors.append("CI must use a pinned pnpm and frozen installation")
-    skill_path = root / ".agents/skills/qvet-solana-boundaries/SKILL.md"
-    skill = (
-        re.search(
-            r"/solana-dev-skill/tree/([0-9a-f]{40})/",
-            skill_path.read_text(encoding="utf-8"),
-        )
-        if skill_path.is_file()
-        else None
-    )
     if (
         agave is None
         or len(kit) != 1
@@ -516,7 +511,7 @@ def _solana_workspace(root: Path) -> tuple[dict[str, object], list[str]]:
         "node": next(iter(ci_nodes)) if len(ci_nodes) == 1 else None,
         "node_engines": node_engines,
         "pnpm": pnpm,
-        "agent_skill": skill[1] if skill else None,
+        "agent_skill": read_sources(root).get("solana-foundation", {}).get("commit"),
         "idl_sha256": idls,
         "validator_args": [step.strip() for step in validator_steps],
     }, errors
@@ -659,7 +654,7 @@ def main() -> None:
         errors = check_docs(root, guides) + check_contracts(root) + check_solana(root)
         present = tuple(path for path in guides if path.is_file())
         errors += check_requests(root, present) + check_reachable(root, present)
-        errors += sync(root)
+        errors += sync(root) + check_skills(root) + check_originals(root)
         try:
             load_context(root)
         except ContextError as error:

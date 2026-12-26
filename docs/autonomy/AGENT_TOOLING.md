@@ -1,10 +1,10 @@
 # Agent tooling
 
-QVET keeps project instructions in [AGENTS.md](../../AGENTS.md) and recurring workflows in [.agents/skills](../../.agents/skills). Other agent entrypoints route to the same instructions. The repo's dependencies, product runtime, and CI do not require an agent plugin.
+QVET keeps project instructions in [AGENTS.md](../../AGENTS.md) and recurring workflows in [.agents/skills](../../.agents/skills). [Skills](#skills) explains the folders. Other agent entrypoints route to the same instructions. The repo's dependencies, product runtime, and CI do not require an agent plugin.
 
 ## Verification from the repository root
 
-Use the [change matrix](../../AGENTS.md) and [API reference](ENTERPRISE_API.md). Run `python -m scripts.autonomy_context --check` to check every guide without running its commands. It reports broken links and headings, missing paths, unknown commands and options, API requests that differ from the application, stale generated tables and documents nobody links to. Refresh generated tables with `--write-docs`.
+Use the [change matrix](../../AGENTS.md) and [API reference](ENTERPRISE_API.md). Run `python -m scripts.autonomy_context --check` to check every guide without running its commands. It reports broken links and headings, missing paths, unknown commands and options, API requests that differ from the application, stale generated tables, documents nobody links to and [skill problems](#skills). Refresh generated tables with `--write-docs`.
 
 ### Two fresh legacy drills
 
@@ -53,12 +53,45 @@ Run this command in the optional MCP environment. The independent stdio client v
 
 ## Use the existing verification paths
 
-| Task                                   | First stop                                                                                                                                                                                                                         | Add an external tool only when                                                                                                                               |
-| -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Sensor capture and offline perception  | [Sensor replay](../../.agents/skills/qvet-sensor-replay/SKILL.md)                                                                                                                                                                  | An authorized recording or partner format exposes a specific adapter or verification gap.                                                                    |
-| Backend, tenant isolation and recovery | [Trust-boundary review](../../.agents/skills/qvet-trust-boundary-review/SKILL.md) and [backend verification](../../.agents/skills/qvet-backend-verification/SKILL.md)                                                              | An explicitly scoped review needs a fuller threat model than the local checklist.                                                                            |
-| Solana, registry and settlement        | [Solana boundaries](../../.agents/skills/qvet-solana-boundaries/SKILL.md) and the [Solana Foundation skill](https://github.com/solana-foundation/solana-dev-skill/tree/a21c280e4e4175a496169fd8c63660da1ccf724d/skills/solana-dev) | The official guidance solves a current gap and passes QVET's pinned toolchain and local execution gates. The repo keeps no second copy of upstream guidance. |
-| Public copy and web UI                 | [Claims audit](../../.agents/skills/qvet-claims-audit/SKILL.md), [editorial web](../../.agents/skills/qvet-editorial-web/SKILL.md), [visual QA](../../.agents/skills/qvet-visual-qa/SKILL.md)                                      | Existing Playwright tests or direct copy review cannot answer a specific design or verification question.                                                    |
+| Task                                   | First stop                                                                                                                                                                                    | Add an external tool only when                                                                            |
+| -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| Sensor capture and offline perception  | [Sensor replay](../../.agents/skills/qvet-sensor-replay/SKILL.md)                                                                                                                             | An authorized recording or partner format exposes a specific adapter or verification gap.                 |
+| Backend, tenant isolation and recovery | [Trust-boundary review](../../.agents/skills/qvet-trust-boundary-review/SKILL.md) and [backend verification](../../.agents/skills/qvet-backend-verification/SKILL.md)                         | An explicitly scoped review needs a fuller threat model than the local checklist.                         |
+| Solana, registry and settlement        | [Solana boundaries](../../.agents/skills/qvet-solana-boundaries/SKILL.md), then the pinned [solana-dev skill](../../.agents/skills/solana-dev/SKILL.md)                                       | The official guidance solves a current gap and passes QVET's pinned toolchain and local execution gates.  |
+| Public copy and web UI                 | [Claims audit](../../.agents/skills/qvet-claims-audit/SKILL.md), [editorial web](../../.agents/skills/qvet-editorial-web/SKILL.md), [visual QA](../../.agents/skills/qvet-visual-qa/SKILL.md) | Existing Playwright tests or direct copy review cannot answer a specific design or verification question. |
+
+## Skills
+
+| Folder                      | Content                                                                                                                                                                              |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `.agents/skills`            | Active skills, one folder each. Codex, Antigravity and other clients read them here. Edit QVET's own skills only in this folder.                                                     |
+| `.agents/library`           | Third-party skills by source, with licences. They load only when an agent opens one through [find-skill](../../.agents/skills/find-skill/SKILL.md). The folder may hold up to 20 MB. |
+| `.agents/library/originals` | The owner's 27 notes, unchanged. A record, not skills.                                                                                                                               |
+| `.claude/skills`            | Generated pointers, because Claude Code reads this folder. Do not edit them.                                                                                                         |
+
+[INDEX.md](../../.agents/library/INDEX.md) lists every skill by type of work. [sources.json](../../.agents/library/sources.json) records each repository, commit, licence, copy date and omitted file, with QVET's notes on skills that commit, install, publish or call outside services.
+
+After adding, renaming or editing a skill, regenerate the index and pointers, then check:
+
+```sh
+python -m scripts.agent_skills
+python -m scripts.agent_skills --check
+```
+
+The documentation check includes the second command. It fails on loose files, invalid frontmatter, duplicate active names, broken links, an outdated index or pointer, a missing licence, a library over 20 MB, a lost rule from the original notes, and an active list over 8,000 characters. That total counts the name, path and description of each active skill.
+
+- **QVET skill:** create `.agents/skills/<name>/SKILL.md` with `name`, `description` and `metadata.group`. The group must exist in [agent_skills.py](../../scripts/agent_skills.py). Put long detail in `references/` and link it. `python -m scripts.skill_originals` checks that skills still hold every rule of the [original notes](../../.agents/library/originals/README.md); its README explains how to record a reworded rule.
+- **Third-party skill:** add it to sources.json with its repository, commit, licence and upstream folder, then run `python -m scripts.skill_library --recorded <source>` to copy that commit. For a pack of several skills, `entry` names the file to open first. To make a skill active, also set `active` to its folder name, and list that folder in `.gitattributes` and `.prettierignore`. The command adds its licence and `SOURCE.md`.
+
+Update the third-party skills to their newest commits with one command:
+
+```sh
+python -m scripts.skill_library
+```
+
+Name one or more sources to update only those, and add `--dry-run` to see the changes first. The command downloads Git objects, copies the listed files unchanged and never runs them. It lists changed skills, upstream skills that are not copied, and new behaviour such as installing packages or sending data. Read the diff, write the QVET note in sources.json and run the documentation check before you keep an update. A skill with its own `commit` stays there.
+
+Third-party text is excluded from formatting, linting and link checks, and never edited here. The `@source not` lines in [globals.css](../../app/globals.css) keep Tailwind from turning words in skill files into website CSS.
 
 ## Reviewed external tools
 
