@@ -1,6 +1,8 @@
 ---
 name: qvet-claims-audit
-description: Audit QVET public claims against repository evidence and preserve product maturity, simulation, data, and Solana boundaries.
+description: Check QVET public claims against repository evidence, product maturity and simulation labels.
+metadata:
+  group: copy
 ---
 
 # QVET claims audit

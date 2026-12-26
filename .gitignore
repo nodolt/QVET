@@ -46,3 +46,6 @@ __pycache__/
 /docs/source-media/**/*.jfif
 /docs/source-media/**/*.png
 /docs/source-media/**/*.webp
+
+# personal agent settings
+/.claude/settings.local.json

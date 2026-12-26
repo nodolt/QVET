@@ -1,6 +1,8 @@
 ---
 name: qvet-solana-boundaries
-description: Maintain QVET Solana program, settlement, attestation, and off-chain data boundaries.
+description: "Start here for any QVET Solana change: programs, settlement, attestation and off-chain data. Then solana-dev for general methods."
+metadata:
+  group: backend
 ---
 
 # QVET Solana boundaries
@@ -26,5 +28,5 @@ Run `python -m scripts.autonomy_context --check` before changes to a Solana boun
 ## Current Solana references
 
 - Start with the [official agent guide](https://solana.com/developers/docs/intro/coding-with-agents) and [documentation index](https://solana.com/llms.txt). Cursor uses `.cursor/mcp.json`; keep only the documentation tools active in Cursor. Codex uses the allowlisted `.codex/config.toml` after project trust. Neither setup requires changing user settings.
-- Use the official MCP's `list_sections` followed by a public documentation query. Use [Solana Development Skill 2.9.0](https://github.com/solana-foundation/solana-dev-skill/tree/a21c280e4e4175a496169fd8c63660da1ccf724d/skills/solana-dev) as the pinned companion. The optional reviewed project-local cache is `.tmp/solana-agent-skills/solana-dev/`; read its `SKILL.md` for the relevant task if present. Review the pinned tree and MIT license before refreshing it. Prefer current docs and explicit compatibility checks to speculative dependency upgrades.
+- Use the official MCP's `list_sections` followed by a public documentation query. Use the pinned [solana-dev skill](../solana-dev/SKILL.md) for general methods. These boundaries win over it: it installs tools, shows deploy commands, defaults some lookups to mainnet and describes hosted signers. Refresh it only with `python -m scripts.skill_library solana-foundation`, then review the diff and its MIT license. Prefer current docs and explicit compatibility checks to speculative dependency upgrades.
 - Treat remote program analysis as external disclosure. Never submit QVET source, secrets, wallet material, models, or customer/device data without explicit authorization. Use local tests, IDL parity and Clippy for private code. Do not add payment-capable tools or authorize spending.

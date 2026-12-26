@@ -1,6 +1,8 @@
 ---
 name: qvet-technology-research
-description: Evaluate external research, datasets, algorithms, and integrations for QVET Autonomy before adopting a dependency or changing an architecture boundary.
+description: Evaluate a paper, dataset, algorithm, dependency or integration before QVET adopts it.
+metadata:
+  group: plan
 ---
 
 # QVET technology research

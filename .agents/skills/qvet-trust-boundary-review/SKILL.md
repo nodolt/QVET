@@ -1,6 +1,8 @@
 ---
 name: qvet-trust-boundary-review
-description: Review cross-system QVET changes involving tenant access, signed ingestion, release entitlements, settlement recovery, or agent tooling permissions. Use before changing durable state ownership, trust or data-disclosure boundaries; not for routine local refactors.
+description: Review tenant access, signed ingestion, release entitlements, settlement recovery or agent tool permissions. Not for routine refactors.
+metadata:
+  group: security
 ---
 
 # QVET trust-boundary review

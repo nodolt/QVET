@@ -1,6 +1,8 @@
 ---
 name: qvet-sensor-replay
-description: Validate offline QVET radar, LiDAR, GNSS/IMU, MCAP, localization, fusion, and WorldGraph replay changes. Use when changing sensor adapters, clocks, coordinate transforms, measurement models, replay datasets, or perception evaluations. Do not use for hardware actuation or production promotion.
+description: Validate offline radar, LiDAR, GNSS/IMU, MCAP, localization, fusion and WorldGraph replay changes. Not for hardware actuation or production promotion.
+metadata:
+  group: backend
 ---
 
 # QVET sensor replay

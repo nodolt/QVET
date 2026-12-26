@@ -1,0 +1,1119 @@
+{
+  "emilkowalski": {
+    "repo": "https://github.com/emilkowalski/skills",
+    "commit": "82d613b20ae1ef6e8c1951232d8f8edabf784f95",
+    "licence": "MIT",
+    "licence_files": [
+      "LICENSE"
+    ],
+    "copied": "2026-12-26",
+    "omitted": [],
+    "skills": {
+      "animate": {
+        "upstream": "skills/animate",
+        "group": "motion",
+        "use": "Build one web animation from scratch: purpose, tool, properties, curve, duration, exit."
+      },
+      "animate-expo": {
+        "upstream": "skills/animate-expo",
+        "group": "mobile",
+        "use": "Build animations in React Native and Expo, including which thread runs them.",
+        "note": "Recipes ask to install packages."
+      },
+      "animation-performance": {
+        "upstream": "skills/animation-performance",
+        "group": "motion",
+        "use": "Find why a web animation drops frames and keep it on the compositor."
+      },
+      "animation-vocabulary": {
+        "upstream": "skills/animation-vocabulary",
+        "group": "motion",
+        "use": "Turn a vague description of a motion effect into its exact name."
+      },
+      "apple-design": {
+        "upstream": "skills/apple-design",
+        "group": "motion",
+        "use": "Apply Apple's approach to fluid, gesture-driven, spring-based web interfaces."
+      },
+      "ask-emil": {
+        "upstream": "skills/ask-emil",
+        "group": "agents",
+        "use": "Choose between the emilkowalski skills."
+      },
+      "ask-sonner": {
+        "upstream": "skills/ask-sonner",
+        "group": "frontend",
+        "use": "Install, call, style and debug Sonner toast notifications."
+      },
+      "break-ui": {
+        "upstream": "skills/break-ui",
+        "group": "qa",
+        "use": "Break a component with worst-case data: long names, missing fields, huge counts."
+      },
+      "choreograph": {
+        "upstream": "skills/choreograph",
+        "group": "motion",
+        "use": "Coordinate several elements that animate together so the group reads as one."
+      },
+      "emil-design-eng": {
+        "upstream": "skills/emil-design-eng",
+        "group": "design",
+        "use": "Emil Kowalski's design-engineering rules for polish, components and motion decisions."
+      },
+      "find-animation-opportunities": {
+        "upstream": "skills/find-animation-opportunities",
+        "group": "motion",
+        "use": "Find the few places in a UI that should animate but do not. Read-only."
+      },
+      "fix-layout-shift": {
+        "upstream": "skills/fix-layout-shift",
+        "group": "frontend",
+        "use": "Find and fix layout shift from fonts, images, late data and changing text.",
+        "note": "Mentions installing packages."
+      },
+      "gestures": {
+        "upstream": "skills/gestures",
+        "group": "motion",
+        "use": "Build drag, swipe and sheet interactions that track the finger and can be interrupted."
+      },
+      "improve-animations": {
+        "upstream": "skills/improve-animations",
+        "group": "motion",
+        "use": "Audit a whole codebase's motion and write prioritised fix plans."
+      },
+      "interrupt-ui": {
+        "upstream": "skills/interrupt-ui",
+        "group": "motion",
+        "use": "Make every animation interruptible: find ones that jump, restart or block clicks."
+      },
+      "learn-taste": {
+        "upstream": "skills/learn-taste",
+        "group": "design",
+        "use": "Turn a session's design corrections into written rules for DESIGN.md or a skill."
+      },
+      "mobile-native": {
+        "upstream": "skills/mobile-native",
+        "group": "mobile",
+        "use": "Make a web app feel native on a phone with small CSS and meta-tag fixes."
+      },
+      "pick-ui-library": {
+        "upstream": "skills/pick-ui-library",
+        "group": "frontend",
+        "use": "Pick a UI library for toasts, drawers, command menus, charts or drag and drop.",
+        "note": "A new library needs approval."
+      },
+      "prototype": {
+        "upstream": "skills/prototype",
+        "group": "design",
+        "use": "Build several different versions of one UI piece behind a visual picker."
+      },
+      "remove-animations": {
+        "upstream": "skills/remove-animations",
+        "group": "motion",
+        "use": "Find and remove motion an interface does not need."
+      },
+      "review-animations": {
+        "upstream": "skills/review-animations",
+        "group": "motion",
+        "use": "Review animation code against a strict craft bar."
+      },
+      "ui-research": {
+        "upstream": "skills/ui-research",
+        "group": "design",
+        "use": "Research how the best products solve a UI question before building it."
+      },
+      "write-swift": {
+        "upstream": "skills/write-swift",
+        "group": "mobile",
+        "use": "Write modern Swift with value types and Swift 6 concurrency safety."
+      }
+    }
+  },
+  "anthropics": {
+    "repo": "https://github.com/anthropics/skills",
+    "commit": "719bc4d770751e89b8937629f83a2f87bcdef070",
+    "licence": "Apache-2.0",
+    "licence_files": [
+      "THIRD_PARTY_NOTICES.md"
+    ],
+    "copied": "2026-12-26",
+    "omitted": [
+      "canvas-design: 81 files, 5401 KB, bundled fonts"
+    ],
+    "skills": {
+      "academy-guide": {
+        "upstream": "skills/academy-guide",
+        "group": "agents",
+        "use": "Recommend Claude Academy courses for questions about using Claude.",
+        "note": "Promotional. Tells the agent to check it before finishing any reply about Claude; ignore that unless asked."
+      },
+      "algorithmic-art": {
+        "upstream": "skills/algorithmic-art",
+        "group": "creative",
+        "use": "Create generative art with p5.js, seeded randomness and live parameters."
+      },
+      "brand-guidelines": {
+        "upstream": "skills/brand-guidelines",
+        "group": "creative",
+        "use": "Apply Anthropic's own brand colours and type.",
+        "note": "Never use on QVET pages; QVET has its own brand guide."
+      },
+      "canvas-design": {
+        "upstream": "skills/canvas-design",
+        "group": "creative",
+        "use": "Create a poster or static visual as PNG or PDF from a design philosophy.",
+        "note": "Bundled fonts left out."
+      },
+      "claude-api": {
+        "upstream": "skills/claude-api",
+        "group": "ai",
+        "use": "Build with the Claude API and SDKs: models, pricing, streaming, tools, caching, agents.",
+        "note": "Uses API keys and calls a paid outside service."
+      },
+      "discernment-nudge": {
+        "upstream": "skills/discernment-nudge",
+        "group": "agents",
+        "use": "Add a short prompt that helps the reader question advice they were just given.",
+        "note": "Asks to run after any substantive answer; use only when asked."
+      },
+      "doc-coauthoring": {
+        "upstream": "skills/doc-coauthoring",
+        "group": "docs",
+        "use": "Co-write a proposal, spec or decision document in structured stages.",
+        "licence": "Not stated in its folder. Every other skill in this repository is Apache-2.0."
+      },
+      "docx": {
+        "upstream": "skills/docx",
+        "group": "docs",
+        "use": "Create, read and edit Word documents, comments and tracked changes.",
+        "note": "May install packages."
+      },
+      "frontend-design": {
+        "upstream": "skills/frontend-design",
+        "group": "design",
+        "use": "Set a distinctive visual direction for a new or reshaped interface."
+      },
+      "internal-comms": {
+        "upstream": "skills/internal-comms",
+        "group": "copy",
+        "use": "Write status reports, newsletters, FAQs and incident updates."
+      },
+      "mcp-builder": {
+        "upstream": "skills/mcp-builder",
+        "group": "ai",
+        "use": "Design and build an MCP server with well-shaped tools.",
+        "note": "Fetches docs, installs packages and uses API keys for its evaluation."
+      },
+      "pdf": {
+        "upstream": "skills/pdf",
+        "group": "docs",
+        "use": "Read, merge, split, fill, create and OCR PDF files.",
+        "note": "May install packages."
+      },
+      "pptx": {
+        "upstream": "skills/pptx",
+        "group": "docs",
+        "use": "Create, read and edit PowerPoint decks and templates.",
+        "note": "May install packages."
+      },
+      "skill-creator": {
+        "upstream": "skills/skill-creator",
+        "group": "agents",
+        "use": "Create, test, measure and improve skills.",
+        "note": "Its description optimiser calls the Claude CLI."
+      },
+      "slack-gif-creator": {
+        "upstream": "skills/slack-gif-creator",
+        "group": "creative",
+        "use": "Make animated GIFs that fit Slack's limits.",
+        "note": "May install packages."
+      },
+      "theme-factory": {
+        "upstream": "skills/theme-factory",
+        "group": "creative",
+        "use": "Apply one of ten preset themes to slides, docs or a page."
+      },
+      "web-artifacts-builder": {
+        "upstream": "skills/web-artifacts-builder",
+        "group": "frontend",
+        "use": "Build multi-component claude.ai HTML artifacts with React and shadcn/ui.",
+        "note": "Scripts install packages."
+      },
+      "webapp-testing": {
+        "upstream": "skills/webapp-testing",
+        "group": "qa",
+        "use": "Test a local web app with Python Playwright: screenshots, DOM, console logs.",
+        "note": "Example commands use npm; QVET uses pnpm. It runs a local server and browser.",
+        "active": "webapp-testing"
+      },
+      "xlsx": {
+        "upstream": "skills/xlsx",
+        "group": "docs",
+        "use": "Create, read, clean and compute spreadsheets.",
+        "note": "May install packages."
+      }
+    }
+  },
+  "ui-ux-pro-max": {
+    "repo": "https://github.com/nextlevelbuilder/ui-ux-pro-max-skill",
+    "commit": "91feba57786a35c2b397ce060ed9075f0179b447",
+    "licence": "MIT",
+    "licence_files": [
+      "LICENSE"
+    ],
+    "copied": "2026-12-26",
+    "omitted": [
+      "brand: 2 files, 24 KB, maintainer tests",
+      "design: 8 files, 46 KB, maintainer tests",
+      "design-system: 8 files, 20 KB, maintainer tests",
+      "ui-styling: 81 files, 5401 KB, bundled fonts",
+      "ui-styling: 4 files, 69 KB, maintainer tests",
+      "ui-ux-pro-max: 2 files, 1227 KB, maintainer source data, read only by validate_data.py",
+      "ui-ux-pro-max: 44 files, 386 KB, maintainer tests"
+    ],
+    "skills": {
+      "banner-design": {
+        "upstream": ".claude/skills/banner-design",
+        "group": "creative",
+        "use": "Design banners for social media, ads, web heroes and print.",
+        "note": "Can use outside image generators."
+      },
+      "brand": {
+        "upstream": ".claude/skills/brand",
+        "group": "copy",
+        "use": "Define brand voice, visual identity, messaging and asset rules."
+      },
+      "design": {
+        "upstream": ".claude/skills/design",
+        "group": "creative",
+        "use": "Logos, brand identity, corporate items, banners and icons in one toolkit.",
+        "note": "Sends prompts to Gemini, MuAPI and similar paid services and needs their API keys."
+      },
+      "design-system": {
+        "upstream": ".claude/skills/design-system",
+        "group": "design",
+        "use": "Build a three-layer token system with CSS variables and component specs.",
+        "note": "One script downloads stock images."
+      },
+      "slides": {
+        "upstream": ".claude/skills/slides",
+        "group": "docs",
+        "use": "Create HTML presentations with charts and design tokens."
+      },
+      "ui-styling": {
+        "upstream": ".claude/skills/ui-styling",
+        "group": "frontend",
+        "use": "Style interfaces with shadcn/ui, Radix and Tailwind.",
+        "note": "Installs components and packages. Bundled fonts left out."
+      },
+      "ui-ux-pro-max": {
+        "upstream": ".claude/skills/ui-ux-pro-max",
+        "group": "design",
+        "use": "Search a large database of UI styles, palettes, font pairs, charts and UX rules."
+      }
+    }
+  },
+  "impeccable": {
+    "repo": "https://github.com/pbakaus/impeccable",
+    "commit": "baf94cc174f06237455ae511b7c0fff5ee38390f",
+    "licence": "Apache-2.0",
+    "licence_files": [
+      "LICENSE",
+      "NOTICE.md"
+    ],
+    "copied": "2026-12-26",
+    "omitted": [],
+    "skills": {
+      "impeccable": {
+        "upstream": "plugin/skills/impeccable",
+        "group": "design",
+        "use": "Design, redesign, critique, audit or polish a frontend through 23 commands.",
+        "note": "Its setup step downloads a native program from GitHub and it offers hooks. Without approval, read its reference files only."
+      }
+    }
+  },
+  "mattpocock": {
+    "repo": "https://github.com/mattpocock/skills",
+    "commit": "688f28b1fffc493a91d0d92f4a41ec1a8a853194",
+    "licence": "MIT",
+    "licence_files": [
+      "LICENSE"
+    ],
+    "copied": "2026-12-26",
+    "omitted": [],
+    "skills": {
+      "ask-matt": {
+        "upstream": "skills/engineering/ask-matt",
+        "group": "agents",
+        "use": "Choose between the mattpocock skills."
+      },
+      "claude-handoff": {
+        "upstream": "skills/in-progress/claude-handoff",
+        "group": "agents",
+        "use": "Hand the conversation to a new background Claude agent.",
+        "note": "Starts another agent session."
+      },
+      "code-review": {
+        "upstream": "skills/engineering/code-review",
+        "group": "review",
+        "use": "Review changes since a commit or branch against repo standards and the spec."
+      },
+      "codebase-design": {
+        "upstream": "skills/engineering/codebase-design",
+        "group": "backend",
+        "use": "Design deep modules with small interfaces and good test seams."
+      },
+      "diagnosing-bugs": {
+        "upstream": "skills/engineering/diagnosing-bugs",
+        "group": "debug",
+        "use": "Diagnose a hard bug or slowdown with a reproduce, minimise, fix loop."
+      },
+      "domain-modeling": {
+        "upstream": "skills/engineering/domain-modeling",
+        "group": "plan",
+        "use": "Sharpen a project's domain terms, glossary and decision records."
+      },
+      "ea": {
+        "upstream": "skills/in-progress/ea",
+        "group": "agents",
+        "use": "Act as an executive assistant that delegates work and keeps a wiki.",
+        "note": "Starts background agents and publishes specs to an issue tracker."
+      },
+      "git-guardrails-claude-code": {
+        "upstream": "skills/misc/git-guardrails-claude-code",
+        "group": "delivery",
+        "use": "Block dangerous git commands with Claude Code hooks.",
+        "note": "Installs a hook; needs approval."
+      },
+      "grill-me": {
+        "upstream": "skills/productivity/grill-me",
+        "group": "plan",
+        "use": "Be interviewed hard about a plan or design."
+      },
+      "grill-with-docs": {
+        "upstream": "skills/engineering/grill-with-docs",
+        "group": "plan",
+        "use": "Be interviewed about a plan while decision records and a glossary are written."
+      },
+      "grilling": {
+        "upstream": "skills/productivity/grilling",
+        "group": "plan",
+        "use": "Stress-test a plan, decision or idea with one question at a time."
+      },
+      "handoff": {
+        "upstream": "skills/productivity/handoff",
+        "group": "agents",
+        "use": "Write a handoff document so another agent can continue."
+      },
+      "implement": {
+        "upstream": "skills/engineering/implement",
+        "group": "plan",
+        "use": "Implement work from a spec or tickets.",
+        "note": "Ends with a commit; needs approval."
+      },
+      "implement-spec": {
+        "upstream": "skills/engineering/implement-spec",
+        "group": "plan",
+        "use": "Implement a finished spec and its tickets in code.",
+        "note": "Works through commits and agents; needs approval."
+      },
+      "improve-codebase-architecture": {
+        "upstream": "skills/engineering/improve-codebase-architecture",
+        "group": "backend",
+        "use": "Scan a codebase for shallow modules and report how to deepen them."
+      },
+      "loop-me": {
+        "upstream": "skills/in-progress/loop-me",
+        "group": "plan",
+        "use": "Be interviewed to write specs for repeating workflows."
+      },
+      "migrate-to-shoehorn": {
+        "upstream": "skills/misc/migrate-to-shoehorn",
+        "group": "qa",
+        "use": "Replace type assertions in tests with @total-typescript/shoehorn.",
+        "note": "Installs a package."
+      },
+      "perfect-docs": {
+        "upstream": "skills/in-progress/perfect-docs",
+        "group": "copy",
+        "use": "Plan a library's documentation site: quick starts, guides, reference."
+      },
+      "pr": {
+        "upstream": "skills/engineering/pr",
+        "group": "delivery",
+        "use": "Write a clear pull request body.",
+        "note": "Opening the pull request needs approval."
+      },
+      "prototype": {
+        "upstream": "skills/engineering/prototype",
+        "group": "plan",
+        "use": "Build a throwaway prototype to answer one design or logic question."
+      },
+      "research": {
+        "upstream": "skills/engineering/research",
+        "group": "plan",
+        "use": "Research a question in primary sources and save cited findings in the repo."
+      },
+      "retro": {
+        "upstream": "skills/engineering/retro",
+        "group": "agents",
+        "use": "Run a retrospective on a coding session."
+      },
+      "scaffold-exercises": {
+        "upstream": "skills/misc/scaffold-exercises",
+        "group": "creative",
+        "use": "Create course exercise folders with problems and solutions.",
+        "note": "Commits its result."
+      },
+      "setup-matt-pocock-skills": {
+        "upstream": "skills/engineering/setup-matt-pocock-skills",
+        "group": "agents",
+        "use": "Set up an issue tracker, labels and docs layout for these skills.",
+        "note": "Writes to agent files and creates issue labels."
+      },
+      "setup-ts-deep-modules": {
+        "upstream": "skills/in-progress/setup-ts-deep-modules",
+        "group": "frontend",
+        "use": "Enforce module boundaries in TypeScript with dependency-cruiser.",
+        "note": "Installs a package."
+      },
+      "software-factory": {
+        "upstream": "skills/in-progress/software-factory",
+        "group": "agents",
+        "use": "Shared terms for designing an automated software factory."
+      },
+      "tdd": {
+        "upstream": "skills/engineering/tdd",
+        "group": "qa",
+        "use": "Build a feature or fix a bug test-first."
+      },
+      "teach": {
+        "upstream": "skills/productivity/teach",
+        "group": "docs",
+        "use": "Teach a skill or concept over several sessions in this workspace."
+      },
+      "to-questionnaire": {
+        "upstream": "skills/productivity/to-questionnaire",
+        "group": "plan",
+        "use": "Turn an open decision into a questionnaire for someone else."
+      },
+      "to-spec": {
+        "upstream": "skills/engineering/to-spec",
+        "group": "plan",
+        "use": "Turn the current conversation into a written spec.",
+        "note": "It publishes to an issue tracker by default. In QVET write the spec to a local file; publish only with approval.",
+        "active": "to-spec"
+      },
+      "to-tickets": {
+        "upstream": "skills/engineering/to-tickets",
+        "group": "plan",
+        "use": "Split a spec into small tickets with their blocking order.",
+        "note": "Publishes to an issue tracker; write a local file without approval."
+      },
+      "triage": {
+        "upstream": "skills/engineering/triage",
+        "group": "delivery",
+        "use": "Move issues and outside pull requests through triage states.",
+        "note": "Edits issues; needs approval."
+      },
+      "wait-what": {
+        "upstream": "skills/productivity/wait-what",
+        "group": "agents",
+        "use": "Ask the agent to explain its last message again, more clearly."
+      },
+      "wayfinder": {
+        "upstream": "skills/engineering/wayfinder",
+        "group": "plan",
+        "use": "Plan work too large for one session as a map of decision tickets.",
+        "note": "Uses an issue tracker; needs approval."
+      },
+      "wizard": {
+        "upstream": "skills/engineering/wizard",
+        "group": "delivery",
+        "use": "Generate a bash wizard for steps only a person can do.",
+        "note": "Handles credentials; review the script first."
+      },
+      "writing-beats": {
+        "upstream": "skills/in-progress/writing-beats",
+        "group": "copy",
+        "use": "Assemble raw notes into an article as a sequence of beats."
+      },
+      "writing-for-agents": {
+        "upstream": "skills/productivity/writing-for-agents",
+        "group": "agents",
+        "use": "Write skills, AGENTS.md and other documents for agents."
+      },
+      "writing-fragments": {
+        "upstream": "skills/in-progress/writing-fragments",
+        "group": "copy",
+        "use": "Mine raw ideas for a piece of writing before giving it structure."
+      },
+      "writing-shape": {
+        "upstream": "skills/in-progress/writing-shape",
+        "group": "copy",
+        "use": "Shape raw notes into an article paragraph by paragraph."
+      }
+    }
+  },
+  "superpowers": {
+    "repo": "https://github.com/obra/superpowers",
+    "commit": "522986dabe61efd8bee711a6ffe30df679cf6195",
+    "licence": "MIT",
+    "licence_files": [
+      "LICENSE"
+    ],
+    "copied": "2026-12-26",
+    "omitted": [],
+    "skills": {
+      "brainstorming": {
+        "upstream": "skills/brainstorming",
+        "group": "plan",
+        "use": "Turn an idea into an agreed design before building.",
+        "note": "Commits its design file. Its optional browser companion loads a tracking logo from primeradiant.com."
+      },
+      "diagnosing-superpowers": {
+        "upstream": "skills/diagnosing-superpowers",
+        "group": "agents",
+        "use": "Work out why a superpowers session went wrong.",
+        "note": "Can post to GitHub issues; needs approval."
+      },
+      "dispatching-parallel-agents": {
+        "upstream": "skills/dispatching-parallel-agents",
+        "group": "agents",
+        "use": "Split independent tasks between parallel agents."
+      },
+      "executing-plans": {
+        "upstream": "skills/executing-plans",
+        "group": "plan",
+        "use": "Carry out a written implementation plan in this session.",
+        "note": "Commits as it goes; needs approval."
+      },
+      "finishing-a-development-branch": {
+        "upstream": "skills/finishing-a-development-branch",
+        "group": "delivery",
+        "use": "Merge, open a pull request, keep or discard a finished branch.",
+        "note": "Commits, pushes and deletes branches; needs approval."
+      },
+      "receiving-code-review": {
+        "upstream": "skills/receiving-code-review",
+        "group": "review",
+        "use": "Check review feedback against the code before acting on it."
+      },
+      "requesting-code-review": {
+        "upstream": "skills/requesting-code-review",
+        "group": "review",
+        "use": "Ask a reviewer agent to check finished work against its requirements."
+      },
+      "subagent-driven-development": {
+        "upstream": "skills/subagent-driven-development",
+        "group": "agents",
+        "use": "Carry out a plan with a fresh agent per task and reviews between.",
+        "note": "Commits after each task; needs approval."
+      },
+      "systematic-debugging": {
+        "upstream": "skills/systematic-debugging",
+        "group": "debug",
+        "use": "Find the root cause of a bug or failing test before changing code.",
+        "active": "systematic-debugging"
+      },
+      "test-driven-development": {
+        "upstream": "skills/test-driven-development",
+        "group": "qa",
+        "use": "Write a failing test first, then the smallest code that passes."
+      },
+      "using-git-worktrees": {
+        "upstream": "skills/using-git-worktrees",
+        "group": "delivery",
+        "use": "Create an isolated git worktree for feature work.",
+        "note": "Changes git state and may install packages."
+      },
+      "using-superpowers": {
+        "upstream": "skills/using-superpowers",
+        "group": "agents",
+        "use": "The superpowers entry rule that forces a skill check before every reply.",
+        "note": "Conflicts with QVET's fewest-skills rule. Read for reference only."
+      },
+      "verification-before-completion": {
+        "upstream": "skills/verification-before-completion",
+        "group": "review",
+        "use": "Run the proving command and read its output before claiming success.",
+        "active": "verification-before-completion"
+      },
+      "writing-plans": {
+        "upstream": "skills/writing-plans",
+        "group": "plan",
+        "use": "Write a step-by-step implementation plan from a spec.",
+        "note": "Plan steps include commits; drop them without approval."
+      },
+      "writing-skills": {
+        "upstream": "skills/writing-skills",
+        "group": "agents",
+        "use": "Create and test skills with a test-first method."
+      }
+    }
+  },
+  "vercel": {
+    "repo": "https://github.com/vercel-labs/agent-skills",
+    "commit": "18e8440f8e9eebe072fe1617bf19af957e942a97",
+    "licence": "MIT",
+    "licence_files": [
+      "LICENSE-STATEMENT.md"
+    ],
+    "copied": "2026-12-26",
+    "omitted": [],
+    "skills": {
+      "composition-patterns": {
+        "upstream": "skills/composition-patterns",
+        "group": "frontend",
+        "use": "Refactor React components that have too many boolean props."
+      },
+      "deploy-to-vercel": {
+        "upstream": "skills/deploy-to-vercel",
+        "group": "delivery",
+        "use": "Deploy a site to Vercel.",
+        "note": "Deploys, pushes and installs a CLI. QVET adds no hosting-specific configuration."
+      },
+      "react-best-practices": {
+        "upstream": "skills/react-best-practices",
+        "group": "frontend",
+        "use": "React and Next.js performance rules: waterfalls, bundle size, rendering.",
+        "note": "Active as vercel-react-best-practices, the name its author gives it.",
+        "active": "vercel-react-best-practices"
+      },
+      "react-native-skills": {
+        "upstream": "skills/react-native-skills",
+        "group": "mobile",
+        "use": "React Native and Expo performance and native-module rules."
+      },
+      "react-view-transitions": {
+        "upstream": "skills/react-view-transitions",
+        "group": "motion",
+        "use": "Animate page and element changes with React's ViewTransition component."
+      },
+      "vercel-cli-with-tokens": {
+        "upstream": "skills/vercel-cli-with-tokens",
+        "group": "delivery",
+        "use": "Deploy and manage Vercel projects with an access token.",
+        "note": "Uses secrets, deploys and pushes; needs approval."
+      },
+      "vercel-optimize": {
+        "upstream": "skills/vercel-optimize",
+        "group": "delivery",
+        "use": "Audit the cost and speed of a deployed Vercel project.",
+        "note": "Reads account metrics through the Vercel CLI."
+      },
+      "web-design-guidelines": {
+        "upstream": "skills/web-design-guidelines",
+        "group": "review",
+        "use": "Review UI code for accessibility, forms, focus and layout against the bundled Web Interface Guidelines.",
+        "active": "web-design-guidelines"
+      },
+      "writing-guidelines": {
+        "upstream": "skills/writing-guidelines",
+        "group": "copy",
+        "use": "Review docs and prose against Vercel's writing guidelines.",
+        "note": "Downloads its rules from the web on each run."
+      }
+    }
+  },
+  "laguagu": {
+    "repo": "https://github.com/laguagu/claude-code-nextjs-skills",
+    "commit": "549fe45a4034ca8a565bf4c7795c03d215aec1dd",
+    "licence": "MIT",
+    "licence_files": [
+      "LICENSE"
+    ],
+    "copied": "2026-12-26",
+    "omitted": [
+      "shadcn: 1 files, 12 KB, maintainer tests"
+    ],
+    "skills": {
+      "agent-harness-review": {
+        "upstream": "skills/agent-harness-review",
+        "group": "agents",
+        "use": "Review an agent setup: subagents, skills loaded, tools and prompts."
+      },
+      "ai-app": {
+        "upstream": "skills/ai-app",
+        "group": "ai",
+        "use": "Build a full-stack Next.js AI app or chatbot."
+      },
+      "ai-elements": {
+        "upstream": "skills/ai-elements",
+        "group": "ai",
+        "use": "Maintain chat UI built from elements.ai-sdk.dev components.",
+        "note": "Installs components.",
+        "licence": "Apache-2.0",
+        "credit": "Based on https://github.com/vercel/ai-elements."
+      },
+      "ai-sdk": {
+        "upstream": "skills/ai-sdk",
+        "group": "ai",
+        "use": "Find the right Vercel AI SDK docs for the installed version.",
+        "licence": "Apache-2.0",
+        "credit": "Based on https://github.com/vercel/ai."
+      },
+      "ai-sdk-6": {
+        "upstream": "skills/ai-sdk-6",
+        "group": "ai",
+        "use": "Maintain apps on Vercel AI SDK version 6."
+      },
+      "ai-sdk-7": {
+        "upstream": "skills/ai-sdk-7",
+        "group": "ai",
+        "use": "Build on or migrate to Vercel AI SDK version 7.",
+        "note": "Calls paid model providers."
+      },
+      "cache-components": {
+        "upstream": "skills/cache-components",
+        "group": "frontend",
+        "use": "Use Next.js Cache Components, cache lifetimes and invalidation.",
+        "licence": "MIT for the repository. It credits vercel-labs/next-skills and states no licence for that original.",
+        "credit": "Based on https://github.com/vercel-labs/next-skills."
+      },
+      "chrome-devtools": {
+        "upstream": "skills/chrome-devtools",
+        "group": "qa",
+        "use": "Inspect a live page's DOM, console, network and speed through Chrome DevTools MCP.",
+        "note": "Needs an MCP server set up; ask first.",
+        "credit": "Based on https://github.com/addyosmani/agent-skills."
+      },
+      "e2e-tester": {
+        "upstream": "agents/e2e-tester.md",
+        "group": "qa",
+        "use": "Test real user flows end to end and fix verified defects.",
+        "note": "Converted from an agent file removed upstream in 4914bf9.",
+        "active": "e2e-tester",
+        "commit": "b6dd16dea1f4ebbdcfcc34feddd47b55e012a7a1",
+        "converted": "The agent settings \"model: opus\" were removed. The name, description and text are unchanged."
+      },
+      "frontend-design": {
+        "upstream": "skills/frontend-design",
+        "group": "design",
+        "use": "Set a distinctive visual direction; laguagu's copy of the anthropics skill.",
+        "licence": "Apache-2.0",
+        "credit": "Based on https://github.com/anthropics/skills."
+      },
+      "go": {
+        "upstream": "skills/go",
+        "group": "qa",
+        "use": "Quick browser smoke test of recent UI changes."
+      },
+      "handoff": {
+        "upstream": "skills/handoff",
+        "group": "agents",
+        "use": "Write or update HANDOFF.md so a new agent can continue."
+      },
+      "hetzner-cloud": {
+        "upstream": "skills/hetzner-cloud",
+        "group": "delivery",
+        "use": "Manage Hetzner Cloud servers and networks with its CLI.",
+        "note": "Changes paid infrastructure and needs a token."
+      },
+      "icons": {
+        "upstream": "skills/icons",
+        "group": "design",
+        "use": "Find icons, flags, file marks and brand logos.",
+        "note": "Downloads files. Check brand and licence rules first."
+      },
+      "next-best-practices": {
+        "upstream": "skills/next-best-practices",
+        "group": "frontend",
+        "use": "Next.js App Router rules: server components, async APIs, hydration, metadata, images.",
+        "licence": "MIT for the repository. It credits vercel-labs/next-skills and states no licence for that original.",
+        "credit": "Based on https://github.com/vercel-labs/next-skills."
+      },
+      "nextjs-chatbot": {
+        "upstream": "skills/nextjs-chatbot",
+        "group": "ai",
+        "use": "Production chat patterns for Next.js: approval, persistence, streaming."
+      },
+      "nextjs-seo": {
+        "upstream": "skills/nextjs-seo",
+        "group": "seo",
+        "use": "Implement and audit Next.js metadata, sitemap, canonicals and structured data."
+      },
+      "nextjs-shadcn": {
+        "upstream": "skills/nextjs-shadcn",
+        "group": "frontend",
+        "use": "Build distinctive Next.js interfaces with shadcn/ui.",
+        "note": "Installs components."
+      },
+      "openai-agents-sdk": {
+        "upstream": "skills/openai-agents-sdk",
+        "group": "ai",
+        "use": "Build agents with the OpenAI Agents SDK for Python.",
+        "note": "Calls a paid outside service."
+      },
+      "postgres-semantic-search": {
+        "upstream": "skills/postgres-semantic-search",
+        "group": "backend",
+        "use": "Build and tune PostgreSQL vector, full-text and hybrid search."
+      },
+      "react-best-practices": {
+        "upstream": "skills/react-best-practices",
+        "group": "frontend",
+        "use": "React and Next.js performance rules; laguagu's copy of the Vercel skill.",
+        "credit": "Based on https://github.com/vercel-labs/agent-skills."
+      },
+      "shadcn": {
+        "upstream": "skills/shadcn",
+        "group": "frontend",
+        "use": "Add, fix, style and compose shadcn/ui components.",
+        "note": "Runs npx shadcn and installs components.",
+        "credit": "Based on https://github.com/shadcn-ui/ui."
+      },
+      "supabase-postgres-best-practices": {
+        "upstream": "skills/supabase-postgres-best-practices",
+        "group": "backend",
+        "use": "PostgreSQL schema, migration, row security, locking and query rules.",
+        "credit": "Based on https://github.com/supabase/agent-skills."
+      },
+      "vercel-react-view-transitions": {
+        "upstream": "skills/vercel-react-view-transitions",
+        "group": "motion",
+        "use": "React View Transitions; laguagu's copy of the Vercel skill.",
+        "credit": "Based on https://github.com/vercel-labs/agent-skills."
+      },
+      "web-design-guidelines": {
+        "upstream": "skills/web-design-guidelines",
+        "group": "review",
+        "use": "Accessibility and Web Interface Guidelines review; laguagu's copy of the Vercel skill.",
+        "credit": "Based on https://github.com/vercel-labs/agent-skills."
+      }
+    }
+  },
+  "voltagent": {
+    "repo": "https://github.com/VoltAgent/awesome-claude-code-subagents",
+    "commit": "bb1ae62123a2025aa66124393cca74157f5e15ac",
+    "licence": "MIT",
+    "licence_files": [
+      "LICENSE"
+    ],
+    "copied": "2026-12-26",
+    "omitted": [],
+    "skills": {
+      "surgeon-reviewer": {
+        "upstream": "categories/04-quality-security/surgeon-reviewer.md",
+        "group": "review",
+        "use": "Review a change for real defects only, ranked by damage, with a ship verdict.",
+        "note": "Converted from an agent file.",
+        "active": "surgeon-reviewer",
+        "converted": "The agent settings \"tools: Read, Grep, Glob, Bash\", \"model: inherit\" were removed. The name, description and text are unchanged.",
+        "credit": "Originally from https://github.com/LucianFord/agent-pack, MIT."
+      }
+    }
+  },
+  "addyosmani-agent-skills": {
+    "repo": "https://github.com/addyosmani/agent-skills",
+    "commit": "702dac3bb2282d8c88c003acb15070e21331cd08",
+    "licence": "MIT",
+    "licence_files": [
+      "LICENSE"
+    ],
+    "copied": "2026-12-26",
+    "omitted": [],
+    "skills": {
+      "api-and-interface-design": {
+        "upstream": "skills/api-and-interface-design",
+        "group": "backend",
+        "use": "Design a stable API, module boundary or typed contract that is hard to misuse.",
+        "note": "QVET API contracts and docs/autonomy/ENTERPRISE_API.md come first."
+      },
+      "context-engineering": {
+        "upstream": "skills/context-engineering",
+        "group": "agents",
+        "use": "Choose what context, rules and files a coding agent gets, and when.",
+        "note": "Examples start MCP servers with npx; a new server needs approval. AGENTS.md stays the only rules file."
+      },
+      "documentation-and-adrs": {
+        "upstream": "skills/documentation-and-adrs",
+        "group": "docs",
+        "use": "Write decision records and documentation that explain why.",
+        "note": "Examples use npm; QVET uses pnpm. Update the existing owner document before adding a new one."
+      },
+      "observability-and-instrumentation": {
+        "upstream": "skills/observability-and-instrumentation",
+        "group": "backend",
+        "use": "Add logs, metrics, traces and alerts to production code.",
+        "note": "Suggests OpenTelemetry packages and sending telemetry. New packages, collectors and exported data need approval."
+      },
+      "source-driven-development": {
+        "upstream": "skills/source-driven-development",
+        "group": "docs",
+        "use": "Check framework decisions against official documentation and cite it.",
+        "note": "Reads the web. Send no QVET code or private names in a query."
+      },
+      "doubt-driven-development": {
+        "upstream": "skills/doubt-driven-development",
+        "group": "review",
+        "use": "Have a fresh reviewer try to disprove a risky decision before it stands.",
+        "note": "Starts subagents and always offers to send work to the Gemini or Codex command line. Do not send QVET code outside."
+      },
+      "code-simplification": {
+        "upstream": "skills/code-simplification",
+        "group": "review",
+        "use": "Simplify working code without changing what it does.",
+        "note": "Leave unrelated code alone, as AGENTS.md requires."
+      },
+      "ci-cd-and-automation": {
+        "upstream": "skills/ci-cd-and-automation",
+        "group": "delivery",
+        "use": "Set up or change CI checks, build pipelines and deployment stages.",
+        "note": "Examples deploy to Vercel with a token, run database migrations and use npx. QVET adds no hosting configuration and does not deploy without the owner."
+      }
+    }
+  },
+  "addyosmani-web-quality": {
+    "repo": "https://github.com/addyosmani/web-quality-skills",
+    "commit": "afa8da942115f2961fdbfa80807ea0b232ff6c00",
+    "licence": "MIT",
+    "licence_files": [
+      "LICENSE"
+    ],
+    "copied": "2026-12-26",
+    "omitted": [],
+    "skills": {
+      "accessibility": {
+        "upstream": "skills/accessibility",
+        "group": "ux",
+        "use": "Full WCAG 2.2 reference with code patterns for screen readers, keyboard, contrast, forms and media.",
+        "note": "Asks for npx or global npm tools; installing needs approval. Opened by the active accessibility skill."
+      },
+      "best-practices": {
+        "upstream": "skills/best-practices",
+        "group": "frontend",
+        "use": "Check a site for modern security, compatibility and code quality practices.",
+        "note": "Example headers are generic. QVET keeps its own security headers and adds no hosting configuration."
+      },
+      "core-web-vitals": {
+        "upstream": "skills/core-web-vitals",
+        "group": "frontend",
+        "use": "Diagnose and improve LCP, INP and CLS.",
+        "note": "Examples send field measurements to an endpoint; adding that needs approval."
+      },
+      "performance": {
+        "upstream": "skills/performance",
+        "group": "frontend",
+        "use": "Set performance budgets and speed up loading, images, fonts, scripts and caching.",
+        "note": "Examples send field measurements and use a service worker; adding either needs approval."
+      },
+      "seo": {
+        "upstream": "skills/seo",
+        "group": "seo",
+        "use": "Improve crawling, titles, descriptions, structured data and sitemaps.",
+        "note": "Start with the active technical-seo skill."
+      },
+      "web-quality-audit": {
+        "upstream": "skills/web-quality-audit",
+        "group": "qa",
+        "use": "Audit a site across performance, accessibility, SEO and best practices.",
+        "note": "Asks for npx or global npm tools; installing needs approval. Its analyze.sh only reads files; do not run it without approval."
+      }
+    }
+  },
+  "solana-foundation": {
+    "repo": "https://github.com/solana-foundation/solana-dev-skill",
+    "commit": "748762f824beb7bad80d383397b2999301b03899",
+    "licence": "MIT",
+    "licence_files": [
+      "LICENSE"
+    ],
+    "copied": "2026-12-26",
+    "omitted": [],
+    "skills": {
+      "solana-dev": {
+        "upstream": "skills/solana-dev",
+        "group": "backend",
+        "use": "General Solana development: programs, clients, wallets, tokens, payments, testing and program security.",
+        "note": "QVET Solana boundaries win. It installs packages and command line tools, shows deploy commands, defaults some lookups to mainnet, suggests a hosted MCP server, and describes services that need API keys. No install, deploy, key, funded wallet or mainnet write without the owner.",
+        "active": "solana-dev"
+      }
+    }
+  },
+  "openai-skills": {
+    "repo": "https://github.com/openai/skills",
+    "commit": "49f948faa9258a0c61caceaf225e179651397431",
+    "licence": "Apache-2.0",
+    "licence_files": [
+      "security-best-practices/LICENSE.txt",
+      "security-threat-model/LICENSE.txt"
+    ],
+    "copied": "2026-12-26",
+    "omitted": [],
+    "skills": {
+      "security-best-practices": {
+        "upstream": "skills/.curated/security-best-practices",
+        "group": "security",
+        "use": "Review or write code against security guidance for Python, JavaScript, TypeScript and Go frameworks.",
+        "note": "Use only when a security review is requested. It writes a report file; keep it out of Git."
+      },
+      "security-threat-model": {
+        "upstream": "skills/.curated/security-threat-model",
+        "group": "security",
+        "use": "Write a threat model of a repository: assets, trust boundaries, attackers, abuse paths and fixes.",
+        "note": "Use only when a threat model is requested. It writes a report file; keep it out of Git."
+      }
+    }
+  },
+  "blader": {
+    "repo": "https://github.com/blader/humanizer",
+    "commit": "772ddef05eaca885ea74a24eb3ff56c96a200a3b",
+    "licence": "MIT",
+    "licence_files": [
+      "LICENSE"
+    ],
+    "copied": "2026-12-26",
+    "omitted": [],
+    "skills": {
+      "humanizer": {
+        "upstream": "skills/humanizer",
+        "group": "copy",
+        "use": "Remove signs of AI writing from text while keeping its meaning and voice.",
+        "note": "Never change facts, units, citations, required labels or quotes. The QVET claims audit still applies."
+      }
+    }
+  },
+  "openai-plugins": {
+    "repo": "https://github.com/openai/plugins",
+    "commit": "e9ae26d8afef9899c8e7cf6b3d50b1755d337cf3",
+    "licence": "MIT",
+    "licence_files": [
+      "LICENSE-STATEMENT.md"
+    ],
+    "copied": "2026-12-26",
+    "omitted": [],
+    "skills": {
+      "build-web-data-visualization": {
+        "upstream": "plugins/build-web-data-visualization",
+        "group": "frontend",
+        "use": "Design, build, test and export charts, maps, dashboards, diagrams and data stories. Start at data-visualization; it routes to the rest of the pack.",
+        "note": "It tells the agent to generate images before building and to add chart packages; both need approval. Use only real or labelled data. Opened by the active data-visualization skill.",
+        "entry": "skills/data-visualization/SKILL.md"
+      }
+    }
+  },
+  "owner": {
+    "repo": "owner",
+    "licence": "None stated. The owner's own notes.",
+    "licence_files": [
+      "NOTICE.md"
+    ],
+    "copied": "2026-12-26",
+    "omitted": [],
+    "skills": {
+      "architecture-change-review": {
+        "upstream": "~/.agents/skills/architecture-change-review",
+        "group": "review",
+        "use": "Map the impact and hidden dependencies of a cross-system change before editing.",
+        "note": "For QVET trust boundaries, start with the active qvet-trust-boundary-review skill."
+      },
+      "database-migration-safety": {
+        "upstream": "~/.agents/skills/database-migration-safety",
+        "group": "backend",
+        "use": "Review SQL, PostgreSQL or Supabase schema, migration and row policy changes.",
+        "note": "Never run a migration against production."
+      }
+    }
+  }
+}

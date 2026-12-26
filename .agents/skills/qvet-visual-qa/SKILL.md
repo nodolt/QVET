@@ -1,6 +1,8 @@
 ---
 name: qvet-visual-qa
-description: Verify QVET interfaces in a real browser across supported widths, motion settings, and media fallbacks.
+description: Verify a QVET page in a real browser across widths, motion settings and media fallbacks.
+metadata:
+  group: qa
 ---
 
 # QVET visual QA

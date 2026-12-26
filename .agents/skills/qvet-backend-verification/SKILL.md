@@ -1,6 +1,8 @@
 ---
 name: qvet-backend-verification
-description: Verify and review QVET backend changes across qvet_autonomy, qvet_demo, solana, schemas, lib, tests, and scripts. Use for backend implementation, contract changes, legacy compatibility, Solana settlement work, dependency changes, or technical due diligence.
+description: Verify a QVET backend, contract, schema, dependency, test or script change, including legacy compatibility and due diligence.
+metadata:
+  group: backend
 ---
 
 # QVET backend verification

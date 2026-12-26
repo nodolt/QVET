@@ -1,6 +1,8 @@
 ---
 name: qvet-editorial-web
-description: Build and refine QVET public marketing pages within the established editorial design and verified product boundaries.
+description: Start here to build or change a QVET marketing page in the approved editorial design.
+metadata:
+  group: design
 ---
 
 # QVET editorial web

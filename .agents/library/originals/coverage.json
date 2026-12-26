@@ -1,0 +1,1894 @@
+{
+  "AI Design Signature Detection and Contextual De-Slop.md": {
+    "Core principle": [
+      "Goal"
+    ],
+    "1. Gradient discipline": [
+      "Gradients and gradient text"
+    ],
+    "Do not apply gradient text to headings by default.": [
+      "Prefer solid text colors for headings, body text and functional labels."
+    ],
+    "Preserve readability across the entire gradient.": [
+      "Ensure sufficient contrast and foreground readability throughout the entire gradient."
+    ],
+    "2. Intentional iconography": [
+      "Icons, emojis, arrows and sparkles"
+    ],
+    "Use icons to communicate recognizable actions and concepts.": [
+      "Use icons where they communicate meaning, improve recognition or support interaction."
+    ],
+    "Maintain consistent stroke widths, optical sizes, geometry and visual weight.": [
+      "Maintain consistent geometry and visual language, and consistency in:"
+    ],
+    "Retain established icon libraries when appropriate.": [
+      "Use the project's established icon family."
+    ],
+    "3. Surface color strategy": [
+      "Colour"
+    ],
+    "Preserve contrast and readability.": [
+      "Maintain WCAG AA contrast where applicable:"
+    ],
+    "4. Controlled color semantics": [
+      "Colour"
+    ],
+    "Use brand accents selectively.": [
+      "Use accent colors selectively to communicate importance or functionality."
+    ],
+    "Never rely on color alone to communicate critical meaning.": [
+      "Never rely on color alone to communicate state or critical meaning."
+    ],
+    "5. Meaningful elevation": [
+      "Depth, glow, glass and patterns"
+    ],
+    "6. Eliminate automatic three-card sections": [
+      "Hierarchy and composition"
+    ],
+    "Do not translate every product feature into three equal-width cards.": [
+      "Do not turn every section or product feature into three identical, equal-width feature cards with icons, headings and short descriptions, or into a symmetrical three-column grid."
+    ],
+    "Give primary capabilities more visual prominence than supporting capabilities.": [
+      "Allocate visual space according to relative importance."
+    ],
+    "Use equal cards only for genuinely comparable information.": [
+      "Use equal visual weight when elements genuinely possess equal importance, such as comparable reports or equivalent product options."
+    ],
+    "7. Emoji discipline": [
+      "Icons, emojis, arrows and sparkles"
+    ],
+    "Avoid emojis as default product iconography.": [
+      "Avoid emojis as default navigation or product icons in professional interfaces."
+    ],
+    "Use them only when consistent with the audience, content and established brand voice.": [
+      "Use emojis only when they genuinely fit the product's personality or functionality, the audience, the content and the established brand voice."
+    ],
+    "8. Glass and transparency restraint": [
+      "Colour"
+    ],
+    "Do not apply glassmorphism or blurred backgrounds indiscriminately.": [
+      "Do not introduce glassmorphism, excessive blur, or translucent surfaces by default."
+    ],
+    "9. Natural product copy": [
+      "Copy"
+    ],
+    "Remove interchangeable marketing expressions.": [
+      "Reject interchangeable marketing language that fits almost any company."
+    ],
+    "Prefer precise descriptions of product functionality, outcomes and constraints.": [
+      "Prefer precise, concrete and direct descriptions of what the product does: its functionality, capabilities, outcomes, measurable benefits and constraints."
+    ],
+    "10. Personality-driven typography": [
+      "Typefaces and hierarchy"
+    ],
+    "Choose typefaces according to brand character, readability and information density.": [
+      "Select typefaces according to brand personality, audience, product category, readability, language coverage and information density."
+    ],
+    "Build hierarchy through weight, size, line height, spacing and composition.": [
+      "Create hierarchy through deliberate differences in size, weight, line height, spacing, alignment and composition."
+    ],
+    "11. Meaningful callout styling": [
+      "Colour"
+    ],
+    "Avoid applying colored left borders to every informational panel.": [
+      "Do not automatically add colored left borders to quotations, informational panels, or callouts."
+    ],
+    "12. Authentic social proof": [
+      "Real product, data and claims"
+    ],
+    "Never fabricate testimonials, customer names, portraits, logos, reviews or adoption metrics.": [
+      "Never fabricate statistics, customer or adoption counts, usage or growth figures, performance, uptime or accuracy metrics, testimonials, customer names, portraits or avatars, company logos, reviews, star ratings, endorsements, partnerships, certifications or operational status."
+    ],
+    "Publish verified claims with appropriate permission.": [
+      "Publish customer evidence and claims only when they are verified and authorized."
+    ],
+    "13. Intentional grid compositions": [
+      "Cards, containers and grouping"
+    ],
+    "Maintain a logical reading and responsive stacking order.": [
+      "Maintain logical reading order across responsive breakpoints."
+    ],
+    "14. Honest technical visualization": [
+      "Technical styling"
+    ],
+    "Label illustrative examples appropriately.": [
+      "Clearly label prototypes, concepts, illustrative previews and examples, and simulated or sample data. Distinguish them from the operational product and available production functionality."
+    ],
+    "15. Remove formulaic AI marketing syntax": [
+      "Copy"
+    ],
+    "Prefer direct statements of what the product does.": [
+      "Prefer precise, concrete and direct descriptions of what the product does: its functionality, capabilities, outcomes, measurable benefits and constraints."
+    ],
+    "Ensure every heading communicates a specific product benefit or meaningful subject.": [
+      "Write headings that communicate a specific product benefit, subject or fact rather than generic emotional positioning."
+    ],
+    "16. Meaningful bullets and checkmarks": [
+      "Bullets, checkmarks and callouts"
+    ],
+    "17. Business-driven pricing design": [
+      "Pricing, terms and privacy"
+    ],
+    "18. Genuine product demonstrations": [
+      "Product as the visual"
+    ],
+    "Prioritize real product screenshots, workflows, outputs and interactive demonstrations.": [
+      "Prefer real product screenshots, interactive demonstrations, workflows, outputs, photography, technical illustrations, domain-specific diagrams and informative visualizations over generic illustrations."
+    ],
+    "Distinguish prototypes, concepts and simulated data from available production functionality.": [
+      "Clearly label prototypes, concepts, illustrative previews and examples, and simulated or sample data. Distinguish them from the operational product and available production functionality."
+    ],
+    "19. Radius hierarchy": [
+      "Corner radius"
+    ],
+    "Use a coherent radius scale across the design system.": [
+      "Establish a consistent radius system based on the component's purpose, proportions and broader visual identity."
+    ],
+    "Differentiate small controls, containers, overlays and large surfaces intentionally.": [
+      "Establish a coherent radius hierarchy for small controls, panels, cards, overlays and large surfaces."
+    ],
+    "Avoid universally oversized rounding.": [
+      "Do not automatically use squircles, oversized corner radii or fully rounded containers."
+    ],
+    "Use pill shapes when the component's role or brand identity supports them.": [
+      "Use pill shapes for components where that shape supports their identity, such as tags, segmented controls and selected button styles."
+    ],
+    "20. Avoid default AI color identities": [
+      "Colour"
+    ],
+    "Choose a palette originating from the product category, brand character and visual assets.": [
+      "Derive the color palette from the product's brand, category, industry, audience, visual assets and intended personality."
+    ],
+    "Preserve existing brand colors unless a redesign explicitly requires changes.": [
+      "Preserve existing brand colors unless redesigning the brand is explicitly within scope."
+    ],
+    "21. Structural loading design": [
+      "Loading states"
+    ],
+    "22. Eliminate purposeless radial orbs": [
+      "Depth, glow, glass and patterns"
+    ],
+    "Avoid blurred glowing circles placed behind headings and cards by default.": [
+      "Avoid large blurred glows or glowing circles behind heroes, headings and cards by default."
+    ],
+    "Prevent decorative effects from competing with product visuals or text.": [
+      "Keep decorative effects subordinate to content and interaction."
+    ],
+    "23. Contextual background patterns": [
+      "Depth, glow, glass and patterns"
+    ],
+    "24. Semantic sparkle usage": [
+      "Icons, emojis, arrows and sparkles"
+    ],
+    "Do not use sparkle icons as a universal signifier for intelligence, innovation or quality.": [
+      "Do not use sparkle icons as a universal signifier for technology, AI, intelligence, innovation or quality."
+    ],
+    "Provide accessible labels for unfamiliar symbols.": [
+      "Pair ambiguous icons with accessible labels."
+    ],
+    "25. Purposeful directional icons": [
+      "Icons, emojis, arrows and sparkles"
+    ],
+    "Use arrows to communicate actual navigation, direction or movement.": [
+      "Use directional icons when they communicate movement, navigation, expansion, or an external destination."
+    ],
+    "26. Authentic terms and policies": [
+      "Pricing, terms and privacy"
+    ],
+    "27. Accurate privacy information": [
+      "Pricing, terms and privacy"
+    ],
+    "28. Motion and hover restraint": [
+      "Motion and hover"
+    ],
+    "29. Controlled neon accents": [
+      "Depth, glow, glass and patterns"
+    ],
+    "Maintain readable foreground and background contrast.": [
+      "Maintain WCAG AA contrast where applicable:"
+    ],
+    "30. Purposeful pastel palettes": [
+      "Colour"
+    ],
+    "Preserve contrast between text, backgrounds and controls.": [
+      "Maintain WCAG AA contrast where applicable:"
+    ],
+    "Advanced anti-slop audit methodology": [
+      "Pattern concentration"
+    ],
+    "31. Pattern concentration analysis": [
+      "Pattern concentration"
+    ],
+    "32. Brand substitution test": [
+      "Brand substitution test"
+    ],
+    "Do not force arbitrary uniqueness into conventional functional controls.": [
+      "Do not redesign familiar controls merely to appear unconventional."
+    ],
+    "33. Visual container debt": [
+      "Cards, containers and grouping"
+    ],
+    "Use spacing and typographic hierarchy before adding another box.": [
+      "Establish grouping through proximity, alignment, spacing and typography before adding boundaries."
+    ],
+    "Avoid repeating the same card-inside-card structure throughout an application.": [
+      "Do not introduce nested cards without a functional reason."
+    ],
+    "34. Semantic density": [
+      "Headings, labels and section order"
+    ],
+    "Ensure each interface section communicates meaningful information.": [
+      "Every section must introduce new information or advance the user's journey."
+    ],
+    "35. Content-driven composition": [
+      "Hierarchy and composition"
+    ],
+    "Give important information proportionate visual space.": [
+      "Allocate visual space according to relative importance."
+    ],
+    "36. Interface authenticity": [
+      "Real product, data and claims"
+    ],
+    "Test genuine edge cases rather than designing exclusively around ideal sample data.": [
+      "Do not evaluate design quality exclusively with ideal placeholder content."
+    ],
+    "37. Distinctiveness without novelty addiction": [
+      "Familiar controls"
+    ],
+    "38. Visual regression and design consistency": [
+      "Regression and consistency"
+    ],
+    "Verify mobile and desktop layouts after cleanup.": [
+      "After implementation, inspect rendered screenshots at desktop, tablet, and mobile widths."
+    ],
+    "Preserve existing functionality during visual refactoring.": [
+      "Preserve existing product functionality and established brand decisions."
+    ],
+    "Visual audit acceptance criteria": [
+      "Final checks"
+    ],
+    "No fabricated credibility signals exist.": [
+      "Verify the authenticity of all product claims and social proof."
+    ],
+    "Do not replace existing design slop with a different fashionable template.": [
+      "Never replace one generic design formula with another merely to avoid recognizable AI-generated patterns."
+    ]
+  },
+  "Adaptive Skill Selection and Development Discipline.md": {
+    "Core principle": [
+      "Goal"
+    ]
+  },
+  "Advanced Animation Choreography and Interaction Implementation.md": {
+    "Core Objective": [
+      "Goal"
+    ],
+    "1. Entrance Easing": [
+      "Entrance easing"
+    ],
+    "2. Dropdown and Popover Timing": [
+      "Overlay entrance"
+    ],
+    "Start with 150-250ms for routine floating interfaces.": [
+      "Consider 150–250 ms with a decelerating easing curve as an initial reference for routine floating interfaces."
+    ],
+    "3. Controlled List Staggering": [
+      "Staggered lists"
+    ],
+    "4. Tactile Press Feedback": [
+      "Press feedback"
+    ],
+    "Keep the outer interactive hit area stable.": [
+      "Animate an inner visual surface when necessary to preserve the outer interaction target."
+    ],
+    "5. Area-Preserving Elastic Deformation": [
+      "Elastic deformation"
+    ],
+    "6. Secondary Settling": [
+      "Secondary settling"
+    ],
+    "7. Curved Object Movement": [
+      "Curved movement"
+    ],
+    "8. Single-Pulse Success Feedback": [
+      "Success pulse"
+    ],
+    "9. Movement-Specific Easing": [
+      "Movement easing"
+    ],
+    "10. Near-Final Initial Scale": [
+      "Overlay entrance"
+    ],
+    "Avoid making routine popovers emerge from scale(0).": [
+      "Avoid scaling from zero or exaggerated entrance effects."
+    ],
+    "11. Trigger-Aware Transform Origins": [
+      "Transform origins"
+    ],
+    "12. Spatially Consistent Exits": [
+      "Exits"
+    ],
+    "13. Restrained Spring Physics": [
+      "Springs"
+    ],
+    "14. Direct Manipulation Without Tween Lag": [
+      "Direct manipulation"
+    ],
+    "Preserve release velocity when relevant.": [
+      "Preserve the user's release velocity when settling dragged components."
+    ],
+    "15. Asymmetric Entry and Exit Durations": [
+      "Entry and exit durations"
+    ],
+    "16. Overlapping State Transitions": [
+      "Overlapping states"
+    ],
+    "17. Masked Content Reveals": [
+      "Masked reveals"
+    ],
+    "18. Segmented Control Color Masking": [
+      "Segmented control masking"
+    ],
+    "19. Icon Crossfades and Optical Morphing": [
+      "Icon crossfade"
+    ],
+    "20. Rubber-Band Boundary Resistance": [
+      "Rubber-band resistance"
+    ],
+    "For suitable physically manipulated objects, introduce diminishing": [
+      "For custom draggable components, reduce movement progressively beyond valid boundaries."
+    ],
+    "resistance when the pointer exceeds a visual movement boundary.": [
+      "For custom draggable components, reduce movement progressively beyond valid boundaries."
+    ],
+    "Use a continuous resistance function rather than a hard jump.": [
+      "Use a continuous, bounded resistance function rather than a hard stop or unrestricted overshoot."
+    ],
+    "return Math.sign(distance) *": [
+      "Math.sign(distance) * ((resistance * magnitude) / (resistance + magnitude))"
+    ],
+    "((resistance * magnitude) / (resistance + magnitude));": [
+      "Math.sign(distance) * ((resistance * magnitude) / (resistance + magnitude))"
+    ],
+    "On release, return the object to its valid position using a controlled": [
+      "Spring back toward the nearest valid boundary after release, with a controlled settling animation."
+    ],
+    "21. Shared Element Identity": [
+      "Shared identity"
+    ],
+    "22. Native Browser View Transitions": [
+      "View transitions"
+    ],
+    "23. Gesture Lifecycle Reliability": [
+      "Gesture lifecycle"
+    ],
+    "24. Shared Layout Distortion Prevention": [
+      "Layout distortion"
+    ],
+    "25. Animation State Architecture": [
+      "State architecture"
+    ],
+    "26. Motion Token System": [
+      "Motion tokens"
+    ],
+    "27. Rendering Performance": [
+      "Rendering performance"
+    ],
+    "28. Reduced-Motion Behavior": [
+      "Reduced motion"
+    ],
+    "29. Required Motion QA": [
+      "Verification"
+    ]
+  },
+  "Advanced Anti-Slop Design and Visual Restraint Protocol.md": {
+    "1. Core principle": [
+      "Goal"
+    ],
+    "Remove elements that exist purely because they are common in AI-generated websites.": [
+      "Every visual, textual, and interactive element must serve a meaningful purpose. Reject default patterns selected solely because they frequently appear in generated websites."
+    ],
+    "Treat the following patterns as audit triggers, not unconditional bans.": [
+      "These anti-patterns are review triggers rather than universal prohibitions."
+    ],
+    "2. Tags, pills and badges": [
+      "Badges, pills and eyebrows"
+    ],
+    "Reserve badges for meaningful statuses, categories, permissions, filters or other functional metadata.": [
+      "Reserve badges for genuine statuses, release announcements, categories, permissions, filters or other functional and contextual metadata."
+    ],
+    "Prefer ordinary typography when classification adds no value.": [
+      "Prefer understated plain-text labels when a separate container adds no value."
+    ],
+    "3. Typography and editorial restraint": [
+      "Typefaces and hierarchy"
+    ],
+    "Never default to Instrument Serif solely because the website should look premium.": [
+      "Do not default to Instrument Serif or other fashionable fonts without establishing their suitability for the brand."
+    ],
+    "Select typefaces according to brand personality, readability, language coverage and product category.": [
+      "Select typefaces according to brand personality, audience, product category, readability, language coverage and information density."
+    ],
+    "Avoid formulaic headings consisting of sans-serif text with one randomly italicized serif word.": [
+      "Avoid generic AI typography patterns that combine one serif italic word, a gradient-highlighted phrase, and otherwise unrelated sans-serif text."
+    ],
+    "Avoid excessive uppercase subtitles and widely tracked microtext.": [
+      "Avoid tiny or excessive uppercase labels and subtitles, extreme letter spacing, and decorative monospace typography."
+    ],
+    "4. Monospace typography discipline": [
+      "Monospace"
+    ],
+    "Terminal output.": [
+      "Terminal output and command-line instructions."
+    ],
+    "Data requiring fixed-width character alignment.": [
+      "Data requiring fixed-width character alignment, including certain structured technical displays."
+    ],
+    "5. Eliminate manufactured UI complexity": [
+      "Dashboards and manufactured detail"
+    ],
+    "Clearly identify illustrative or simulated product data.": [
+      "Clearly label prototypes, concepts, illustrative previews and examples, and simulated or sample data. Distinguish them from the operational product and available production functionality."
+    ],
+    "6. Borders, dividers and containers": [
+      "Cards, containers and grouping"
+    ],
+    "Avoid wrapping every group of content in a bordered card.": [
+      "Avoid wrapping every group of content in a bordered or rounded card."
+    ],
+    "7. Semantic color discipline": [
+      "Colour"
+    ],
+    "Define reusable semantic tokens for primary text, secondary text, surfaces, borders, accents and interaction states.": [
+      "Define reusable semantic tokens for backgrounds, surfaces, primary and secondary text, borders, accents, actions, interaction states and system statuses."
+    ],
+    "Avoid assigning a different decorative color to every component.": [
+      "Avoid arbitrary rainbow-colored features and cards."
+    ],
+    "8. Diagram and visualization restraint": [
+      "Diagrams"
+    ],
+    "9. Remove artificial technical aesthetics": [
+      "Technical styling"
+    ],
+    "10. Heading and content architecture": [
+      "Badges, pills and eyebrows"
+    ],
+    "Do not automatically add an eyebrow above every section heading.": [
+      "Do not automatically place a pill, eyebrow, icon label, or badge above every heading or hero section."
+    ],
+    "Remove labels that repeat the information already present in the heading.": [
+      "Remove labels that repeat information already conveyed by the surrounding content."
+    ],
+    "Avoid decorative section numbering.": [
+      "Avoid decorative section numbers such as 01, 02, and 03 unless they communicate sequence, ordering, or navigation."
+    ],
+    "11. Geometry and corner radius": [
+      "Corner radius"
+    ],
+    "Prefer coordinated inner and outer radii for nested surfaces.": [
+      "Maintain appropriate concentric corner geometry where elements are nested."
+    ],
+    "Use capsule geometry for elements that genuinely benefit from it.": [
+      "Use pill shapes for components where that shape supports their identity, such as tags, segmented controls and selected button styles."
+    ],
+    "12. Gradients, dithering and decorative effects": [
+      "Colour"
+    ],
+    "Do not default to blue-purple gradient backgrounds.": [
+      "Avoid generic purple, blue and pink AI gradients. Never default to them because the product involves technology or AI."
+    ],
+    "Avoid generic radial glows, decorative noise, dithering and artificial pixel textures.": [
+      "Avoid generic radial glows and decorative dithering, grain, noise, halftone or pixel textures unless they support the visual identity."
+    ],
+    "Ensure gradients do not reduce foreground readability.": [
+      "Ensure sufficient contrast and foreground readability throughout the entire gradient."
+    ],
+    "13. Advanced anti-slop diagnostic tests": [
+      "Diagnostic tests"
+    ],
+    "Subtraction test": [
+      "Information density"
+    ],
+    "Imagine replacing the logo and company name with those of an unrelated startup.": [
+      "Mentally replace the project's logo, company name, and accent color with those of an unrelated business."
+    ],
+    "If the design remains equally appropriate, investigate whether it lacks product-specific identity.": [
+      "If the page remains equally appropriate, its composition and content are likely too generic."
+    ],
+    "Attention competition test": [
+      "Hierarchy and composition"
+    ],
+    "Detail authenticity test": [
+      "Dashboards and manufactured detail"
+    ],
+    "Information gain test": [
+      "Information density"
+    ],
+    "14. Implementation workflow": [
+      "Workflow"
+    ],
+    "15. Exception policy": [
+      "Exceptions"
+    ]
+  },
+  "Advanced Design Engineering and UI Stress Testing.md": {
+    "Core principle": [
+      "Goal"
+    ]
+  },
+  "Advanced Frontend Design Engineering.md": {
+    "Core Objective": [
+      "Goal"
+    ],
+    "Follow the Dark Mode Surface Hierarchy rule.": [
+      "Dark Mode Surface Hierarchy rule in [dark surfaces]"
+    ]
+  },
+  "Advanced Motion Design and Interaction Physics.md": {
+    "1. Functional Exaggeration": [
+      "Exaggeration and errors"
+    ],
+    "Avoid exaggerated motion for ordinary interactions.": [
+      "Reserve stronger visual emphasis for significant events. Avoid exaggerated motion for routine validation, warnings, or frequent actions."
+    ],
+    "Never rely exclusively on animation to communicate an error or success.": [
+      "Motion must never be the sole means of communicating information."
+    ],
+    "2. Origin-Aware Motion": [
+      "Origin"
+    ],
+    "3. Coordinated Staggering": [
+      "Staggering"
+    ],
+    "4. Squash and Stretch": [
+      "Squash and stretch"
+    ],
+    "Preserve perceived mass when creating stretch and compression effects.": [
+      "Preserve the perceived mass and proportions of moving objects."
+    ],
+    "Keep actual interaction target dimensions stable.": [
+      "Keep the interactive hit area stable while its visual representation transforms."
+    ],
+    "5. Rubber-Band Physics": [
+      "Boundaries and rubber-banding"
+    ],
+    "6. Doherty Threshold and Responsiveness": [
+      "Response time"
+    ],
+    "Target good Interaction to Next Paint of 200 ms or less at the 75th percentile.": [
+      "Target a field-measured Interaction to Next Paint of 200 ms or less at the 75th percentile."
+    ],
+    "7. Anticipation": [
+      "Anticipation"
+    ],
+    "8. Fitts's Law": [
+      "Reach"
+    ],
+    "Distinguish icon dimensions from clickable target dimensions.": [
+      "An icon's visible dimensions must not determine its entire interactive area."
+    ],
+    "Follow WCAG 2.2 AA target-size requirements, including permitted exceptions.": [
+      "WCAG 2.2 Level AA requires at least 24x24 CSS pixels or an applicable exception. Treat this as a compliance floor, not the ideal target."
+    ],
+    "Keep effective hit areas stable during animation.": [
+      "Keep hit areas stable during animations."
+    ],
+    "9. Natural Acceleration and Deceleration": [
+      "Easing"
+    ],
+    "10. Hick's Law": [
+      "Choices"
+    ],
+    "Do not reduce functionality merely to achieve visual simplicity.": [
+      "Do not remove necessary functionality merely to achieve visual simplicity or reduce option counts."
+    ],
+    "11. Follow-Through and Overlapping Action": [
+      "Follow-through and overlap"
+    ],
+    "Allow secondary visual details to settle naturally after the primary movement when appropriate.": [
+      "Allow visually dependent pieces to settle slightly after the primary object."
+    ],
+    "Keep follow-through subordinate to the main interaction.": [
+      "Do not delay readable content, keyboard focus, or interactive availability. Nested animations should remain subordinate to the parent transition."
+    ],
+    "12. Arc-Based Motion": [
+      "Arcs"
+    ],
+    "Use CSS motion paths or existing animation infrastructure when beneficial.": [
+      "Use CSS motion paths, keyframes, or existing motion utilities when appropriate."
+    ],
+    "13. Von Restorff Effect": [
+      "Staging and attention"
+    ],
+    "14. Duration and Distance Relationships": [
+      "Duration"
+    ],
+    "Avoid applying fixed durations indiscriminately to every element.": [
+      "Use starting timing ranges rather than rigid universal durations."
+    ],
+    "Treat these ranges as tuning references, not universal requirements.": [
+      "Use starting timing ranges rather than rigid universal durations."
+    ],
+    "15. Interruptible and Reversible Motion": [
+      "Interruption and reversal"
+    ],
+    "Do not require animation completion before accepting another interaction.": [
+      "Never make users wait for an animation to finish before interacting again unless the underlying operation genuinely requires it."
+    ],
+    "Prevent stale completion callbacks from overwriting newer application state.": [
+      "Cancel obsolete animations and prevent stale callbacks from overwriting newer application states."
+    ],
+    "16. Secondary Action": [
+      "Secondary action"
+    ],
+    "Reinforce primary interactions through subtle supporting motion.": [
+      "Use small supporting effects to reinforce primary feedback."
+    ],
+    "Avoid introducing unrelated motion elsewhere on the page.": [
+      "Do not animate unrelated components when another component changes state."
+    ],
+    "17. Spatial Depth and Solid Drawing": [
+      "Depth and perspective"
+    ],
+    "Preserve text readability during transformations.": [
+      "Keep typography readable and avoid perspective distortion on essential controls or information."
+    ],
+    "18. Frequency-Aware Animation": [
+      "Frequency"
+    ],
+    "Scale animation complexity inversely with interaction frequency.": [
+      "Scale animation complexity and intensity inversely with interaction frequency."
+    ],
+    "19. Peak-End Rule": [
+      "Peak and end moments"
+    ],
+    "20. Separate Semantic State From Visual State": [
+      "Semantic and visual state"
+    ],
+    "Never use animation completion as the sole trigger for business logic.": [
+      "Never use animation completion as the sole trigger for business logic, and never make application correctness depend on `animationend` firing."
+    ],
+    "21. Motion Tokens and Shared Language": [
+      "Motion tokens"
+    ],
+    "22. Rendering Performance": [
+      "Rendering performance"
+    ],
+    "23. Motion Accessibility": [
+      "Reduced motion and access"
+    ],
+    "Replace unnecessary spatial movement with immediate transitions or restrained alternatives.": [
+      "Replace unnecessary spatial movement, scaling, parallax, overshoot, and rotation with immediate state changes or restrained opacity transitions."
+    ],
+    "Preserve all functionality when motion is disabled.": [
+      "All application functionality."
+    ],
+    "Never make information dependent solely on understanding an animation sequence.": [
+      "Motion must never be the sole means of communicating information."
+    ],
+    "24. Motion Quality Assurance": [
+      "Implementation and testing"
+    ]
+  },
+  "Animation Principles and Behavioral Interaction Engineering.md": {
+    "Core Objective": [
+      "Goal"
+    ],
+    "1. Squash and Stretch": [
+      "Squash and stretch"
+    ],
+    "If necessary, animate a decorative wrapper independently of its content.": [
+      "Animate decorative wrappers or backgrounds rather than distorting readable text."
+    ],
+    "2. Anticipation": [
+      "Anticipation"
+    ],
+    "3. Staging and Attention Management": [
+      "Staging and attention"
+    ],
+    "4. Pose-to-Pose Animation": [
+      "States before transitions"
+    ],
+    "5. Follow-Through and Overlapping Action": [
+      "Follow-through and overlap"
+    ],
+    "6. Acceleration and Deceleration": [
+      "Easing"
+    ],
+    "Choose easing according to the physical and semantic purpose of movement.": [
+      "Choose easing according to motion purpose rather than applying one curve globally."
+    ],
+    "Entering elements generally decelerate into position.": [
+      "Prefer ease-out for elements entering or settling into view."
+    ],
+    "Departing elements generally accelerate away.": [
+      "Consider ease-in for elements leaving the interface."
+    ],
+    "Persistent objects moving between positions often benefit from": [
+      "Use ease-in-out for movement between stable positions."
+    ],
+    "acceleration followed by deceleration.": [
+      "Use ease-in-out for movement between stable positions."
+    ],
+    "Continuous indicators should use linear timing when constant speed": [
+      "Use linear timing for genuinely continuous or uniformly progressing motion."
+    ],
+    "accurately represents their behavior.": [
+      "Use linear timing for genuinely continuous or uniformly progressing motion."
+    ],
+    "Do not apply the same ease-in-out curve to every interaction.": [
+      "Choose easing according to motion purpose rather than applying one curve globally."
+    ],
+    "7. Spatial Motion and Curved Trajectories": [
+      "Arcs"
+    ],
+    "8. Secondary Action": [
+      "Secondary action"
+    ],
+    "9. Interaction Timing Hierarchy": [
+      "Duration"
+    ],
+    "Pressed-state feedback: 60-120ms.": [
+      "Press feedback: 60–120 ms."
+    ],
+    "Larger movements might require longer durations for spatial comprehension.": [
+      "Allow moderately longer transitions when users need to understand a substantial spatial change."
+    ],
+    "Frequently repeated actions should use shorter durations.": [
+      "Use shorter timing for small controls and frequent interactions."
+    ],
+    "10. Exaggeration With Semantic Purpose": [
+      "Exaggeration and errors"
+    ],
+    "Do not use shaking as the only error signal.": [
+      "Motion must never be the sole means of communicating information."
+    ],
+    "11. Physical Depth and 3D Perspective": [
+      "Depth and perspective"
+    ],
+    "Do not place 3D tilt effects on every card.": [
+      "Avoid arbitrary 3D tilting of ordinary cards, navigation controls and data-heavy components."
+    ],
+    "12. Interaction Appeal": [
+      "Appeal"
+    ],
+    "13. Fitts's Law": [
+      "Reach"
+    ],
+    "Avoid forcing excessive pointer travel.": [
+      "Reduce the distance between frequent actions and their relevant interaction context."
+    ],
+    "14. Separate Visual Size From Hit Area": [
+      "Visual size and hit area"
+    ],
+    "Preserve visible keyboard focus.": [
+      "Preserve keyboard accessibility and visible focus states."
+    ],
+    "15. Hick's Law and Decision Architecture": [
+      "Choices"
+    ],
+    "Group related choices.": [
+      "Organize choices into meaningful categories."
+    ],
+    "Prioritize common actions.": [
+      "Prioritize relevant and frequently used options."
+    ],
+    "Expose advanced controls progressively.": [
+      "Use search, filtering and progressive disclosure for large option sets."
+    ],
+    "Offer search for large option collections.": [
+      "Use search, filtering and progressive disclosure for large option sets."
+    ],
+    "Do not arbitrarily remove necessary functionality to reduce option counts.": [
+      "Do not remove necessary functionality merely to achieve visual simplicity or reduce option counts."
+    ],
+    "16. Cognitive Chunking": [
+      "Chunking"
+    ],
+    "17. Response Latency and the Doherty Principle": [
+      "Response time"
+    ],
+    "Immediate visual acknowledgment, preferably within 100ms.": [
+      "Target immediate visible acknowledgment within approximately 100 ms."
+    ],
+    "Field-measured INP of 200ms or less at the 75th percentile.": [
+      "Target a field-measured Interaction to Next Paint of 200 ms or less at the 75th percentile."
+    ],
+    "18. Forgiving Human Input, Strict System Validation": [
+      "Forgiving input, strict validation"
+    ],
+    "19. Jakob's Law and Interaction Conventions": [
+      "Familiar conventions"
+    ],
+    "20. Frequency-Weighted Motion": [
+      "Frequency"
+    ],
+    "Scale animation intensity inversely to interaction frequency.": [
+      "Scale animation complexity and intensity inversely with interaction frequency."
+    ],
+    "21. Advanced: Visual, Logical, and Interactive Geometry": [
+      "Visual, interactive and logical geometry"
+    ],
+    "22. Advanced: Animation Interruptibility": [
+      "Interruption and reversal"
+    ],
+    "Continue from the current visual state where technically appropriate.": [
+      "Retarget ongoing animations from their current visual state."
+    ],
+    "Never make application correctness depend on animationend firing.": [
+      "Never use animation completion as the sole trigger for business logic, and never make application correctness depend on `animationend` firing."
+    ],
+    "23. Advanced: Motion Accessibility": [
+      "Reduced motion and access"
+    ],
+    "Respect prefers-reduced-motion.": [
+      "Respect `prefers-reduced-motion` in CSS and JavaScript-driven motion."
+    ],
+    "24. Advanced: Animation Budget": [
+      "Motion budget"
+    ],
+    "25. Implementation and Verification": [
+      "Implementation and testing"
+    ],
+    "Rejection Criteria": [
+      "Rejection criteria"
+    ]
+  },
+  "Anti-AI-Slop Design Protocol.md": {
+    "Core Objective": [
+      "Goal"
+    ],
+    "1. Typography": [
+      "Typefaces and hierarchy"
+    ],
+    "Avoid randomly italicizing or recoloring individual headline words for decoration.": [
+      "Do not randomly italicize, recolor, underline, or enlarge individual words within headings."
+    ],
+    "Select typography based on the product's identity, information density, readability, and audience.": [
+      "Select typefaces according to brand personality, audience, product category, readability, language coverage and information density."
+    ],
+    "Create hierarchy through deliberate differences in scale, weight, spacing, and alignment.": [
+      "Create hierarchy through deliberate differences in size, weight, line height, spacing, alignment and composition."
+    ],
+    "Avoid excessive uppercase micro-labels, extreme letter spacing, and decorative monospace typography.": [
+      "Avoid tiny or excessive uppercase labels and subtitles, extreme letter spacing, and decorative monospace typography."
+    ],
+    "2. Copywriting": [
+      "Copy"
+    ],
+    "Write headings that communicate specific information rather than generic emotional positioning.": [
+      "Write headings that communicate a specific product benefit, subject or fact rather than generic emotional positioning."
+    ],
+    "Remove subtitles that merely repeat the headline.": [
+      "Make supporting copy substantiate the headline. Remove subtitles that merely repeat it."
+    ],
+    "Prefer concrete descriptions of the product, its capabilities, and its measurable benefits.": [
+      "Prefer precise, concrete and direct descriptions of what the product does: its functionality, capabilities, outcomes, measurable benefits and constraints."
+    ],
+    "3. Layout and Composition": [
+      "Cards, containers and grouping"
+    ],
+    "Do not place every content group inside a bordered or rounded card.": [
+      "Avoid wrapping every group of content in a bordered or rounded card."
+    ],
+    "Avoid automatically generating three identical feature cards containing icons, headings, and short descriptions.": [
+      "Do not turn every section or product feature into three identical, equal-width feature cards with icons, headings and short descriptions, or into a symmetrical three-column grid."
+    ],
+    "Do not default to bento grids without a content-driven reason.": [
+      "Use bento grids only when unequal content relationships justify their structure."
+    ],
+    "4. Color and Surface Treatment": [
+      "Colour"
+    ],
+    "Avoid generic purple, blue, and pink AI gradients.": [
+      "Avoid generic purple, blue and pink AI gradients. Never default to them because the product involves technology or AI."
+    ],
+    "Avoid large blurred glow effects behind hero sections without a meaningful visual rationale.": [
+      "Avoid large blurred glows or glowing circles behind heroes, headings and cards by default."
+    ],
+    "Avoid decorative dithering, grain, noise, and halftone patterns unless they support the visual identity.": [
+      "Avoid generic radial glows and decorative dithering, grain, noise, halftone or pixel textures unless they support the visual identity."
+    ],
+    "Establish semantic color tokens for backgrounds, surfaces, text, borders, actions, and statuses.": [
+      "Define reusable semantic tokens for backgrounds, surfaces, primary and secondary text, borders, accents, actions, interaction states and system statuses."
+    ],
+    "5. Icons and Decorative Elements": [
+      "Icons, emojis, arrows and sparkles"
+    ],
+    "Avoid sparkle icons as a generic representation of technology or AI.": [
+      "Do not use sparkle icons as a universal signifier for technology, AI, intelligence, innovation or quality."
+    ],
+    "Avoid placing unrelated icons inside decorative rounded containers.": [
+      "Avoid wrapping every icon inside an identical rounded colored square."
+    ],
+    "Do not add pill-shaped labels above every headline.": [
+      "Do not automatically place a pill, eyebrow, icon label, or badge above every heading or hero section."
+    ],
+    "Use announcement badges only for genuine announcements, releases, or relevant metadata.": [
+      "Reserve badges for genuine statuses, release announcements, categories, permissions, filters or other functional and contextual metadata."
+    ],
+    "Maintain consistent icon stroke weight, size, alignment, and visual language.": [
+      "Maintain consistent geometry and visual language, and consistency in:"
+    ],
+    "6. Motion and Interaction": [
+      "Motion and hover"
+    ],
+    "Use motion to communicate state changes, spatial relationships, feedback, or meaningful transitions.": [
+      "Use motion to communicate state changes, spatial relationships, continuity, feedback, hierarchy or meaningful transitions."
+    ],
+    "7. Authentic Product Presentation": [
+      "Real product, data and claims"
+    ],
+    "Never fabricate statistics, customer counts, performance metrics, testimonials, partnerships, certifications, or operational status.": [
+      "Never fabricate statistics, customer or adoption counts, usage or growth figures, performance, uptime or accuracy metrics, testimonials, customer names, portraits or avatars, company logos, reviews, star ratings, endorsements, partnerships, certifications or operational status."
+    ],
+    "Clearly distinguish illustrative product demonstrations from operational product interfaces.": [
+      "Clearly label prototypes, concepts, illustrative previews and examples, and simulated or sample data. Distinguish them from the operational product and available production functionality."
+    ],
+    "Prefer authentic product screenshots, domain-specific diagrams, meaningful visualizations, and relevant photography over generic illustrations.": [
+      "Prefer real product screenshots, interactive demonstrations, workflows, outputs, photography, technical illustrations, domain-specific diagrams and informative visualizations over generic illustrations."
+    ],
+    "8. Brand Specificity": [
+      "Brand specificity"
+    ],
+    "Perform the brand substitution test:": [
+      "Mentally replace the project's logo, company name, and accent color with those of an unrelated business."
+    ],
+    "If replacing the company name and logo makes the page equally suitable for an unrelated business, the design lacks sufficient product specificity.": [
+      "Mentally replace the project's logo, company name, and accent color with those of an unrelated business.",
+      "If the page remains equally appropriate, its composition and content are likely too generic."
+    ],
+    "9. Semantic Component Selection": [
+      "Component choice"
+    ],
+    "10. Mandatory Final Design Audit": [
+      "Final checks"
+    ],
+    "No unsupported claims or invented statistics.": [
+      "Verify the authenticity of all product claims and social proof."
+    ],
+    "Exception Policy": [
+      "Exceptions"
+    ]
+  },
+  "Cognitive Psychology and Visual Perception Engineering.md": {
+    "1. Aesthetic-Usability Effect": [
+      "Aesthetic-usability effect"
+    ],
+    "Maintain visual coherence across typography, spacing, alignment, contrast and component styling.": [
+      "Maintain high visual quality through coherent typography, spacing, alignment, proportions, contrast, color, composition, component styling and interaction behavior."
+    ],
+    "Never conceal functional weaknesses through decorative design.": [
+      "Never use visual polish to conceal broken functionality or poor workflows."
+    ],
+    "2. Law of Proximity": [
+      "Proximity"
+    ],
+    "3. Von Restorff Effect": [
+      "Von Restorff effect"
+    ],
+    "4. Zeigarnik and Ovsiankina Effects": [
+      "Unfinished tasks"
+    ],
+    "5. Tesler's Law": [
+      "Tesler's law"
+    ],
+    "Transfer avoidable complexity from the user to the software.": [
+      "Move complexity from the user into the software where appropriate, above all avoidable complexity."
+    ],
+    "6. Law of Prägnanz": [
+      "Prägnanz"
+    ],
+    "7. Serial Position Effect": [
+      "Serial position"
+    ],
+    "8. Progressive Disclosure": [
+      "Progressive disclosure"
+    ],
+    "Preserve direct access for experienced users.": [
+      "Do not force experienced users through additional interactions for frequently repeated operations."
+    ],
+    "9. Law of Common Region": [
+      "Common region"
+    ],
+    "10. Goal-Gradient Effect": [
+      "Goal gradient"
+    ],
+    "Never use fabricated progress, arbitrary completion scores or manipulative streak mechanics.": [
+      "Never use fabricated or artificially inflated progress, completion percentages, arbitrary completion scores or manipulative streak mechanics."
+    ],
+    "11. Law of Similarity": [
+      "Similarity"
+    ],
+    "Give functionally equivalent components consistent visual characteristics.": [
+      "Elements performing equivalent functions should maintain consistent:"
+    ],
+    "12. Recognition Over Recall": [
+      "Recognition over recall"
+    ],
+    "13. Pareto Principle": [
+      "Pareto principle"
+    ],
+    "14. Occam's Razor": [
+      "Occam's razor"
+    ],
+    "Prefer the simplest implementation that fully satisfies user and product requirements.": [
+      "Prefer the simplest implementation and interface that fully supports the actual user objective and product requirements."
+    ],
+    "Distinguish simplicity from oversimplification.": [
+      "Do not confuse simplicity with reduced functionality."
+    ],
+    "15. Task Compression: Parkinson's Law": [
+      "Parkinson's law and task compression"
+    ],
+    "16. Uniform Connectedness": [
+      "Connectedness"
+    ],
+    "17. Paradox of the Active User": [
+      "Paradox of the active user"
+    ],
+    "18. Cognitive Load Management": [
+      "Miller's law and cognitive load"
+    ],
+    "Structure information into meaningful chunks.": [
+      "Group related information into recognizable chunks."
+    ],
+    "Avoid arbitrary limits on menu items or options based on oversimplified memory-capacity rules.": [
+      "Do not treat seven items as a universal interface limit.",
+      "Do not arbitrarily restrict navigation, tables, menus, or feature counts."
+    ],
+    "19. Default Effect and Ethical Choice Architecture": [
+      "Defaults and ethical choices"
+    ],
+    "20. Peak-End Rule": [
+      "Peak-end rule"
+    ],
+    "Clearly communicate what succeeded, what remains pending and what happens next.": [
+      "Whether it succeeded.",
+      "What remains pending.",
+      "What the user should do next."
+    ],
+    "Improve the entire workflow rather than relying on a polished ending to compensate for poor usability.": [
+      "A polished ending must not compensate for a frustrating core workflow.",
+      "Optimize the complete journey."
+    ],
+    "21. Competing Gestalt Signals": [
+      "Competing grouping signals"
+    ],
+    "22. Semantic Emphasis and Attention Budget": [
+      "Hierarchy and emphasis budget"
+    ],
+    "23. Validation and Application Policy": [
+      "Verification"
+    ]
+  },
+  "Dark Mode Surface Hierarchy.md": {
+    "Create visual depth through progressive surface lightness.": [
+      "Create depth in dark mode through progressively lighter surfaces"
+    ],
+    "Rules:": [
+      "Firm rules"
+    ],
+    "Validation:": [
+      "Final check"
+    ],
+    "Scope:": [
+      "Use it when"
+    ],
+    "Apply progressive surface lightness to dark-mode elevation.": [
+      "Create depth in dark mode through progressively lighter surfaces"
+    ]
+  },
+  "Foundational UX Laws and Cognitive Decision Engineering.md": {
+    "Core Objective": [
+      "Goal"
+    ],
+    "Treat UX laws as contextual design heuristics rather than universal,": [
+      "Design interfaces around human perception, memory, attention, decision-making and task behavior. Treat psychological principles as contextual heuristics rather than universal requirements."
+    ],
+    "inflexible instructions.": [
+      "Design interfaces around human perception, memory, attention, decision-making and task behavior. Treat psychological principles as contextual heuristics rather than universal requirements."
+    ],
+    "1. Aesthetic-Usability Effect": [
+      "Aesthetic-usability effect"
+    ],
+    "proportions, color, composition, and interaction behavior.": [
+      "Maintain high visual quality through coherent typography, spacing, alignment, proportions, contrast, color, composition, component styling and interaction behavior."
+    ],
+    "Do not confuse perceived usability with actual usability.": [
+      "Treat aesthetic quality as a contributor to perceived usability, not a substitute for functional usability."
+    ],
+    "2. Hick's Law": [
+      "Hick's law"
+    ],
+    "3. Fitts's Law": [
+      "Fitts's law"
+    ],
+    "4. Jakob's Law": [
+      "Jakob's law"
+    ],
+    "5. Miller's Law and Working Memory": [
+      "Miller's law and cognitive load"
+    ],
+    "6. Doherty Threshold and Responsiveness": [
+      "Doherty threshold and response"
+    ],
+    "7. Law of Proximity": [
+      "Proximity"
+    ],
+    "Establish a clear spacing hierarchy.": [
+      "Establish distinct spacing relationships within components, between components and between sections."
+    ],
+    "Avoid using identical spacing between all elements.": [
+      "Avoid uniform spacing across conceptually different groups."
+    ],
+    "8. Law of Similarity": [
+      "Similarity"
+    ],
+    "9. Common Region": [
+      "Common region"
+    ],
+    "Prefer spacing when it establishes the relationship sufficiently.": [
+      "Prefer whitespace and alignment when explicit containment is unnecessary."
+    ],
+    "Avoid excessive container nesting.": [
+      "Avoid artificial card grids, repetitive card nesting and excessive borders."
+    ],
+    "10. Visual Hierarchy": [
+      "Hierarchy and emphasis budget"
+    ],
+    "Do not make every component equally prominent.": [
+      "Never communicate every metric, action or section as equally important."
+    ],
+    "11. Progressive Disclosure": [
+      "Progressive disclosure"
+    ],
+    "Expose common and essential functionality immediately.": [
+      "Present essential information and frequently used functionality first."
+    ],
+    "Reveal secondary complexity when users need it.": [
+      "Reveal advanced or specialized options in response to relevant user intent."
+    ],
+    "12. Recognition Rather Than Recall": [
+      "Recognition over recall"
+    ],
+    "13. Von Restorff Effect": [
+      "Von Restorff effect"
+    ],
+    "14. Peak-End Rule": [
+      "Peak-end rule"
+    ],
+    "15. Goal-Gradient Effect": [
+      "Goal gradient"
+    ],
+    "Make genuine progress toward a meaningful objective visible.": [
+      "Show honest progress toward meaningful user-defined goals."
+    ],
+    "Do not fabricate completion percentages or artificially inflate progress.": [
+      "Never use fabricated or artificially inflated progress, completion percentages, arbitrary completion scores or manipulative streak mechanics."
+    ],
+    "16. Serial Position Effect": [
+      "Serial position"
+    ],
+    "Place important information near the beginning of relevant sequences.": [
+      "Consider placing high-priority information near the beginning or ending of logical sequences."
+    ],
+    "Use the ending of a meaningful workflow to reinforce the result or": [
+      "Place meaningful conclusions and next actions at natural workflow endpoints."
+    ],
+    "next action.": [
+      "Place meaningful conclusions and next actions at natural workflow endpoints."
+    ],
+    "17. Tesler's Law": [
+      "Tesler's law"
+    ],
+    "Move necessary complexity from the user into the system where appropriate.": [
+      "Move complexity from the user into the software where appropriate, above all avoidable complexity."
+    ],
+    "Preserve meaningful user control.": [
+      "Preserve manual control when automatic decisions have meaningful consequences."
+    ],
+    "18. Postel's Law at the Human-Facing Boundary": [
+      "Postel's law"
+    ],
+    "19. Occam's Razor": [
+      "Occam's razor"
+    ],
+    "the actual user objective.": [
+      "Prefer the simplest implementation and interface that fully supports the actual user objective and product requirements."
+    ],
+    "20. Complete Feedback Loops": [
+      "Feedback loops"
+    ],
+    "Advanced UX Decision Rules": [
+      "When laws conflict"
+    ],
+    "21. Resolve Conflicting UX Laws": [
+      "When laws conflict"
+    ],
+    "22. Information Scent": [
+      "Information scent"
+    ],
+    "23. Gulf of Execution": [
+      "Gulf of execution"
+    ],
+    "24. Gulf of Evaluation": [
+      "Gulf of evaluation"
+    ],
+    "25. Cognitive Debt Prevention": [
+      "Cognitive debt"
+    ],
+    "26. Total Interaction Cost": [
+      "Total interaction cost"
+    ],
+    "27. User Agency and Ethical Behavioral Design": [
+      "User agency and ethics"
+    ],
+    "28. UX Verification Protocol": [
+      "Verification"
+    ]
+  },
+  "Functional Website Polish and UX Completeness.md": {
+    "Core principle": [
+      "Goal"
+    ],
+    "Advanced UX completeness requirements": [
+      "21. Overlay collision management"
+    ]
+  },
+  "High-Craft Motion and Microinteraction System.md": {
+    "Core Objective": [
+      "Goal"
+    ],
+    "Follow the Refined Icon State Transitions rule.": [
+      "Refined Icon State Transitions rule in [CSS craft]"
+    ],
+    "Respect the Anti-AI-Slop Design Protocol.": [
+      "Anti-AI-Slop Design Protocol in [anti-slop]"
+    ]
+  },
+  "Native-Quality Microinteraction Implementation.md": {
+    "1. Subtle Entrance Scaling": [
+      "Overlay entrance"
+    ],
+    "Consider 150–250 ms with a decelerating easing curve as an initial reference.": [
+      "Consider 150–250 ms with a decelerating easing curve as an initial reference for routine floating interfaces."
+    ],
+    "2. Tactile Press Feedback": [
+      "Press feedback"
+    ],
+    "3. Diminishing Error Shake": [
+      "Error shake"
+    ],
+    "4. Directional Step Transitions": [
+      "Step transitions"
+    ],
+    "5. Intrinsic-Size Animations": [
+      "Intrinsic size"
+    ],
+    "6. Transform-First Movement": [
+      "Transform-first movement"
+    ],
+    "7. Instantaneous Theme Switching": [
+      "Theme switching"
+    ],
+    "8. Intent-Aware Tooltip Skip Delay": [
+      "Tooltip delay"
+    ],
+    "9. Velocity-Preserving Springs": [
+      "Springs"
+    ],
+    "10. Nonlinear Rubber-Band Resistance": [
+      "Rubber-band resistance"
+    ],
+    "Spring back toward the nearest valid boundary after release.": [
+      "Spring back toward the nearest valid boundary after release, with a controlled settling animation."
+    ],
+    "return Math.sign(overshoot) *": [
+      "return (Math.sign(overshoot) * limit * distance) / (distance + softness);"
+    ],
+    "limit * distance / (distance + softness);": [
+      "return (Math.sign(overshoot) * limit * distance) / (distance + softness);"
+    ],
+    "11. Prevent Transform Conflicts": [
+      "Transform conflicts"
+    ],
+    "12. Animation Parameters as Design Tokens": [
+      "Motion tokens"
+    ],
+    "Respect existing project motion conventions.": [
+      "Do not override a coherent existing motion system without justification."
+    ],
+    "13. Verification Requirements": [
+      "Verification"
+    ],
+    "Animation reversal.": [
+      "Immediate reversal."
+    ],
+    "Touch and keyboard input.": [
+      "Touch interaction.",
+      "Keyboard interaction."
+    ],
+    "Reduced-motion preferences.": [
+      "Reduced-motion settings."
+    ],
+    "Dynamic content and viewport resizing.": [
+      "Dynamic content and responsive layout changes."
+    ]
+  },
+  "Production Readiness, Functional Integrity, and Website QA.md": {
+    "Core Objective": [
+      "Goal"
+    ],
+    "Never deliver a website or web application that looks complete but": [
+      "Never deliver work that looks complete but contains unfinished functionality"
+    ],
+    "Identify and correct the actual causes of page-level horizontal scrolling.": [
+      "Identify the actual elements responsible for unintended overflow"
+    ],
+    "Flex and grid children with restrictive minimum widths.": [
+      "Flex and grid children without min-width: 0"
+    ],
+    "Long unbroken strings.": [
+      "Unbreakable text"
+    ],
+    "Absolute positioning.": [
+      "Incorrect absolute positioning"
+    ],
+    "Incorrect viewport width calculations.": [
+      "Incorrect use of 100vw"
+    ],
+    "Tables and embedded content.": [
+      "Tables, embedded content and code blocks"
+    ],
+    "Use appropriate layout corrections such as:": [
+      "Use layout corrections such as these"
+    ],
+    "Apply these selectively according to the affected element.": [
+      "selectively according to the affected element"
+    ],
+    "Do not globally apply overflow-x: hidden merely to conceal a layout defect.": [
+      "Do not hide the problem through a global overflow-x: hidden rule"
+    ],
+    "Preserve intentional local horizontal scrolling for carousels,": [
+      "timelines, maps, and other"
+    ],
+    "data tables, timelines, maps, and similar components.": [
+      "data tables, carousels, timelines, maps"
+    ],
+    "2. Find and Repair Broken Links": [
+      "Validate Every Navigation Destination"
+    ],
+    "Audit every meaningful navigation destination.": [
+      "Inventory navigational elements"
+    ],
+    "Header links.": [
+      "Headers."
+    ],
+    "Footer links.": [
+      "Footers."
+    ],
+    "Sidebar navigation.": [
+      "Sidebars."
+    ],
+    "CTA links.": [
+      "Calls to action."
+    ],
+    "Reject unfinished navigation such as:": [
+      "as completed navigation when"
+    ],
+    "href=\"javascript:void(0)\"": [
+      "javascript:void(0)"
+    ],
+    "Verify that internal links resolve to the intended route and content.": [
+      "resolve to the intended route and content"
+    ],
+    "Do not invent replacement URLs.": [
+      "Never invent external or replacement URLs"
+    ],
+    "3. Complete Mobile Navigation": [
+      "Mobile Navigation"
+    ],
+    "If desktop navigation no longer fits, implement an appropriate responsive## 3. Copy-paste-ready coding agent rules": [
+      "Ensure necessary navigation remains available at narrow viewport widths"
+    ],
+    "<CodeBlock language=\"markdown\"># Production Readiness, Functional QA, and Responsive Reliability": [
+      "Goal"
+    ],
+    "Flex children without min-width: 0.": [
+      "Flex and grid children without min-width: 0"
+    ],
+    "Oversized images.": [
+      "Oversized images and videos"
+    ],
+    "Tables and code blocks without local overflow management.": [
+      "Tables, embedded content and code blocks"
+    ],
+    "Preserve intentional horizontal scrolling for suitable tables,": [
+      "timelines, maps, and other"
+    ],
+    "carousels, maps, and other genuinely two-dimensional interfaces.": [
+      "genuinely two-dimensional interfaces"
+    ],
+    "Verify internal destinations exist and render correctly.": [
+      "resolve to the intended route and content"
+    ],
+    "Do not treat href=\"#\" or javascript:void(0) as completed navigation.": [
+      "href=\"#\", href=\"\" or javascript:void(0)"
+    ],
+    "Never invent external URLs to complete an interface.": [
+      "Never invent external or replacement URLs"
+    ],
+    "Product Name — Core Product Purpose": [
+      "Product Name: Core Product Purpose"
+    ],
+    "Advanced Production Quality Requirements": [
+      "21. Responsive Verification Matrix"
+    ],
+    "return document.documentElement.scrollWidth -": [
+      "document.documentElement.scrollWidth - document.documentElement.clientWidth"
+    ],
+    "document.documentElement.clientWidth;": [
+      "document.documentElement.scrollWidth - document.documentElement.clientWidth"
+    ]
+  },
+  "Production Security Hardening and Verification.md": {
+    "Core objective": [
+      "Goal"
+    ],
+    "Advanced security requirements": [
+      "21. Object-level and tenant-level authorization"
+    ]
+  },
+  "Production-Ready Design Polish and Release Audit.md": {
+    "Core Objective": [
+      "Goal"
+    ],
+    "Follow the Modern Mobile Viewport Sizing rule.": [
+      "Modern Mobile Viewport Sizing rule in [CSS craft]"
+    ],
+    "0 4px 12px oklch(35% 0.10 45 / 0.18),": [
+      "0 4px 12px oklch(35% 0.1 45 / 0.18)"
+    ]
+  },
+  "Specialized Agent Orchestration.md": {
+    "Core principle": [
+      "Goal"
+    ]
+  },
+  "Technical SEO, Search Visibility and Web Performance.md": {
+    "Core Objective": [
+      "Goal"
+    ],
+    "Follow the existing responsive and viewport engineering rules.": [
+      "viewport engineering rules in [CSS craft]"
+    ],
+    "Follow the Website Metadata rule from the Production-Ready Design Polish section.": [
+      "now in [design polish]"
+    ]
+  },
+  "Visual De-Slop and Brand-Specific Design Engineering.md": {
+    "1. Intentional Color Selection": [
+      "Colour"
+    ],
+    "Never default to purple-blue gradients simply because the product involves technology or AI.": [
+      "Avoid generic purple, blue and pink AI gradients. Never default to them because the product involves technology or AI."
+    ],
+    "Derive the color palette from the product's brand, industry, audience and intended personality.": [
+      "Derive the color palette from the product's brand, category, industry, audience, visual assets and intended personality."
+    ],
+    "Establish semantic color tokens for backgrounds, surfaces, text, borders, actions and system states.": [
+      "Define reusable semantic tokens for backgrounds, surfaces, primary and secondary text, borders, accents, actions, interaction states and system statuses."
+    ],
+    "Reserve accent colors for meaningful emphasis.": [
+      "Use accent colors selectively to communicate importance or functionality."
+    ],
+    "Use gradients only when they serve an identifiable visual or functional purpose.": [
+      "Use gradients only when they support brand identity, meaningful lighting, depth or data visualization."
+    ],
+    "2. Restrained Gradient Typography": [
+      "Gradients and gradient text"
+    ],
+    "Ensure sufficient contrast throughout the entire gradient.": [
+      "Ensure sufficient contrast and foreground readability throughout the entire gradient."
+    ],
+    "3. Controlled Glow and Visual Depth": [
+      "Depth, glow, glass and patterns"
+    ],
+    "Do not apply shadows indiscriminately to every component.": [
+      "Avoid applying identical large shadows to every container."
+    ],
+    "4. Product-Relevant Imagery": [
+      "Product as the visual"
+    ],
+    "Prefer real product screenshots, demonstrations, photography, technical illustrations and informative visualizations.": [
+      "Prefer real product screenshots, interactive demonstrations, workflows, outputs, photography, technical illustrations, domain-specific diagrams and informative visualizations over generic illustrations."
+    ],
+    "5. Semantic Iconography": [
+      "Icons, emojis, arrows and sparkles"
+    ],
+    "Avoid emojis as default navigation icons in professional interfaces.": [
+      "Avoid emojis as default navigation or product icons in professional interfaces."
+    ],
+    "Preserve emojis for contexts where they genuinely fit the product's personality or functionality.": [
+      "Use emojis only when they genuinely fit the product's personality or functionality, the audience, the content and the established brand voice."
+    ],
+    "6. Remove Decorative Eyebrow Badges": [
+      "Badges, pills and eyebrows"
+    ],
+    "Avoid placing pill-shaped badges above every headline or section.": [
+      "Do not automatically place a pill, eyebrow, icon label, or badge above every heading or hero section."
+    ],
+    "Retain badges for genuine release announcements, statuses, categories or important contextual information.": [
+      "Reserve badges for genuine statuses, release announcements, categories, permissions, filters or other functional and contextual metadata."
+    ],
+    "Never manufacture launch announcements or promotional statuses.": [
+      "Never fabricate announcements, popularity indicators, or product status."
+    ],
+    "7. Concrete Product Headlines": [
+      "Headlines"
+    ],
+    "Write headlines that explain what the product does, for whom and why it matters.": [
+      "Write headlines that explain the actual product or capability, for whom, and why its outcome matters."
+    ],
+    "Ensure first-time visitors understand the product without reading multiple sections.": [
+      "A visitor should understand the product category and its purpose without reading several additional sections."
+    ],
+    "Make supporting copy substantiate the headline rather than repeat it.": [
+      "Make supporting copy substantiate the headline. Remove subtitles that merely repeat it."
+    ],
+    "8. Eliminate Generic Marketing Language": [
+      "Copy"
+    ],
+    "9. Asymmetric and Content-Driven Composition": [
+      "Hierarchy and composition"
+    ],
+    "10. Primary Action Hierarchy": [
+      "Actions"
+    ],
+    "Establish the primary action for each relevant decision region.": [
+      "Identify the primary intended action within each meaningful decision context."
+    ],
+    "Preserve equally prominent actions when they represent genuinely equivalent choices.": [
+      "Multiple visually equal primary actions are appropriate when they represent genuinely equivalent tasks."
+    ],
+    "11. Authentic Social Proof": [
+      "Real product, data and claims"
+    ],
+    "Never fabricate testimonials, reviews, company logos, customer avatars or usage statistics.": [
+      "Never fabricate statistics, customer or adoption counts, usage or growth figures, performance, uptime or accuracy metrics, testimonials, customer names, portraits or avatars, company logos, reviews, star ratings, endorsements, partnerships, certifications or operational status."
+    ],
+    "Do not display fictional star ratings, adoption counts or endorsements.": [
+      "Never fabricate statistics, customer or adoption counts, usage or growth figures, performance, uptime or accuracy metrics, testimonials, customer names, portraits or avatars, company logos, reviews, star ratings, endorsements, partnerships, certifications or operational status."
+    ],
+    "Use verified customer evidence only when authorized.": [
+      "Publish customer evidence and claims only when they are verified and authorized."
+    ],
+    "Distinguish illustrative sample data from real data.": [
+      "Clearly label prototypes, concepts, illustrative previews and examples, and simulated or sample data. Distinguish them from the operational product and available production functionality."
+    ],
+    "When social proof is unavailable, demonstrate actual product functionality instead.": [
+      "Replace unsupported social proof with actual product demonstrations, documented capabilities or verified milestones."
+    ],
+    "12. Systematic Spacing": [
+      "Spacing"
+    ],
+    "13. Semantic Border Radius": [
+      "Corner radius"
+    ],
+    "Establish a coherent radius hierarchy for controls, panels, cards and overlays.": [
+      "Establish a coherent radius hierarchy for small controls, panels, cards, overlays and large surfaces."
+    ],
+    "Avoid applying fully rounded pill geometry indiscriminately.": [
+      "Do not automatically use squircles, oversized corner radii or fully rounded containers."
+    ],
+    "Maintain appropriate relationships between nested container radii.": [
+      "Maintain appropriate concentric corner geometry where elements are nested."
+    ],
+    "14. Intentional Typeface Selection": [
+      "Typefaces and hierarchy"
+    ],
+    "Choose typography according to brand identity, readability, language support and content density.": [
+      "Select typefaces according to brand personality, audience, product category, readability, language coverage and information density."
+    ],
+    "Inter remains acceptable when its characteristics suit the product.": [
+      "Retain these typefaces where their functional properties fit the product."
+    ],
+    "15. Meaningful Product Statistics": [
+      "Social proof and statistics"
+    ],
+    "Never invent uptime, accuracy, customer counts or growth figures.": [
+      "Never fabricate statistics, customer or adoption counts, usage or growth figures, performance, uptime or accuracy metrics, testimonials, customer names, portraits or avatars, company logos, reviews, star ratings, endorsements, partnerships, certifications or operational status."
+    ],
+    "16. Legible Contextual Labels": [
+      "Typefaces and hierarchy"
+    ],
+    "Avoid tiny uppercase text with excessive letter spacing.": [
+      "Avoid tiny or excessive uppercase labels and subtitles, extreme letter spacing, and decorative monospace typography."
+    ],
+    "Prefer readable sentence-case labels for ordinary content.": [
+      "Prefer sentence case for ordinary headings and labels."
+    ],
+    "Maintain appropriate contrast and readability.": [
+      "Maintain WCAG AA contrast where applicable:"
+    ],
+    "17. Remove Unnecessary Icon Containers": [
+      "Icons, emojis, arrows and sparkles"
+    ],
+    "18. Content-Driven Card Architecture": [
+      "Hierarchy and composition"
+    ],
+    "Use cards for meaningful independent entities or information groups.": [
+      "Use cards when content represents independent entities, interactive items, or meaningful groups."
+    ],
+    "Do not force every section into three identical feature cards.": [
+      "Do not turn every section or product feature into three identical, equal-width feature cards with icons, headings and short descriptions, or into a symmetrical three-column grid."
+    ],
+    "Avoid decorative bento layouts without meaningful information hierarchy.": [
+      "Use bento grids only when unequal content relationships justify their structure."
+    ],
+    "19. Motion With Purpose": [
+      "Motion and hover"
+    ],
+    "Use motion to communicate state changes, continuity, feedback or meaningful hierarchy.": [
+      "Use motion to communicate state changes, spatial relationships, continuity, feedback, hierarchy or meaningful transitions."
+    ],
+    "Avoid animated effects that delay access to information.": [
+      "Avoid animations that delay access to essential content."
+    ],
+    "20. Memorable Visual Signature": [
+      "Brand specificity"
+    ],
+    "21. Product-as-Visual Strategy": [
+      "Product as the visual"
+    ],
+    "Clearly identify conceptual prototypes and illustrative previews when they do not represent the current product.": [
+      "Clearly label prototypes, concepts, illustrative previews and examples, and simulated or sample data. Distinguish them from the operational product and available production functionality."
+    ],
+    "22. Brand Substitution Test": [
+      "Brand substitution test"
+    ],
+    "Evaluate whether replacing the product name and logo would make the design suitable for an unrelated company.": [
+      "Mentally replace the project's logo, company name, and accent color with those of an unrelated business."
+    ],
+    "If the design remains nearly identical after substitution, investigate its missing product-specific identity.": [
+      "If the page remains equally appropriate, its composition and content are likely too generic."
+    ],
+    "Preserve conventional interaction patterns while differentiating visual expression.": [
+      "Preserve established interaction patterns for forms, navigation, dialogs and data management."
+    ],
+    "23. Decorative Element Justification": [
+      "Information density"
+    ],
+    "For every significant decorative element, identify its purpose:": [
+      "For every significant decorative element, name its purpose from the list under [Goal](#goal), or creating meaningful atmosphere."
+    ],
+    "Communicating information.": [
+      "Communicate useful information.",
+      "For every significant decorative element, name its purpose from the list under [Goal](#goal), or creating meaningful atmosphere."
+    ],
+    "Establishing visual hierarchy.": [
+      "Establish visual hierarchy."
+    ],
+    "Supporting interaction.": [
+      "Support navigation or interaction."
+    ],
+    "Expressing brand identity.": [
+      "Reinforce a deliberate brand identity."
+    ],
+    "Creating meaningful atmosphere.": [
+      "For every significant decorative element, name its purpose from the list under [Goal](#goal), or creating meaningful atmosphere."
+    ],
+    "24. Anti-Slop Quality Assurance": [
+      "Final checks"
+    ],
+    "Inspect rendered desktop, tablet and mobile layouts.": [
+      "After implementation, inspect rendered screenshots at desktop, tablet, and mobile widths."
+    ],
+    "Evaluate whether the final page has a recognizable product identity.": [
+      "The product's identity survives the brand substitution test."
+    ]
+  },
+  "Visual De-Slop, Optical Precision, and Design Refinement.md": {
+    "Core Objective": [
+      "Goal"
+    ],
+    "Produce deliberate, brand-specific, professionally art-directed interfaces.": [
+      "Produce intentional, brand-specific, professionally art-directed interfaces rather than recognizable AI-generated templates."
+    ],
+    "1. Eliminate Decorative Badges": [
+      "Badges, pills and eyebrows"
+    ],
+    "2. Remove Semantic Redundancy": [
+      "Copy"
+    ],
+    "3. Intentional Typographic Emphasis": [
+      "Emphasis inside headings"
+    ],
+    "4. Restrict Monospace Typography": [
+      "Monospace"
+    ],
+    "Use monospace typography when fixed-width character alignment supports": [
+      "Data requiring fixed-width character alignment, including certain structured technical displays."
+    ],
+    "the actual content.": [
+      "Data requiring fixed-width character alignment, including certain structured technical displays."
+    ],
+    "Appropriate applications include:": [
+      "Reserve monospace fonts primarily for:"
+    ],
+    "Source code.": [
+      "Real code examples."
+    ],
+    "Command-line instructions.": [
+      "Terminal output and command-line instructions."
+    ],
+    "Terminal output.": [
+      "Terminal output and command-line instructions."
+    ],
+    "Certain structured technical displays.": [
+      "Data requiring fixed-width character alignment, including certain structured technical displays."
+    ],
+    "Do not automatically use monospace text to make a product appear technical.": [
+      "Do not use monospace throughout an interface merely to establish a developer-oriented or futuristic aesthetic."
+    ],
+    "For stable numerical alignment, prefer tabular numeral variants within": [
+      "For aligned numerical metrics, prefer the primary typeface with `font-variant-numeric: tabular-nums` when supported."
+    ],
+    "the primary typeface.": [
+      "For aligned numerical metrics, prefer the primary typeface with `font-variant-numeric: tabular-nums` when supported."
+    ],
+    "5. Respect the Existing Design System": [
+      "Existing design system"
+    ],
+    "6. Show the Actual Product": [
+      "Product as the visual"
+    ],
+    "7. Unequal Visual Hierarchy": [
+      "Hierarchy and composition"
+    ],
+    "Do not force every section into a symmetrical three-column card grid.": [
+      "Do not turn every section or product feature into three identical, equal-width feature cards with icons, headings and short descriptions, or into a symmetrical three-column grid."
+    ],
+    "8. Group With Proximity Before Adding Containers": [
+      "Cards, containers and grouping"
+    ],
+    "Use spacing and alignment as the first methods of organizing information.": [
+      "Establish grouping through proximity, alignment, spacing and typography before adding boundaries."
+    ],
+    "Avoid cards inside cards inside decorative cards.": [
+      "Do not introduce nested cards without a functional reason."
+    ],
+    "9. Require Specific Headlines": [
+      "Headlines"
+    ],
+    "Write headlines that communicate the actual product, capability,": [
+      "Write headlines that explain the actual product or capability, for whom, and why its outcome matters."
+    ],
+    "or user outcome.": [
+      "Write headlines that explain the actual product or capability, for whom, and why its outcome matters."
+    ],
+    "10. Establish Action Hierarchy": [
+      "Actions"
+    ],
+    "Differentiate:": [
+      "Distinguish primary, secondary, tertiary and destructive actions through semantic variants."
+    ],
+    "Secondary actions.": [
+      "Distinguish primary, secondary, tertiary and destructive actions through semantic variants."
+    ],
+    "Tertiary actions.": [
+      "Distinguish primary, secondary, tertiary and destructive actions through semantic variants."
+    ],
+    "Destructive actions.": [
+      "Distinguish primary, secondary, tertiary and destructive actions through semantic variants."
+    ],
+    "Use specific action labels.": [
+      "Select action labels that explain the expected outcome."
+    ],
+    "11. Controlled Accent Color System": [
+      "Colour"
+    ],
+    "Avoid using color as the sole indicator of state.": [
+      "Never rely on color alone to communicate state or critical meaning."
+    ],
+    "12. Consistent Iconography": [
+      "Icons, emojis, arrows and sparkles"
+    ],
+    "Maintain consistency in:": [
+      "Maintain consistent geometry and visual language, and consistency in:"
+    ],
+    "13. Remove Unnecessary Embellishments": [
+      "Depth, glow, glass and patterns"
+    ],
+    "14. Concentric Corner Geometry": [
+      "Concentric corners"
+    ],
+    "15. Contrast Hierarchy": [
+      "Contrast"
+    ],
+    "Minimum WCAG AA contrast targets:": [
+      "The WCAG AA contrast targets are under [Colour](surface.md#colour). Test actual foreground and composited background colors."
+    ],
+    "Ordinary text: 4.5:1.": [
+      "Normal text: at least 4.5:1."
+    ],
+    "Qualifying large text: 3:1.": [
+      "Large text: at least 3:1."
+    ],
+    "Applicable meaningful UI indicators and graphics: 3:1.": [
+      "Relevant graphical objects and essential UI boundaries or states: at least 3:1."
+    ],
+    "16. Intelligent Headline Wrapping": [
+      "Headline wrapping"
+    ],
+    "17. Optical Alignment": [
+      "Optical alignment"
+    ],
+    "18. Numerical Typography": [
+      "Numerals"
+    ],
+    "19. Complete Loading State Design": [
+      "Loading states"
+    ],
+    "Reserve layout dimensions before content arrives.": [
+      "Reserve layout space to prevent unexpected shifts."
+    ],
+    "20. Animate Useful Feedback": [
+      "Feedback"
+    ],
+    "Advanced Principle 21: Visual Information Budget": [
+      "Information density"
+    ],
+    "Every element should have a defensible purpose.": [
+      "Every visual, textual, and interactive element must serve a meaningful purpose. Reject default patterns selected solely because they frequently appear in generated websites."
+    ],
+    "Advanced Principle 22: Brand Substitution Test": [
+      "Brand substitution test"
+    ],
+    "Advanced Principle 23: Geometry Audit": [
+      "Geometry audit"
+    ],
+    "Advanced Principle 24: Dynamic Content Stress Testing": [
+      "Stress testing with real content"
+    ],
+    "Advanced Principle 25: Screenshot-Based De-Slop Review": [
+      "Screenshot review"
+    ],
+    "Before completing a substantial frontend change, inspect the rendered": [
+      "After implementation, inspect rendered screenshots at desktop, tablet, and mobile widths."
+    ],
+    "interface at representative viewport sizes.": [
+      "After implementation, inspect rendered screenshots at desktop, tablet, and mobile widths."
+    ],
+    "Final Rejection Criteria": [
+      "Reject the work if it relies on"
+    ]
+  },
+  "Website Headline Engineering and Anti-Slop Copywriting.md": {
+    "Core objective": [
+      "Goal"
+    ]
+  }
+}

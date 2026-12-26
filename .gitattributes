@@ -1,0 +1,13 @@
+# Third-party skills keep their exact upstream bytes and stay out of language statistics.
+.agents/library/** linguist-vendored -text
+.agents/skills/e2e-tester/** linguist-vendored -text
+.agents/skills/solana-dev/** linguist-vendored -text
+.agents/skills/surgeon-reviewer/** linguist-vendored -text
+.agents/skills/systematic-debugging/** linguist-vendored -text
+.agents/skills/to-spec/** linguist-vendored -text
+.agents/skills/vercel-react-best-practices/** linguist-vendored -text
+.agents/skills/verification-before-completion/** linguist-vendored -text
+.agents/skills/web-design-guidelines/** linguist-vendored -text
+.agents/skills/webapp-testing/** linguist-vendored -text
+.agents/library/INDEX.md linguist-generated
+.claude/skills/** linguist-generated
