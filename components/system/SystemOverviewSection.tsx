@@ -8,7 +8,7 @@ export function SystemOverviewSection() {
 
   return (
     <section
-      className="system-overview section-shell"
+      className="system-overview section-shell screen"
       id="system-overview"
       aria-labelledby="system-overview-title"
     >

@@ -8,7 +8,7 @@ export function ImpactProof() {
 
   return (
     <section
-      className="impact-proof section-shell"
+      className="impact-proof section-shell screen"
       id="benchmark"
       aria-labelledby="benchmark-title"
     >

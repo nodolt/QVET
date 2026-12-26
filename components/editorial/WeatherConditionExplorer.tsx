@@ -61,8 +61,8 @@ export function WeatherConditionExplorer() {
               alt={media.alt}
               sizes={
                 activeCondition.media.length === 1
-                  ? "(max-width: 1439px) 100vw, 82.5rem"
-                  : "(max-width: 767px) 100vw, 40rem"
+                  ? "(max-width: 1023px) 100vw, 38rem"
+                  : "(max-width: 767px) 100vw, 38rem"
               }
             />
             <figcaption className="mono-label">{media.label}</figcaption>

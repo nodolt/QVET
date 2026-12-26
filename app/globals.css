@@ -1,9 +1,12 @@
 @import "tailwindcss";
+@source not "../.agents";
+@source not "../.claude";
 
 /*
  * Marketing system
  * Layout breakpoints: 480px, 768px, 1024px, 1280px.
  * Two-column sections share --split-columns and --split-gap.
+ * From 1024px, every .screen holds one idea and fills the space below the menu.
  * Type: nine sizes, --type-1 to --type-9. Space: --space-1 to --space-8.
  */
 
@@ -25,13 +28,16 @@
   --type-4: 1.125rem;
   --type-5: 1.375rem;
   --type-6: 1.75rem;
-  --type-7: 2.25rem;
-  --type-8: 2.75rem;
-  --type-9: 3.75rem;
-  --type-title: 2rem;
+  --type-7: 2rem;
+  --type-8: 2.25rem;
+  --type-9: 2.75rem;
+  --type-title: var(--type-7);
   --type-section: var(--type-6);
   --type-subhead: var(--type-5);
+  --type-card: var(--type-5);
+  --type-item: var(--type-4);
   --type-lead: var(--type-3);
+  --type-text: var(--type-3);
 
   --space-1: 0.5rem;
   --space-2: 0.75rem;
@@ -56,17 +62,17 @@
   --font-technical: var(--font-mono), Consolas, monospace;
 }
 
-/* The phone headline has its own size below 430px. */
+/* The headline steps up from 32px at 430px. */
 @media (min-width: 430px) {
   :root {
-    --type-title: var(--type-7);
+    --type-title: var(--type-8);
   }
 }
 
 @media (min-width: 768px) {
   :root {
-    --type-title: var(--type-8);
-    --type-section: var(--type-7);
+    --type-title: var(--type-9);
+    --type-section: var(--type-8);
     --type-subhead: var(--type-6);
     --type-lead: var(--type-4);
     --page-gutter: 2rem;
@@ -78,17 +84,30 @@
 
 @media (min-width: 1024px) {
   :root {
-    --nav-height: 5rem;
+    --type-section: var(--type-7);
+    --type-subhead: var(--type-4);
+    --type-card: var(--type-4);
+    --type-item: var(--type-3);
+    --type-lead: var(--type-3);
+    --type-text: var(--type-2);
+    --nav-height: 3.5rem;
     --page-gutter: 3rem;
-    --section-space: var(--space-8);
+    --content-width: min(100% - 2 * var(--page-gutter), 70rem);
+    --section-space: clamp(2rem, 5.5vh, 4rem);
+    --block-space: clamp(1.5rem, 4vh, 3rem);
+    --copy-gap: var(--space-3);
     --split-columns: minmax(0, 7fr) minmax(0, 5fr);
+  }
+
+  /* The autonomy page keeps its own header height and width for now. */
+  :root:has(.autonomy-marketing) {
+    --nav-height: 5rem;
+    --content-width: min(100% - 2 * var(--page-gutter), 82.5rem);
   }
 }
 
 @media (min-width: 1280px) {
   :root {
-    --type-title: var(--type-9);
-    --type-section: var(--type-8);
     --page-gutter: 3.75rem;
     --split-columns: repeat(2, minmax(0, 1fr));
     --split-gap: var(--space-6);
@@ -724,31 +743,27 @@ h3 {
     grid-column: 1 / -1;
   }
 
-  .hero__title-line {
-    display: block;
-    white-space: nowrap;
+  .hero__network-note,
+  .hero__supporting {
+    font-size: var(--type-lead);
   }
 
   .hero__lead {
+    gap: var(--space-4);
     justify-content: space-between;
   }
 
-  .hero__partner-logos {
-    column-gap: var(--space-2);
-  }
-}
-
-@media (min-width: 1280px) {
   .hero__action {
-    min-height: 3.5rem;
+    min-height: 2.75rem;
   }
 
   .hero__partner-group {
-    padding-block: var(--space-3);
+    border: 0;
+    padding-block: var(--space-1);
   }
 
   .hero__partner-logos {
-    column-gap: var(--space-4);
+    column-gap: clamp(0.75rem, 1.25vw, 1rem);
   }
 }
 
@@ -800,6 +815,10 @@ h3 {
   margin-inline: auto;
   padding-block: var(--section-space);
   width: var(--content-width);
+}
+
+.screen {
+  min-width: 0;
 }
 
 .section-shell h2 {
@@ -934,11 +953,12 @@ h3 {
 }
 
 .section-shell .application-list h3 {
-  font-size: var(--type-5);
+  font-size: var(--type-card);
 }
 
 .application-list h3 + p {
   color: var(--muted);
+  font-size: var(--type-text);
 }
 
 .application-list__link {
@@ -976,6 +996,7 @@ h3 {
 
 .environment-media__rail .deferred-motion-media {
   aspect-ratio: 16 / 9;
+  max-width: 520px;
 }
 
 .environment-media__weather-image img,
@@ -991,6 +1012,10 @@ h3 {
   background: var(--black-raised);
 }
 
+#corridor-direction {
+  scroll-margin-top: 6rem;
+}
+
 .environment-media figcaption {
   display: grid;
   gap: var(--space-1);
@@ -999,6 +1024,7 @@ h3 {
 
 .environment-media figcaption p {
   color: var(--muted);
+  font-size: var(--type-text);
   max-width: 52ch;
 }
 
@@ -1017,6 +1043,7 @@ h3 {
 
 .condition-explorer h3 + p {
   color: var(--muted);
+  font-size: var(--type-text);
   margin-top: var(--space-1);
 }
 
@@ -1075,10 +1102,12 @@ h3 {
 
 .condition-explorer .deferred-motion-media {
   aspect-ratio: 800 / 212;
+  max-width: 800px;
 }
 
 .condition-explorer figure + figure .deferred-motion-media {
   aspect-ratio: 720 / 298;
+  max-width: 720px;
 }
 
 .condition-explorer figcaption {
@@ -1088,13 +1117,14 @@ h3 {
 /* The QVET system */
 
 .system-overview__platforms dt {
-  font-size: var(--type-4);
+  font-size: var(--type-item);
   font-weight: 600;
   line-height: 1.35;
 }
 
 .system-overview__platforms dd {
   color: var(--muted);
+  font-size: var(--type-text);
   margin-top: var(--space-1);
 }
 
@@ -1128,6 +1158,7 @@ h3 {
 }
 
 .node-specs__label {
+  font-size: var(--type-text);
   line-height: 1.4;
 }
 
@@ -1140,7 +1171,7 @@ h3 {
 .intelligence-spread__modes dt {
   align-items: baseline;
   display: flex;
-  font-size: var(--type-5);
+  font-size: var(--type-card);
   font-weight: 600;
   gap: var(--space-2);
   line-height: 1.2;
@@ -1149,6 +1180,7 @@ h3 {
 
 .intelligence-spread__modes dd {
   color: var(--muted);
+  font-size: var(--type-text);
   margin-top: var(--space-2);
   max-width: 52ch;
 }
@@ -1184,6 +1216,7 @@ h3 {
 
 .marketplace-flow__body {
   color: var(--muted);
+  font-size: var(--type-text);
   max-width: 52ch;
 }
 
@@ -1196,6 +1229,7 @@ h3 {
 
 .marketplace-flow li {
   align-items: baseline;
+  font-size: var(--type-text);
   border-bottom: 1px solid var(--line);
   display: grid;
   gap: var(--space-2);
@@ -1301,6 +1335,7 @@ h3 {
 
 .trl-readiness__intro {
   color: var(--muted);
+  font-size: var(--type-text);
   grid-column: 1 / -1;
   max-width: 68ch;
 }
@@ -1447,11 +1482,12 @@ h3 {
 }
 
 .section-shell .trl-readiness h3 {
-  font-size: var(--type-5);
+  font-size: var(--type-card);
 }
 
 .trl-readiness__detail-text {
   color: var(--muted);
+  font-size: var(--type-text);
   max-width: 62ch;
 }
 
@@ -1467,6 +1503,7 @@ h3 {
 
 .product-status__evidence dd {
   color: var(--muted);
+  font-size: var(--type-text);
   margin-top: var(--space-2);
 }
 
@@ -1595,8 +1632,12 @@ h3 {
   padding-bottom: 0;
 }
 
+.contact-footer__business li > div {
+  font-size: var(--type-text);
+}
+
 .contact-footer__business li strong {
-  font-size: var(--type-4);
+  font-size: var(--type-item);
   font-weight: 600;
   line-height: 1.35;
 }
@@ -1622,7 +1663,7 @@ h3 {
 }
 
 .contact-footer__card-title {
-  font-size: var(--type-5);
+  font-size: var(--type-card);
   font-weight: 600;
   letter-spacing: -0.02em;
   line-height: 1.2;
@@ -1631,6 +1672,7 @@ h3 {
 
 .contact-footer__card-detail {
   color: var(--muted);
+  font-size: var(--type-text);
 }
 
 .contact-footer__status {
@@ -1814,21 +1856,273 @@ h3 {
 }
 
 @media (min-width: 1024px) {
+  .hero {
+    align-content: center;
+    display: grid;
+    min-height: min(100svh, 60rem);
+  }
+
+  .section-shell:not(.screen) {
+    padding-block: 0;
+  }
+
+  .screen {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    min-height: min(100svh - var(--nav-height), 56rem);
+    padding-block: var(--section-space);
+    scroll-margin-top: -1rem;
+  }
+
+  .screen > :first-child {
+    margin-top: 0;
+  }
+
+  .application-list__link,
+  .marketplace-flow__link,
+  .condition-explorer__button {
+    min-height: 2.75rem;
+  }
+
+  /* Groups are separated by space; only the principles keep a ruled grid. */
+  .ruled-grid:not(.node-specs) {
+    background: none;
+    border: 0;
+    gap: var(--space-4) var(--split-gap);
+  }
+
+  .ruled-grid:not(.node-specs) > * {
+    background: none;
+    padding: 0;
+  }
+
+  .application-list > li {
+    gap: var(--space-1);
+  }
+
+  .editorial-transition__image {
+    aspect-ratio: auto;
+    height: 100%;
+    min-height: 15rem;
+  }
+
+  /* Row heights match because each column follows its clip's own ratio. */
+  .environment-media,
+  .condition-explorer {
+    --clip: min(24rem, max(18rem, 52vh), (100% - 2rem) / 2.805);
+  }
+
+  .environment-media {
+    column-gap: 0;
+    grid-template-columns: calc(1.805 * var(--clip)) var(--clip);
+    justify-content: space-between;
+  }
+
+  .environment-media__weather-image,
+  .environment-media__rail .deferred-motion-media,
+  .condition-explorer .deferred-motion-media {
+    border: 0;
+  }
+
+  .environment-media .environment-media__weather-image {
+    aspect-ratio: 1244 / 387;
+  }
+
+  .environment-media__rail .deferred-motion-media {
+    aspect-ratio: 520 / 292;
+  }
+
+  .environment-media figcaption {
+    gap: 0.25rem;
+    padding-top: var(--space-1);
+  }
+
+  .environment-media figcaption p {
+    max-width: none;
+  }
+
+  #corridor-direction {
+    scroll-margin-top: calc(var(--section-space) - 1rem);
+  }
+
+  .condition-explorer {
+    margin-top: clamp(1.5rem, 14vh - 4rem, 4rem);
+  }
+
+  .condition-explorer__header {
+    grid-template-columns: minmax(0, 1fr) var(--clip);
+  }
+
+  .condition-explorer__button {
+    padding-inline: 14%;
+  }
+
+  .condition-explorer h3 + p {
+    margin-top: 0.25rem;
+  }
+
+  .condition-explorer .condition-explorer__media {
+    column-gap: 0;
+    grid-template-columns: calc(1.5619 * var(--clip)) var(--clip);
+    justify-content: space-between;
+  }
+
+  .condition-explorer .condition-explorer__media .deferred-motion-media {
+    aspect-ratio: 800 / 212;
+  }
+
+  .condition-explorer
+    .condition-explorer__media
+    figure
+    + figure
+    .deferred-motion-media {
+    aspect-ratio: 720 / 298;
+  }
+
+  .condition-explorer figcaption {
+    padding-top: var(--space-1);
+  }
+
+  .marketplace-flow {
+    border: 0;
+    border-top: 1px solid var(--line);
+    column-gap: var(--split-gap);
+    margin-top: var(--block-space);
+    padding: var(--block-space) 0 0;
+  }
+
+  .marketplace-flow__copy {
+    gap: var(--space-2);
+  }
+
+  .marketplace-flow__copy h3 {
+    max-width: none;
+  }
+
+  .marketplace-flow ol {
+    border: 0;
+  }
+
+  .marketplace-flow li {
+    border: 0;
+    padding-block: var(--space-1);
+  }
+
+  .marketplace-flow li:first-child {
+    padding-top: 0;
+  }
+
+  .quantum-video-stack {
+    grid-template-columns: repeat(2, minmax(0, 30rem));
+    justify-content: space-between;
+  }
+
+  .quantum-video__frame {
+    aspect-ratio: 960 / 496;
+    border: 0;
+  }
+
+  .product-status__heading {
+    align-items: baseline;
+    column-gap: var(--split-gap);
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+  }
+
+  .product-status__heading h2 {
+    max-width: none;
+  }
+
+  .trl-readiness {
+    border: 0;
+    padding: 0;
+    row-gap: clamp(0.75rem, 2vh, 1.5rem);
+  }
+
+  .trl-readiness__intro {
+    max-width: 110ch;
+  }
+
+  .trl-track__trigger {
+    min-height: 3.5rem;
+  }
+
+  .trl-track__mark {
+    /* Gives back the height the taller pin adds. */
+    margin-bottom: calc(var(--node) - var(--pin));
+    padding-block: 0.125rem 0;
+  }
+
+  .trl-readiness__detail {
+    gap: var(--split-gap);
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    min-height: 4rem;
+  }
+
+  .trl-readiness__detail-title {
+    gap: 0.25rem;
+  }
+
+  .trl-readiness__detail-text {
+    display: contents;
+  }
+
+  .trl-readiness__context {
+    border: 0;
+    padding: 0;
+  }
+
+  .product-status__evidence dd {
+    margin-top: var(--space-1);
+  }
+
+  .impact-proof__map-image {
+    border: 0;
+  }
+
   .impact-proof__map-image img {
     aspect-ratio: 4 / 3;
   }
 
+  .impact-proof__map-compare {
+    max-width: 44rem;
+  }
+
+  .impact-proof__result {
+    border: 0;
+    padding: 0;
+  }
+
+  .contact-footer__business {
+    border: 0;
+    margin: 0;
+  }
+
+  .contact-footer__business ul {
+    border: 0;
+  }
+
   .contact-footer__business li {
+    border: 0;
+    gap: 0.25rem var(--space-3);
     grid-template-columns: minmax(0, 1fr);
+    padding-block: var(--space-2);
+  }
+
+  .contact-footer__business li:first-child {
+    padding-top: 0;
   }
 
   .contact-footer__cards {
     grid-template-columns: repeat(3, minmax(0, 1fr));
+    margin-top: var(--block-space);
   }
 
   .contact-footer__card {
     align-content: start;
-    gap: var(--space-2);
+    gap: var(--space-1);
     grid-template-columns: minmax(0, 1fr);
   }
 
@@ -3717,10 +4011,6 @@ h3 {
   background: var(--white);
   border-color: var(--white);
   color: var(--black);
-}
-
-#corridor-direction {
-  scroll-margin-top: 6rem;
 }
 
 .autonomy-marketing-workflow__boundary {

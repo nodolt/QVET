@@ -8,13 +8,13 @@ export function ContactFooter() {
   const { businessModel, contact } = siteContent;
 
   return (
-    <footer className="contact-footer" id="contact">
+    <footer className="contact-footer">
       <ContactFooterBackdrop />
       <div className="contact-footer__veil" aria-hidden="true" />
 
       <div className="contact-footer__inner section-shell">
         <section
-          className="contact-footer__business"
+          className="contact-footer__business screen"
           id="business-model"
           aria-labelledby="business-model-title"
         >
@@ -41,58 +41,64 @@ export function ContactFooter() {
           </div>
         </section>
 
-        <div className="section-rule">
-          <p className="eyebrow">{contact.eyebrow}</p>
-        </div>
-        <Reveal variant="heading">
-          <h2>{contact.headline}</h2>
-        </Reveal>
+        <section
+          className="contact-footer__contact screen"
+          id="contact"
+          aria-labelledby="contact-title"
+        >
+          <div className="section-rule">
+            <p className="eyebrow">{contact.eyebrow}</p>
+          </div>
+          <Reveal variant="heading">
+            <h2 id="contact-title">{contact.headline}</h2>
+          </Reveal>
 
-        <Reveal className="contact-footer__cards ruled-grid" delay={0.04}>
-          {contact.cards.map((card) => (
-            <div className="contact-footer__card" key={card.audience}>
-              <p className="contact-footer__card-audience mono-label">
-                {card.audience}
-              </p>
-              <p className="contact-footer__card-title">{card.title}</p>
-              <p className="contact-footer__card-detail">{card.detail}</p>
+          <Reveal className="contact-footer__cards ruled-grid" delay={0.04}>
+            {contact.cards.map((card) => (
+              <div className="contact-footer__card" key={card.audience}>
+                <p className="contact-footer__card-audience mono-label">
+                  {card.audience}
+                </p>
+                <p className="contact-footer__card-title">{card.title}</p>
+                <p className="contact-footer__card-detail">{card.detail}</p>
+              </div>
+            ))}
+          </Reveal>
+
+          <Reveal className="contact-footer__status" delay={0.06}>
+            <p className="mono-label">{contact.emailPrompt}</p>
+            <div className="contact-footer__channels">
+              <a
+                className="contact-footer__email"
+                href={`mailto:${contact.email}`}
+              >
+                {contact.email}
+              </a>
+              <a
+                className="contact-footer__linkedin"
+                href={contact.linkedin}
+                rel="noreferrer"
+                target="_blank"
+              >
+                LinkedIn
+              </a>
             </div>
-          ))}
-        </Reveal>
+          </Reveal>
 
-        <Reveal className="contact-footer__status" delay={0.06}>
-          <p className="mono-label">{contact.emailPrompt}</p>
-          <div className="contact-footer__channels">
+          <div className="contact-footer__meta">
             <a
-              className="contact-footer__email"
-              href={`mailto:${contact.email}`}
+              className="contact-footer__brand"
+              href="#top"
+              aria-label="QVET, back to top"
             >
-              {contact.email}
+              <NavBrandLogo />
             </a>
-            <a
-              className="contact-footer__linkedin"
-              href={contact.linkedin}
-              rel="noreferrer"
-              target="_blank"
-            >
-              LinkedIn
+            <p className="contact-footer__copyright">{contact.copyright}</p>
+            <a className="contact-footer__top" href="#top">
+              Back to top ↑
             </a>
           </div>
-        </Reveal>
-
-        <div className="contact-footer__meta">
-          <a
-            className="contact-footer__brand"
-            href="#top"
-            aria-label="QVET, back to top"
-          >
-            <NavBrandLogo />
-          </a>
-          <p className="contact-footer__copyright">{contact.copyright}</p>
-          <a className="contact-footer__top" href="#top">
-            Back to top ↑
-          </a>
-        </div>
+        </section>
       </div>
     </footer>
   );

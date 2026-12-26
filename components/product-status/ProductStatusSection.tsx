@@ -8,7 +8,7 @@ export function ProductStatusSection() {
 
   return (
     <section
-      className="product-status section-shell"
+      className="product-status section-shell screen"
       id="product-status"
       aria-labelledby="product-status-title"
     >
