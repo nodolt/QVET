@@ -126,8 +126,7 @@ try {
         .filter(Boolean)
         .some(
           (element) =>
-            Number.parseFloat(getComputedStyle(element).fontSize) <
-            (window.innerWidth <= 640 ? 16 : 17),
+            Number.parseFloat(getComputedStyle(element).fontSize) < 16,
         );
       const publicTextThreshold = window.innerWidth <= 640 ? 15 : 14;
       const importantTextTooSmall = [

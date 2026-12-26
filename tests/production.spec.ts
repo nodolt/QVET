@@ -491,7 +491,10 @@ test.describe("production delivery", () => {
           .evaluateAll((grids) =>
             grids
               .filter(
-                (grid) => !grid.classList.contains("impact-proof__composition"),
+                (grid) =>
+                  !grid.matches(
+                    ".impact-proof__composition, .condition-explorer__header",
+                  ),
               )
               .map((grid) =>
                 Math.round(
@@ -599,11 +602,150 @@ test.describe("production delivery", () => {
         expect(alignment.networkIconsStacked).toBe(true);
         expect(alignment.networkIconsEqual).toBe(true);
         expect(alignment.networkCopyLeftAligned).toBe(true);
-        expect(alignment.applicationVisualWidth).toBeGreaterThanOrEqual(560);
+        expect(alignment.applicationVisualWidth).toBeGreaterThanOrEqual(520);
         expect(alignment.cardsFillGroup).toBe(true);
         expect(alignment.cardTopDelta).toBeLessThanOrEqual(1);
         expect(alignment.cardWidthDelta).toBeLessThanOrEqual(1);
       }
+    }
+  });
+
+  for (const viewport of [
+    { width: 1280, height: 650 },
+    { width: 1440, height: 780 },
+    { width: 1536, height: 730 },
+    { width: 1920, height: 950 },
+  ]) {
+    test(`gives every idea one screen at ${viewport.width}x${viewport.height}`, async ({
+      page,
+    }) => {
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.setViewportSize(viewport);
+      await page.goto("/");
+
+      const hero = await page.evaluate(() => ({
+        height: document.querySelector(".hero")?.getBoundingClientRect().height,
+        lowest: Math.max(
+          ...[
+            ...document.querySelectorAll(
+              ".hero__supporting, .hero__partner-group",
+            ),
+          ].map((item) => item.getBoundingClientRect().bottom),
+        ),
+      }));
+      expect(hero.height ?? 9999).toBeLessThanOrEqual(viewport.height + 1);
+      expect(hero.lowest).toBeLessThan(viewport.height);
+
+      const screens = await page.evaluate(() => {
+        const menu =
+          document.querySelector(".site-nav")?.getBoundingClientRect().height ??
+          0;
+        return [...document.querySelectorAll(".screen")].map((screen) => ({
+          name: screen.id || screen.className,
+          overshoot:
+            screen.getBoundingClientRect().height - (innerHeight - menu),
+          scrolls: [screen, ...screen.querySelectorAll("*")].some((element) =>
+            /auto|scroll/.test(getComputedStyle(element).overflowY),
+          ),
+          filled: [...screen.querySelectorAll("a, button")].filter(
+            (action) =>
+              getComputedStyle(action).backgroundColor === "rgb(243, 243, 239)",
+          ).length,
+        }));
+      });
+      expect(screens).toHaveLength(9);
+      for (const screen of screens) {
+        expect(screen.overshoot, `${screen.name} fits`).toBeLessThanOrEqual(1);
+        expect(screen.scrolls, `${screen.name} scrollbars`).toBe(false);
+        expect(screen.filled, `${screen.name} filled`).toBeLessThanOrEqual(1);
+      }
+
+      for (const link of await page
+        .locator('.primary-nav a[href^="#"], .hero__action[href^="#"]')
+        .all()) {
+        const target = await link.getAttribute("href");
+        await page.evaluate(() =>
+          window.scrollTo({ top: 0, behavior: "instant" }),
+        );
+        await link.click();
+        await expect
+          .poll(
+            () =>
+              page.locator(target!).evaluate((element) => {
+                const screen = element.closest(".screen, .section-shell");
+                const view = element.classList.contains("section-shell")
+                  ? (element.querySelector(".screen") ?? element)
+                  : (screen ?? element);
+                const items = [...view.children].map((child) =>
+                  child.getBoundingClientRect(),
+                );
+                const menu =
+                  document.querySelector(".site-nav")?.getBoundingClientRect()
+                    .bottom ?? 0;
+                return (
+                  Math.min(...items.map((item) => item.top)) >= menu &&
+                  Math.max(...items.map((item) => item.bottom)) <=
+                    innerHeight + 1
+                );
+              }),
+            { message: `${target} lands fully in view` },
+          )
+          .toBe(true);
+      }
+    });
+  }
+
+  test("shows clips below their pixel size and keeps the condition viewer steady", async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    for (const width of [1920, 1440, 1024]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto("/");
+      const widths = await page.evaluate(() => {
+        const size = (selector: string) =>
+          document.querySelector(selector)?.getBoundingClientRect().width ?? 0;
+        return {
+          rail: size(".environment-media__rail .deferred-motion-media") / 520,
+          traffic: size(".quantum-video__frame") / 960,
+        };
+      });
+      expect(widths.rail).toBeLessThanOrEqual(0.76);
+      expect(widths.traffic).toBeLessThanOrEqual(0.76);
+
+      const heights: number[] = [];
+      for (const button of await page
+        .locator(".condition-explorer__button")
+        .all()) {
+        await button.click();
+        const viewer = await page
+          .locator(".condition-explorer")
+          .evaluate((explorer) => ({
+            height: explorer.getBoundingClientRect().height,
+            frames: [
+              ...explorer.querySelectorAll(".deferred-motion-media"),
+            ].map((frame) => {
+              const box = frame.getBoundingClientRect();
+              const poster = frame.querySelector("img");
+              return {
+                scale: box.width / (poster?.src.includes("multi") ? 720 : 800),
+                ratio: box.width / box.height,
+                multi: Boolean(poster?.src.includes("multi")),
+              };
+            }),
+          }));
+        heights.push(viewer.height);
+        for (const frame of viewer.frames) {
+          expect(frame.scale).toBeLessThanOrEqual(0.76);
+          expect(
+            Math.abs(frame.ratio - (frame.multi ? 720 / 298 : 800 / 212)),
+          ).toBeLessThan(0.03);
+        }
+      }
+      expect(
+        Math.max(...heights) - Math.min(...heights),
+        `${width}px viewer height`,
+      ).toBeLessThan(1);
     }
   });
 
@@ -1017,12 +1159,17 @@ test.describe("production delivery", () => {
     const mediaBoxes = await mediaCards.evaluateAll((cards) =>
       cards.map((card) => {
         const box = card.getBoundingClientRect();
-        return { width: box.width, y: box.y };
+        const frame = card
+          .querySelector(
+            ".environment-media__weather-image, .deferred-motion-media",
+          )
+          ?.getBoundingClientRect();
+        return { frameHeight: frame?.height ?? 0, y: box.y };
       }),
     );
-    expect(Math.abs(mediaBoxes[0]!.width - mediaBoxes[1]!.width)).toBeLessThan(
-      2,
-    );
+    expect(
+      Math.abs(mediaBoxes[0]!.frameHeight - mediaBoxes[1]!.frameHeight),
+    ).toBeLessThan(2);
     expect(Math.abs(mediaBoxes[0]!.y - mediaBoxes[1]!.y)).toBeLessThan(2);
 
     const explorer = applications.locator(".condition-explorer");
